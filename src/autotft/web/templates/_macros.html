@@ -1,0 +1,48 @@
+{% macro champ(c, show_name=True, extra="") -%}
+<span class="champ cost-{{ c.cost or 0 }}" title="{{ c.name }} ({{ c.cost }}-cost)">
+  {%- if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+  {%- if show_name %}<span class="champ-name">{{ c.name }}</span>{% endif -%}
+  {%- if extra %}<span class="champ-extra">{{ extra }}</span>{% endif -%}
+</span>
+{%- endmacro %}
+
+{% macro stars(n) -%}
+<span class="stars s{{ n or 1 }}" title="{{ n or 1 }}-star">{{ '★' * (n or 1) }}</span>
+{%- endmacro %}
+
+{% macro portrait(c) -%}
+<span class="portrait cost-{{ c.cost or 0 }}" title="{{ c.name }} ({{ c.cost }}-cost{% if c.stars %}, usually {{ c.stars }}-star{% endif %})">
+  {%- if c.stars %}{{ stars(c.stars) }}{% endif -%}
+  {%- if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+  <span class="portrait-name">{{ c.name }}</span>
+</span>
+{%- endmacro %}
+
+{% macro key_unit(k, item_names=False) -%}
+<div class="key-unit">
+  <span class="key-champ cost-{{ k.cost or 0 }}" title="{{ k.name }} ({{ k.cost }}-cost)">
+    {%- if k.icon %}<img src="{{ k.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+    <span class="key-name">{{ k.name }}</span>
+    {{ stars(k.stars) }}
+    {%- if k.three_star_rate >= 0.25 and k.stars < 3 %}<span class="muted three">3★ {{ '%d%%' | format(k.three_star_rate * 100) }}</span>{% endif -%}
+  </span>
+  <span class="items">
+    {%- for i in k['items'][:3] %}{{ item(i, show_name=item_names) }}{% else %}<span class="muted">no usual items</span>{% endfor -%}
+  </span>
+</div>
+{%- endmacro %}
+
+{% macro item(i, show_name=True) -%}
+<span class="item kind-{{ i.kind or 'other' }}" title="{{ i.name }}">
+  {%- if i.icon %}<img src="{{ i.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+  {%- if show_name %}<span>{{ i.name }}</span>{% endif -%}
+</span>
+{%- endmacro %}
+
+{% macro planner(code) -%}
+{% if code %}
+<button class="copy" type="button" data-code="{{ code }}" title="{{ code }}">Copy Team Planner code</button>
+{% else %}
+<span class="muted">No Team Planner code</span>
+{% endif %}
+{%- endmacro %}

@@ -1,0 +1,324 @@
+"""Command line: ``autotft update`` refreshes the data, ``autotft serve`` shows it."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import sys
+import threading
+import webbrowser
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from autotft.config import RANKED_TFT_QUEUE_ID, Settings
+from autotft.gamedata.cdragon import fetch_gamedata
+from autotft.gamedata.models import GameData
+from autotft.meta.infer import enrich_gamedata
+from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
+from autotft.planner import decode_team, encode_team
+from autotft.riot.client import RiotApiError, RiotClient
+from autotft.riot.crawler import CrawlOptions, crawl
+from autotft.store.db import Store
+from autotft.updater import AutoUpdater, read_status, write_status
+
+log = logging.getLogger("autotft")
+
+
+def _load_or_fetch_gamedata(settings: Settings, *, refresh: bool) -> GameData:
+    path = settings.gamedata_path
+    if refresh or not path.is_file():
+        try:
+            gamedata = fetch_gamedata(settings.cdragon_channel, settings.locale)
+            gamedata.save(path)
+            log.info(
+                "Game data: Set %s (%s), %d champions, %d items, %d augments",
+                gamedata.set_number,
+                gamedata.set_name,
+                len(gamedata.champions),
+                len(gamedata.items),
+                len(gamedata.augments),
+            )
+            _record_patch(settings, gamedata)
+            return gamedata
+        except Exception as exc:  # network or format problem: fall back to the last good copy
+            if not path.is_file():
+                raise
+            log.warning("Could not refresh game data (%s); using the saved copy", exc)
+    return GameData.load(path)
+
+
+def _record_patch(settings: Settings, gamedata: GameData) -> None:
+    """Remember this version of the game data: a new version starts a new patch."""
+    if not gamedata.fingerprint:
+        return
+    with Store(settings.db_path) as store:
+        patch, is_new = store.record_game_data(
+            gamedata.set_number, gamedata.fingerprint, source=gamedata.source, version_label=gamedata.version_label
+        )
+    if is_new and patch.start_ms:
+        log.warning("New game data detected: patch %s starts now; stats will move to it", patch.label)
+    elif is_new:
+        log.info("Patch %s recorded", patch.label)
+
+
+def cmd_gamedata(settings: Settings, args: argparse.Namespace) -> int:
+    _load_or_fetch_gamedata(settings, refresh=True)
+    return 0
+
+
+def crawl_since(settings: Settings, args: argparse.Namespace, gamedata: GameData) -> datetime:
+    """Oldest game to fetch: ``--days`` ago, or the start of the current patch if later."""
+    since = datetime.now(timezone.utc) - timedelta(days=args.days)
+    if getattr(args, "all_patches", False):
+        return since
+    with Store(settings.db_path) as store:
+        patch = store.current_patch(gamedata.set_number)
+    if patch is not None and patch.started_at and patch.started_at > since:
+        log.info("Collecting games of patch %s only (since %s UTC)", patch.label, patch.started_at.strftime("%Y-%m-%d %H:%M"))
+        return patch.started_at
+    return since
+
+
+async def _crawl(settings: Settings, args: argparse.Namespace, gamedata: GameData) -> None:
+    options = CrawlOptions(
+        platforms=tuple(args.platforms or settings.platforms),
+        min_tier=(args.min_tier or settings.min_tier).upper(),
+        players_per_platform=args.players,
+        matches_per_player=args.per_player,
+        max_new_matches_per_platform=args.max_matches,
+        since=crawl_since(settings, args, gamedata),
+        set_number=gamedata.set_number,
+    )
+    if not settings.api_key:
+        log.warning("RIOT_API_KEY is not set: requests only work if a proxy adds the key")
+    async with RiotClient(settings.api_key) as client:
+        with Store(settings.db_path) as store:
+            reports = await crawl(client, store, options)
+            for report in reports:
+                log.info(
+                    "%s: %d players, %d new matches, %d fetched, %d kept%s",
+                    report.platform,
+                    report.players,
+                    report.new_match_ids,
+                    report.fetched,
+                    report.kept,
+                    f", {len(report.errors)} errors" if report.errors else "",
+                )
+            log.info("Database: %s", store.summary())
+
+
+def cmd_crawl(settings: Settings, args: argparse.Namespace) -> int:
+    gamedata = _load_or_fetch_gamedata(settings, refresh=False)
+    asyncio.run(_crawl(settings, args, gamedata))
+    return 0
+
+
+def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
+    gamedata = _load_or_fetch_gamedata(settings, refresh=False)
+    options = StatsOptions()
+    with Store(settings.db_path) as store:
+        patch_counts = store.patch_counts(gamedata.set_number, RANKED_TFT_QUEUE_ID)
+        if not patch_counts:
+            log.error("No ranked matches of Set %s in the database: run `autotft crawl` first", gamedata.set_number)
+            return 1
+        patches = select_patches(patch_counts, options.min_patch_matches)
+        boards = list(store.iter_boards(gamedata.set_number, patches=patches))
+        regions = store.region_counts(gamedata.set_number, patches)
+        current = store.current_patch(gamedata.set_number)
+        if any(not c.traits for c in gamedata.champions.values()):
+            # Every game of the set helps, not only the current patch's: traits rarely change.
+            all_boards = list(store.iter_boards(gamedata.set_number))
+            gamedata, filled = enrich_gamedata(gamedata, all_boards)
+            gamedata.save(settings.gamedata_path)
+            log.info(
+                "Filled in from %d boards: traits of %d champions, breakpoints of %d traits",
+                len(all_boards),
+                filled["champions"],
+                filled["traits"],
+            )
+    counts = dict(patch_counts)
+    newest = patch_counts[0][0]
+    patch_info = {
+        "current": newest,
+        "current_matches": counts.get(newest, 0),
+        "min_matches": options.min_patch_matches,
+        "started_at": (
+            current.started_at.isoformat(timespec="seconds")
+            if current is not None and current.label == newest and current.started_at
+            else None
+        ),
+    }
+    stats = build_stats(
+        boards,
+        gamedata,
+        patches=patches,
+        options=options,
+        sources={
+            "platforms": list(settings.platforms),
+            "regions": sorted(regions),
+            "min_tier": settings.min_tier,
+            "queue_id": RANKED_TFT_QUEUE_ID,
+        },
+    )
+    stats["patch_info"] = patch_info
+    save_stats(stats, settings.stats_path)
+    log.info(
+        "Stats: %d comps from %d boards (%d matches, patch %s)",
+        len(stats["comps"]),
+        stats["boards"],
+        stats["matches"],
+        ", ".join(patches),
+    )
+    return 0
+
+
+def run_update(settings: Settings, args: argparse.Namespace) -> int:
+    gamedata = _load_or_fetch_gamedata(settings, refresh=True)
+    asyncio.run(_crawl(settings, args, gamedata))
+    return cmd_stats(settings, args)
+
+
+def cmd_update(settings: Settings, args: argparse.Namespace) -> int:
+    code = run_update(settings, args)
+    if code == 0:
+        status = read_status(settings.status_path)
+        status.update(last_success=datetime.now(timezone.utc).isoformat(timespec="seconds"), state="idle", error=None)
+        write_status(settings.status_path, status)
+    return code
+
+
+def cmd_tierlist(settings: Settings, args: argparse.Namespace) -> int:
+    stats = load_stats(settings.stats_path)
+    if not stats:
+        print("No stats yet: run `autotft update`.")
+        return 1
+    print(f"{stats.get('set_name')} - patch {', '.join(stats.get('patches', []))} - {stats.get('matches')} matches")
+    for comp in stats["comps"]:
+        print(
+            f"{comp['tier']}  {comp['avg_placement']:.2f}  top4 {comp['top4_rate'] * 100:4.0f}%  "
+            f"{comp['games']:5d} games  {comp['name']}  [{comp['plan']['summary']}]"
+        )
+        if comp.get("planner_code"):
+            print(f"      planner: {comp['planner_code']}")
+    return 0
+
+
+def cmd_planner(settings: Settings, args: argparse.Namespace) -> int:
+    gamedata = _load_or_fetch_gamedata(settings, refresh=False)
+    if args.decode:
+        for api_name in decode_team(args.decode, gamedata):
+            print(f"{api_name}\t{gamedata.champion_name(api_name)}")
+        return 0
+    by_name = {c.name.lower(): c.api_name for c in gamedata.champions.values()}
+    wanted = []
+    for name in args.champions:
+        api_name = name if name in gamedata.champions else by_name.get(name.lower())
+        if api_name is None:
+            print(f"Unknown champion: {name}", file=sys.stderr)
+            return 1
+        wanted.append(api_name)
+    print(encode_team(wanted, gamedata, strict=True))
+    return 0
+
+
+def make_updater(settings: Settings, hours: float) -> AutoUpdater:
+    """An updater that runs ``autotft update`` with its default options."""
+    data_dir, platforms, min_tier = settings.data_dir, settings.platforms, settings.min_tier
+
+    def update() -> None:
+        fresh = Settings.from_env()  # re-read .env: a new API key works without a restart
+        fresh.data_dir, fresh.platforms, fresh.min_tier = data_dir, platforms, min_tier
+        args = build_parser().parse_args(["update"])
+        if run_update(fresh, args) != 0:
+            raise RuntimeError("update finished without stats (no matches of the current set yet?)")
+
+    return AutoUpdater(update, settings.status_path, interval=timedelta(hours=hours))
+
+
+def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from autotft.web.app import create_app
+
+    updater = None
+    if args.update_every > 0:
+        updater = make_updater(settings, args.update_every)
+        updater.start()
+        print(f"Auto-update every {args.update_every:g} h (now if the data is older); --update-every 0 turns it off")
+    url = f"http://{args.host}:{args.port}/"
+    if args.open:
+        threading.Timer(1.5, lambda: webbrowser.open(url)).start()
+    print(f"AutoTFT running at {url} (Ctrl+C to stop)")
+    try:
+        uvicorn.run(create_app(settings, updater=updater), host=args.host, port=args.port, log_level="warning")
+    finally:
+        if updater is not None:
+            updater.stop()
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="autotft", description="Personal TFT coach built on the Riot API.")
+    parser.add_argument("--data-dir", type=Path, help="Where the database and stats live (default: ./data)")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def crawl_args(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--platforms", type=lambda s: [x.strip().lower() for x in s.split(",") if x.strip()],
+                       help="Comma-separated platforms, e.g. euw1,kr,na1")
+        p.add_argument("--min-tier", help="Lowest ranked tier to include (default: DIAMOND)")
+        p.add_argument("--players", type=int, default=200, help="Players per platform (default: 200)")
+        p.add_argument("--per-player", type=int, default=10, help="Recent matches per player (default: 10)")
+        p.add_argument("--max-matches", type=int, default=1000, help="New matches per platform (default: 1000)")
+        p.add_argument("--days", type=int, default=10, help="Only matches from the last N days (default: 10)")
+        p.add_argument(
+            "--all-patches",
+            action="store_true",
+            help="Also fetch games older than the current patch (default: current patch only, once known)",
+        )
+
+    sub.add_parser("gamedata", help="Download champions, traits, items and augments").set_defaults(func=cmd_gamedata)
+    crawl_parser = sub.add_parser("crawl", help="Fetch recent high-elo ranked matches")
+    crawl_args(crawl_parser)
+    crawl_parser.set_defaults(func=cmd_crawl)
+    sub.add_parser("stats", help="Recompute comps and the tier list").set_defaults(func=cmd_stats)
+    update_parser = sub.add_parser("update", help="gamedata + crawl + stats")
+    crawl_args(update_parser)
+    update_parser.set_defaults(func=cmd_update)
+    sub.add_parser("tierlist", help="Print the tier list").set_defaults(func=cmd_tierlist)
+
+    planner_parser = sub.add_parser("planner-code", help="Build or decode a Team Planner code")
+    planner_parser.add_argument("champions", nargs="*", help="Champion names or api names")
+    planner_parser.add_argument("--decode", help="A Team Planner code to decode")
+    planner_parser.set_defaults(func=cmd_planner)
+
+    serve_parser = sub.add_parser("serve", help="Run the web app")
+    serve_parser.add_argument("--host", default="127.0.0.1")
+    serve_parser.add_argument("--port", type=int, default=8765)
+    serve_parser.add_argument("--open", action="store_true", help="Open the page in the browser")
+    serve_parser.add_argument(
+        "--update-every",
+        type=float,
+        default=3.0,
+        metavar="HOURS",
+        help="Run `update` in the background every N hours, and at start if the data is older (0: never; default: 3)",
+    )
+    serve_parser.set_defaults(func=cmd_serve)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    args = build_parser().parse_args(argv)
+    settings = Settings.from_env()
+    if args.data_dir:
+        settings.data_dir = args.data_dir
+    if getattr(args, "platforms", None):
+        settings.platforms = tuple(args.platforms)
+    if getattr(args, "min_tier", None):
+        settings.min_tier = args.min_tier.upper()
+    try:
+        return args.func(settings, args)
+    except RiotApiError as exc:
+        log.error("%s", exc)
+        return 2

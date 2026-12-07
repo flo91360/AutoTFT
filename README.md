@@ -1,3 +1,106 @@
 # AutoTFT
 
-Personal Teamfight Tactics coach (work in progress).
+A personal Teamfight Tactics coach. AutoTFT builds its own meta statistics from the
+official Riot API, groups the final boards of high-elo ranked games into comps, and
+shows a tier list and comp sheets on a local web page you keep open on a second screen.
+
+The tier list shows each comp's units with their usual star level and its **key units**
+(the carry and the main item holders, at least three) with their star level and the
+three items built most often on them. Each comp sheet adds the core and flex units, the
+carry's full item table, the components to hold early, a leveling plan, the augments
+that do best with the comp, and a **Team Planner code** you copy and paste into the
+in-game Team Planner (the game accepts it even mid-game).
+
+AutoTFT follows Riot's rules for TFT tools: everything it shows is computed before
+your games from public match data. It never reads the game client, never tracks
+opponents and never acts in the game.
+
+## Install (Windows)
+
+1. Install [uv](https://docs.astral.sh/uv/) in PowerShell:
+   `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+2. Download this repository (green **Code** button, then **Download ZIP**) and unzip it,
+   or `git clone` it.
+3. Create a file named `.env` in the AutoTFT folder with your Riot API key:
+   ```
+   RIOT_API_KEY=RGAPI-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+   ```
+   Get the key at [developer.riotgames.com](https://developer.riotgames.com). The
+   development key expires every 24 hours, which stops the automatic updates until you
+   paste a new one: register a **personal product** there for a key that does not expire.
+
+## Use
+
+From the AutoTFT folder:
+
+```
+uv run autotft serve --open  # opens http://127.0.0.1:8765 and keeps the data fresh
+```
+
+Drag the browser window to your second screen and leave it open. While it runs,
+AutoTFT updates itself in the background: right away if the data is older than 3 hours,
+then every 3 hours (`--update-every 6` for every 6 hours, `--update-every 0` to turn it
+off). The **Update now** button in the top bar starts one at once, for example right
+after a patch. A failed update (an expired API key, say) shows a red banner; AutoTFT
+reads `.env` again at each update, so a new key works without a restart.
+
+`uv run autotft update` runs the same update by hand. The first one takes the longest
+because of the API rate limit (about 100 requests every 2 minutes per region).
+
+Useful options for `update` and `crawl`:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--platforms` | `euw1,kr,na1` | Servers to collect from; each has its own rate limit |
+| `--min-tier` | `DIAMOND` | Lowest ranked tier included |
+| `--players` | `200` | Players per server, highest-ranked first |
+| `--per-player` | `10` | Recent games per player |
+| `--max-matches` | `1000` | New matches per server and per run |
+| `--days` | `10` | Ignore games older than this |
+| `--all-patches` | off | Also fetch games from before the current patch |
+
+Other commands: `autotft tierlist` prints the tier list, `autotft planner-code Ahri Jinx ...`
+builds a Team Planner code, `autotft planner-code --decode <code>` reads one.
+
+## How it works
+
+1. **Game data** (`autotft gamedata`): Riot's
+   [Data Dragon](https://developer.riotgames.com/docs/tft#static-data) follows the TFT
+   patch schedule and tells which set is live: names, costs, items and augments.
+   [CommunityDragon](https://communitydragon.org) adds traits, breakpoints, item recipes
+   and Team Planner indexes when it has the set. When it does not (Set 19 so far, as TFT
+   now runs on its own Unreal client), champion traits and trait breakpoints are read back
+   from match boards during `autotft stats`, and Team Planner codes are not shown.
+2. **Patches**: since Set 19 matches carry no patch number, so AutoTFT dates them itself.
+   Each update hashes the Data Dragon content (augment texts included); when it changes,
+   a new patch starts at that moment, games are dated against it, and later updates only
+   collect games of that patch. The more often AutoTFT updates, the closer the patch start.
+   If Riot puts the TFT patch number back in its data, AutoTFT uses it as the label.
+3. **Matches** (`autotft crawl`): Challenger to Diamond players from TFT-LEAGUE-V1, their
+   recent ranked games from TFT-MATCH-V1, stored in `data/autotft.sqlite`.
+4. **Stats** (`autotft stats`): the newest patch is used alone once it has 300 games;
+   before that the previous patch fills in, and the page says so. Each final board is
+   tagged with its main carry (most items) and main trait, frequent pairs become comps,
+   and the rest join the closest comp. Averages are shrunk toward 4.5 so that small
+   samples do not top the list. Results go to `data/stats.json`.
+5. **Web app** (`autotft serve`): reads `stats.json` on every page load.
+
+### Set 19 (Prismatic Tour) notes
+
+- CommunityDragon has no Set 19 game data (its TFT section only has the Unreal client's
+  images), so names come from Data Dragon and traits from match boards (see above).
+- Match payloads carry neither a patch number (`game_version` is
+  `TFT Unreal Version ?.?.?.?`) nor the augments players picked: the augment pages stay empty.
+- Team Planner codes use the v2 format since Set 18 (`02` + ten 3-digit hex indexes + set).
+  No source has the Set 19 indexes yet; codes come back by themselves once
+  CommunityDragon's `tftchampions-teamplanner.json` lists `TFTSet19`.
+
+## Development
+
+```
+uv sync
+uv run pytest
+```
+
+Settings can also come from environment variables: `AUTOTFT_DATA_DIR`,
+`AUTOTFT_PLATFORMS`, `AUTOTFT_MIN_TIER`, `AUTOTFT_LOCALE`, `AUTOTFT_CDRAGON_CHANNEL`.

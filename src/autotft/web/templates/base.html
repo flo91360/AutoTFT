@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}AutoTFT{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">AutoTFT</a>
+  <nav>
+    <a href="/" class="{{ 'active' if page == 'comps' }}">Comps</a>
+    <a href="/augments" class="{{ 'active' if page == 'augments' }}">Augments</a>
+  </nav>
+  {% set upd = update_status() %}
+  {% if stats %}
+  <div class="status">
+    {{ stats.set_name or 'TFT' }}{% if stats.set_number and stats.set_name != 'Set ' ~ stats.set_number %} (Set {{ stats.set_number }}){% endif %}
+    · patch {{ stats.patches | join(', ') or '?' }}
+    · {{ stats.matches }} matches
+    · updated {{ stats.generated_at | when }}
+    {%- if upd.auto %}
+    · {% if upd.state == 'running' %}<span class="updating">updating…</span>{% else %}<button class="update-now" type="button" data-update-now>Update now</button>{% endif %}
+    {%- endif %}
+  </div>
+  {% endif %}
+</header>
+{% if upd.state == 'error' and upd.error %}
+<div class="banner error">Last update failed: {{ upd.error }}</div>
+{% endif %}
+{% if stats and stats.patch_info and stats.patches | length > 1 %}
+<div class="banner info">
+  New patch {{ stats.patch_info.current }}{% if stats.patch_info.started_at %} (since {{ stats.patch_info.started_at | when }}){% endif %}:
+  only {{ stats.patch_info.current_matches }} games so far, so the list still includes {{ stats.patches[1:] | join(', ') }}.
+  It switches to the new patch alone at {{ stats.patch_info.min_matches }} games.
+</div>
+{% endif %}
+<main>
+{% if not stats %}
+  <section class="empty">
+    <h1>No data yet</h1>
+    <p>Run <code>autotft update</code> to download the game data and the latest ranked matches, then refresh this page.</p>
+    <p class="muted">The update needs a Riot API key in the <code>RIOT_API_KEY</code> environment variable or in a <code>.env</code> file.</p>
+  </section>
+{% else %}
+  {% block content %}{% endblock %}
+{% endif %}
+</main>
+<footer>
+  {% if stats %}
+  Built from {{ stats.boards }} final boards of ranked games
+  {%- if stats.sources.min_tier %} ({{ stats.sources.min_tier | title }} and above{% if stats.sources.regions %}, {{ stats.sources.regions | map('title') | join(', ') }}{% elif stats.sources.platforms %}, {{ stats.sources.platforms | join(', ') | upper }}{% endif %}){% endif %}.
+  {% endif %}
+  Static advice prepared before your games, following Riot's rules for TFT tools.
+</footer>
+<script src="{{ url_for('static', path='app.js') }}"></script>
+</body>
+</html>

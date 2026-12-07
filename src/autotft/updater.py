@@ -1,0 +1,135 @@
+"""Keep the stats fresh while the web app runs: update now and then every few hours.
+
+Each run re-reads the settings and the ``.env`` file, so a new Riot API key is picked
+up without restarting. The outcome goes to ``status.json``, which the web app shows.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from autotft.riot.client import RiotApiError
+
+log = logging.getLogger(__name__)
+
+KEY_REJECTED = (
+    "The Riot API refused the key (HTTP {status}). A development key expires after 24 hours: "
+    "put a new one in the .env file (RIOT_API_KEY=...) and AutoTFT will use it at the next update."
+)
+
+
+def _iso(moment: datetime | None) -> str | None:
+    return moment.isoformat(timespec="seconds") if moment else None
+
+
+def read_status(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def write_status(path: Path, status: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(status, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(path)
+
+
+class AutoUpdater:
+    """Runs ``update`` in a background thread: at start if the data is old, then on a timer."""
+
+    def __init__(
+        self,
+        run_update: Callable[[], None],
+        status_path: Path,
+        *,
+        interval: timedelta,
+        clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+    ):
+        self.run_update = run_update
+        self.status_path = status_path
+        self.interval = interval
+        self.clock = clock
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+
+    # -- status ------------------------------------------------------------------
+    def status(self) -> dict:
+        return read_status(self.status_path)
+
+    def last_success(self) -> datetime | None:
+        value = self.status().get("last_success")
+        try:
+            return datetime.fromisoformat(value) if value else None
+        except ValueError:
+            return None
+
+    def next_run(self) -> datetime | None:
+        """When the next update is due; ``None`` if AutoTFT never updated successfully."""
+        last = self.last_success()
+        return last + self.interval if last else None
+
+    def due(self) -> bool:
+        next_run = self.next_run()
+        return next_run is None or self.clock() >= next_run
+
+    # -- running -----------------------------------------------------------------
+    def run_once(self) -> bool:
+        """Run one update now (unless one is already running). Returns ``True`` on success."""
+        if not self._lock.acquire(blocking=False):
+            return False
+        try:
+            started = self.clock()
+            status = self.status()
+            status.update(state="running", last_attempt=_iso(started), interval_hours=self.interval / timedelta(hours=1))
+            write_status(self.status_path, status)
+            try:
+                self.run_update()
+            except RiotApiError as exc:
+                message = KEY_REJECTED.format(status=exc.status) if exc.status in (401, 403) else str(exc)
+                status.update(state="error", error=message)
+                log.error("Update failed: %s", message)
+            except Exception as exc:  # keep the thread alive whatever happens
+                status.update(state="error", error=f"{type(exc).__name__}: {exc}")
+                log.exception("Update failed")
+            else:
+                status.update(state="idle", error=None, last_success=_iso(self.clock()))
+            status["next_run"] = _iso(self.clock() + self.interval)
+            write_status(self.status_path, status)
+            return status["state"] == "idle"
+        finally:
+            self._lock.release()
+
+    def trigger(self) -> None:
+        """Ask for an update as soon as possible."""
+        self._wake.set()
+
+    def _loop(self) -> None:
+        retry_at: datetime | None = None  # after a failure, wait a bit before trying again
+        while not self._stop.is_set():
+            waiting = retry_at is not None and self.clock() < retry_at
+            if self._wake.is_set() or (self.due() and not waiting):
+                self._wake.clear()
+                ok = self.run_once()
+                retry_at = None if ok else self.clock() + min(self.interval, timedelta(minutes=30))
+            self._wake.wait(60.0)  # a trigger wakes the loop at once
+
+    def start(self) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._loop, name="autotft-updater", daemon=True)
+            self._thread.start()
+
+    def stop(self, timeout: float = 5.0) -> None:
+        self._stop.set()
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join(timeout)
+

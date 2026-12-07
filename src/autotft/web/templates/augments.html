@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}AutoTFT · Augments{% endblock %}
+{% block content %}
+<h1>Augments by average placement</h1>
+<p class="muted lead">Across all comps. By stage: 2-1 is the first pick, 3-2 the second, 4-2 the third.</p>
+{% if not augments %}
+<p class="muted">No augment data: Riot's match data for this set does not list the augments players picked.</p>
+{% else %}
+<table class="sortable">
+  <thead><tr><th>Augment</th><th>Games</th><th>Avg place</th><th>Top 4</th><th>At 2-1</th><th>At 3-2</th><th>At 4-2</th></tr></thead>
+  <tbody>
+  {% for a in augments %}
+    <tr>
+      <td>{{ a.name }}</td>
+      <td>{{ a.games }}</td>
+      <td>{{ a.avg_placement | placement }}</td>
+      <td>{{ a.top4_rate | percent }}</td>
+      {% for stage in ['2-1', '3-2', '4-2'] %}
+      <td>{% if a.by_stage[stage] %}{{ a.by_stage[stage].avg_placement | placement }}{% else %}<span class="muted">–</span>{% endif %}</td>
+      {% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}
