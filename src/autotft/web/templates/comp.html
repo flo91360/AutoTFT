@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% from "_macros.html" import champ, item, planner %}
+{% block title %}AutoTFT · {{ comp.name }}{% endblock %}
+{% block content %}
+<p><a href="/">&larr; All comps</a></p>
+<div class="sheet-head">
+  <h1><span class="tier-label tier-{{ comp.tier }}">{{ comp.tier }}</span> {{ comp.name }}</h1>
+  {{ planner(comp.planner_code) }}
+</div>
+<dl class="numbers big">
+  <div><dt>Avg place</dt><dd>{{ comp.avg_placement | placement }}</dd></div>
+  <div><dt>Top 4</dt><dd>{{ comp.top4_rate | percent }}</dd></div>
+  <div><dt>Win</dt><dd>{{ comp.win_rate | percent }}</dd></div>
+  <div><dt>Play rate</dt><dd>{{ comp.play_rate | percent }}</dd></div>
+  <div><dt>Games</dt><dd>{{ comp.games }}</dd></div>
+  <div><dt>Final level</dt><dd>{{ '%.1f' | format(comp.avg_level) }}</dd></div>
+</dl>
+
+<section>
+  <h2>Game plan: {{ comp.plan.summary }}</h2>
+  <p>{{ comp.plan.detail }}</p>
+  {% if comp.key_components %}
+  <p class="components">Components to hold early:
+    {% for c in comp.key_components %}{{ item(c) }}{% endfor %}
+  </p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Units</h2>
+  <div class="units wide">
+  {% for unit in comp.units %}
+    {{ champ(unit, extra=('%d%%' | format(unit.frequency * 100)) ~ (' · ★%.1f' | format(unit.avg_stars))) }}
+  {% endfor %}
+  </div>
+  <p class="muted">Core units appear in at least 60% of the boards, flex units in 30 to 60%.</p>
+</section>
+
+{% if comp.carry %}
+<section>
+  <h2>Carry items: {{ comp.carry.name }}</h2>
+  <p class="muted">3-star in {{ comp.carry.three_star_rate | percent }} of games.</p>
+  <table>
+    <thead><tr><th>Item</th><th>Built in</th><th>Avg place</th></tr></thead>
+    <tbody>
+    {% for i in comp.carry['items'] %}
+      <tr><td>{{ item(i) }}</td><td>{{ i.frequency | percent }}</td><td>{{ i.avg_placement | placement }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if comp.item_holders %}
+<section>
+  <h2>Other item holders</h2>
+  {% for holder in comp.item_holders %}
+  <div class="holder">
+    {{ champ(holder, extra=('holds items in %d%%' | format(holder.frequency * 100))) }}
+    <span class="items">{% for i in holder['items'][:3] %}{{ item(i) }}{% endfor %}</span>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if comp.traits %}
+<section>
+  <h2>Traits</h2>
+  <p>{% for t in comp.traits %}<span class="trait">{{ t.units }} {{ t.name }}</span>{% endfor %}</p>
+</section>
+{% endif %}
+
+<section>
+  <h2>Augments for this comp</h2>
+  {% if comp.augments %}
+  <table>
+    <thead><tr><th>Augment</th><th>Games</th><th>Avg place</th><th>vs comp</th></tr></thead>
+    <tbody>
+    {% for a in comp.augments %}
+      <tr><td>{{ a.name }}</td><td>{{ a.games }}</td><td>{{ a.avg_placement | placement }}</td>
+          <td class="{{ 'good' if a.delta <= -0.05 else ('bad' if a.delta >= 0.05 else '') }}">{{ a.delta | delta }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Not enough games yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

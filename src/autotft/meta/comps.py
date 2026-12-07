@@ -1,0 +1,196 @@
+"""Group final boards into comps.
+
+A comp is anchored on a *signature*: its main carry (the unit holding the most
+items) and its main trait (the highest active non-unique trait). Frequent
+signatures become comps; every other board joins the comp whose unit profile it
+matches best, or stays unclassified. Comps with the same carry and nearly the same
+units are merged, so small item or trait variations do not split a comp.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+
+from autotft.gamedata.models import GameData
+from autotft.meta.boards import Board, Unit
+
+NO_KEY = "-"
+
+
+@dataclass(frozen=True)
+class ClusterOptions:
+    min_comp_boards: int = 20
+    min_comp_share: float = 0.004
+    assign_threshold: float = 0.35
+    carry_bonus: float = 0.2
+    trait_bonus: float = 0.1
+    merge_similarity: float = 0.75
+    iterations: int = 2
+
+
+@dataclass
+class Comp:
+    id: str
+    name: str
+    carry: str | None
+    trait: str | None
+    boards: list[Board] = field(default_factory=list)
+    unit_freq: dict[str, float] = field(default_factory=dict)
+
+
+def item_count(unit: Unit, gamedata: GameData | None) -> int:
+    """Items that make a unit a carry: completed items, not components or emblems."""
+    if gamedata is None:
+        return len(unit.items)
+    return sum(1 for item in unit.items if gamedata.item_kind(item) not in ("component", "emblem"))
+
+
+def playable_units(board: Board, gamedata: GameData | None) -> list[Unit]:
+    if gamedata is None or not gamedata.champions:
+        return list(board.units)
+    return [u for u in board.units if gamedata.is_playable(u.character_id)]
+
+
+def find_carry(board: Board, gamedata: GameData | None) -> str | None:
+    candidates = [u for u in playable_units(board, gamedata) if item_count(u, gamedata) >= 2]
+    if not candidates:
+        return None
+    cost = (lambda u: gamedata.champion_cost(u.character_id)) if gamedata else (lambda u: 0)
+    best = min(candidates, key=lambda u: (-item_count(u, gamedata), -cost(u), -u.stars, u.character_id))
+    return best.character_id
+
+
+def find_main_trait(board: Board, gamedata: GameData | None) -> str | None:
+    def is_unique(name: str, tier_total: int) -> bool:
+        if gamedata and name in gamedata.traits:
+            return gamedata.traits[name].is_unique
+        return tier_total <= 1
+
+    active = [t for t in board.active_traits if not is_unique(t.name, t.tier_total)]
+    if not active:
+        return None
+    return min(active, key=lambda t: (-t.style, -t.num_units, t.name)).name
+
+
+def signature(board: Board, gamedata: GameData | None) -> tuple[str, str]:
+    return (find_carry(board, gamedata) or NO_KEY, find_main_trait(board, gamedata) or NO_KEY)
+
+
+def unit_frequencies(boards: Sequence[Board], gamedata: GameData | None) -> dict[str, float]:
+    counts: Counter[str] = Counter()
+    for board in boards:
+        counts.update({u.character_id for u in playable_units(board, gamedata)})
+    total = max(len(boards), 1)
+    return {unit: n / total for unit, n in counts.items()}
+
+
+def weighted_jaccard(units: Iterable[str], freq: dict[str, float]) -> float:
+    """Weighted Jaccard between a board (binary) and a comp profile (frequencies)."""
+    unit_set = set(units)
+    inside = sum(freq.get(u, 0.0) for u in unit_set)
+    outside = sum(f for u, f in freq.items() if u not in unit_set)
+    denominator = len(unit_set) + outside
+    return inside / denominator if denominator else 0.0
+
+
+def profile_similarity(a: dict[str, float], b: dict[str, float]) -> float:
+    keys = set(a) | set(b)
+    upper = sum(max(a.get(k, 0.0), b.get(k, 0.0)) for k in keys)
+    return sum(min(a.get(k, 0.0), b.get(k, 0.0)) for k in keys) / upper if upper else 0.0
+
+
+def slugify(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "comp"
+
+
+def comp_name(carry: str | None, trait: str | None, gamedata: GameData | None) -> str:
+    parts = []
+    if trait:
+        parts.append(gamedata.trait_name(trait) if gamedata else trait)
+    if carry:
+        parts.append(gamedata.champion_name(carry) if gamedata else carry)
+    return " ".join(parts) or "Unclassified"
+
+
+def cluster_boards(
+    boards: Sequence[Board], gamedata: GameData | None = None, options: ClusterOptions = ClusterOptions()
+) -> tuple[list[Comp], list[Board]]:
+    """Return the comps (largest first) and the boards no comp claimed."""
+    if not boards:
+        return [], []
+    signatures = [signature(b, gamedata) for b in boards]
+    min_size = max(options.min_comp_boards, round(options.min_comp_share * len(boards)))
+    counts = Counter(s for s in signatures if s != (NO_KEY, NO_KEY))
+    anchors = [s for s, n in counts.most_common() if n >= min_size]
+    if not anchors:
+        return [], list(boards)
+
+    exact: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for index, sig in enumerate(signatures):
+        exact[sig].append(index)
+    profiles = {a: unit_frequencies([boards[i] for i in exact[a]], gamedata) for a in anchors}
+
+    assignment: dict[int, tuple[str, str] | None] = {}
+    for _ in range(max(1, options.iterations)):
+        assignment = {}
+        for index, board in enumerate(boards):
+            sig = signatures[index]
+            if sig in profiles:
+                assignment[index] = sig
+                continue
+            units = [u.character_id for u in playable_units(board, gamedata)]
+            best, best_score = None, options.assign_threshold
+            for anchor, freq in profiles.items():
+                score = weighted_jaccard(units, freq)
+                if anchor[0] != NO_KEY and anchor[0] == sig[0]:
+                    score += options.carry_bonus
+                if anchor[1] != NO_KEY and anchor[1] == sig[1]:
+                    score += options.trait_bonus
+                if score >= best_score:
+                    best, best_score = anchor, score
+            assignment[index] = best
+        members: dict[tuple[str, str], list[Board]] = defaultdict(list)
+        for index, anchor in assignment.items():
+            if anchor is not None:
+                members[anchor].append(boards[index])
+        profiles = {a: unit_frequencies(members[a], gamedata) for a in anchors if members[a]}
+
+    groups: dict[tuple[str, str], list[Board]] = defaultdict(list)
+    unclassified: list[Board] = []
+    for index, anchor in assignment.items():
+        (groups[anchor] if anchor is not None else unclassified).append(boards[index])
+
+    # Merge comps that share a carry and field nearly the same units.
+    ordered = sorted(groups, key=lambda a: len(groups[a]), reverse=True)
+    merged_into: dict[tuple[str, str], tuple[str, str]] = {}
+    for i, big in enumerate(ordered):
+        if big in merged_into:
+            continue
+        for small in ordered[i + 1 :]:
+            if small in merged_into or small[0] != big[0] or big[0] == NO_KEY:
+                continue
+            if profile_similarity(profiles[big], profiles[small]) >= options.merge_similarity:
+                merged_into[small] = big
+                groups[big].extend(groups[small])
+
+    comps: list[Comp] = []
+    used_ids: set[str] = set()
+    for anchor in ordered:
+        if anchor in merged_into:
+            continue
+        carry = anchor[0] if anchor[0] != NO_KEY else None
+        trait = anchor[1] if anchor[1] != NO_KEY else None
+        name = comp_name(carry, trait, gamedata)
+        comp_id = slugify(name)
+        suffix = 2
+        while comp_id in used_ids:
+            comp_id = f"{slugify(name)}-{suffix}"
+            suffix += 1
+        used_ids.add(comp_id)
+        members_list = groups[anchor]
+        comps.append(Comp(comp_id, name, carry, trait, members_list, unit_frequencies(members_list, gamedata)))
+    comps.sort(key=lambda c: len(c.boards), reverse=True)
+    return comps, unclassified

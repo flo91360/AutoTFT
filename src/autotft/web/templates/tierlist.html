@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import champ, item, planner, portrait %}
+{% block title %}AutoTFT · Tier list{% endblock %}
+{% block content %}
+<h1>Comps by average placement</h1>
+<p class="muted lead">Lower is better. Small samples are pulled toward 4.5, so a comp needs games to climb.</p>
+{% for tier, comps in tiers.items() if comps %}
+<section class="tier">
+  <h2 class="tier-label tier-{{ tier }}">{{ tier }}</h2>
+  <div class="cards">
+  {% for comp in comps %}
+    <article class="card">
+      <header>
+        <a class="comp-name" href="/comp/{{ comp.id }}">{{ comp.name }}</a>
+        <span class="plan">{{ comp.plan.summary }}</span>
+      </header>
+      <dl class="numbers">
+        <div><dt>Avg place</dt><dd>{{ comp.avg_placement | placement }}</dd></div>
+        <div><dt>Top 4</dt><dd>{{ comp.top4_rate | percent }}</dd></div>
+        <div><dt>Win</dt><dd>{{ comp.win_rate | percent }}</dd></div>
+        <div><dt>Games</dt><dd>{{ comp.games }}</dd></div>
+      </dl>
+      <div class="units">
+        {% for unit in comp.units | selectattr('id', 'in', comp.final_board) | sort(attribute='cost') %}{{ portrait(unit) }}{% endfor %}
+      </div>
+      {% if comp.carry %}
+      <div class="carry-line">
+        {{ champ(comp.carry) }}
+        <span class="items">{% for i in comp.carry['items'][:3] %}{{ item(i, show_name=False) }}{% endfor %}</span>
+      </div>
+      {% endif %}
+      <footer>{{ planner(comp.planner_code) }}</footer>
+    </article>
+  {% endfor %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

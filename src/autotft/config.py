@@ -1,0 +1,82 @@
+"""Runtime settings, read from environment variables and an optional ``.env`` file."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DEFAULT_PLATFORMS = ("euw1", "kr", "na1")
+APEX_TIERS = ("CHALLENGER", "GRANDMASTER", "MASTER")
+DIVISION_TIERS = ("DIAMOND", "EMERALD", "PLATINUM", "GOLD", "SILVER", "BRONZE", "IRON")
+TIER_ORDER = APEX_TIERS + DIVISION_TIERS
+RANKED_TFT_QUEUE_ID = 1100
+
+
+def load_dotenv(path: Path) -> dict[str, str]:
+    """Parse a minimal ``KEY=value`` file. Lines starting with ``#`` are ignored."""
+    values: dict[str, str] = {}
+    if not path.is_file():
+        return values
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        values[key.strip()] = value
+    return values
+
+
+@dataclass
+class Settings:
+    data_dir: Path = field(default_factory=lambda: Path("data"))
+    # Optional: in a cloud session the key can be injected by a network proxy instead.
+    api_key: str | None = None
+    platforms: tuple[str, ...] = DEFAULT_PLATFORMS
+    min_tier: str = "DIAMOND"
+    locale: str = "en_us"
+    cdragon_channel: str = "latest"
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "autotft.sqlite"
+
+    @property
+    def gamedata_path(self) -> Path:
+        return self.data_dir / "gamedata.json"
+
+    @property
+    def stats_path(self) -> Path:
+        return self.data_dir / "stats.json"
+
+    @classmethod
+    def from_env(cls, env_file: Path | None = Path(".env")) -> "Settings":
+        file_values = load_dotenv(env_file) if env_file else {}
+
+        def get(name: str) -> str | None:
+            return os.environ.get(name) or file_values.get(name) or None
+
+        settings = cls()
+        if data_dir := get("AUTOTFT_DATA_DIR"):
+            settings.data_dir = Path(data_dir)
+        settings.api_key = get("RIOT_API_KEY")
+        if platforms := get("AUTOTFT_PLATFORMS"):
+            settings.platforms = tuple(p.strip().lower() for p in platforms.split(",") if p.strip())
+        if min_tier := get("AUTOTFT_MIN_TIER"):
+            settings.min_tier = min_tier.strip().upper()
+        if locale := get("AUTOTFT_LOCALE"):
+            settings.locale = locale.strip().lower()
+        if channel := get("AUTOTFT_CDRAGON_CHANNEL"):
+            settings.cdragon_channel = channel.strip()
+        return settings
+
+
+def tiers_at_or_above(min_tier: str) -> tuple[str, ...]:
+    """Ranked tiers from Challenger down to ``min_tier`` included."""
+    min_tier = min_tier.upper()
+    if min_tier not in TIER_ORDER:
+        raise ValueError(f"Unknown tier {min_tier!r}; expected one of {', '.join(TIER_ORDER)}")
+    return TIER_ORDER[: TIER_ORDER.index(min_tier) + 1]

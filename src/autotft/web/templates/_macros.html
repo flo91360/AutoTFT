@@ -1,0 +1,29 @@
+{% macro champ(c, show_name=True, extra="") -%}
+<span class="champ cost-{{ c.cost or 0 }}" title="{{ c.name }} ({{ c.cost }}-cost)">
+  {%- if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+  {%- if show_name %}<span class="champ-name">{{ c.name }}</span>{% endif -%}
+  {%- if extra %}<span class="champ-extra">{{ extra }}</span>{% endif -%}
+</span>
+{%- endmacro %}
+
+{% macro portrait(c) -%}
+<span class="portrait cost-{{ c.cost or 0 }}" title="{{ c.name }} ({{ c.cost }}-cost)">
+  {%- if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+  <span class="portrait-name">{{ c.name }}</span>
+</span>
+{%- endmacro %}
+
+{% macro item(i, show_name=True) -%}
+<span class="item kind-{{ i.kind or 'other' }}" title="{{ i.name }}">
+  {%- if i.icon %}<img src="{{ i.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+  {%- if show_name %}<span>{{ i.name }}</span>{% endif -%}
+</span>
+{%- endmacro %}
+
+{% macro planner(code) -%}
+{% if code %}
+<button class="copy" type="button" data-code="{{ code }}" title="{{ code }}">Copy Team Planner code</button>
+{% else %}
+<span class="muted">No Team Planner code</span>
+{% endif %}
+{%- endmacro %}
