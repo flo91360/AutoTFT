@@ -15,6 +15,7 @@ from autotft.config import RANKED_TFT_QUEUE_ID, Settings
 from autotft.gamedata.cdragon import fetch_gamedata
 from autotft.gamedata.models import GameData
 from autotft.meta.infer import enrich_gamedata
+from autotft.coach import baselines_from_store
 from autotft.me import RiotIdError, analyze_my_games, fetch_my_games, load_cache, save_json, save_me
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
 from autotft.planner import decode_team, encode_team
@@ -126,6 +127,7 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         patches = select_patches(patch_counts, options.min_patch_matches)
         boards = list(store.iter_boards(gamedata.set_number, patches=patches))
         regions = store.region_counts(gamedata.set_number, patches)
+        coach_baseline = baselines_from_store(store.conn, gamedata.set_number, RANKED_TFT_QUEUE_ID, gamedata, patches)
         current = store.current_patch(gamedata.set_number)
         if any(not c.traits for c in gamedata.champions.values()):
             # Every game of the set helps, not only the current patch's: traits rarely change.
@@ -163,6 +165,7 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         },
     )
     stats["patch_info"] = patch_info
+    stats["coach_baseline"] = coach_baseline
     save_stats(stats, settings.stats_path)
     log.info(
         "Stats: %d comps from %d boards (%d matches, patch %s)",

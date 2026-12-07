@@ -204,3 +204,12 @@ td { font-variant-numeric: tabular-nums; }
 .notice { padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
 .small { font-size: .85rem; }
 .progress { font-family: ui-monospace, Consolas, monospace; font-size: .9rem; color: var(--muted); }
+
+/* Coach */
+.coach .tips { padding-left: 1.4em; display: grid; gap: 12px; }
+.coach .tips li { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+.coach .tips h3 { margin: 0 0 4px; font-size: 1.05rem; color: var(--accent); }
+.coach .evidence { margin: 0 0 6px; color: var(--muted); }
+.coach .advice { margin: 0; }
+.strengths-title { margin: 16px 0 6px; font-size: 1rem; color: var(--good); }
+.strengths { margin: 0; padding-left: 1.4em; }

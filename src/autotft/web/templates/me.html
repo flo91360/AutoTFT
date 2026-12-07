@@ -23,10 +23,29 @@ Small samples: read these as hints, not verdicts.</p>
   <div><dt title="Meta top 3 items your carry held, out of 3">Carry items</dt><dd>{% if s.item_match is not none %}{{ '%.1f' | format(s.item_match) }}/3{% else %}–{% endif %}</dd></div>
 </dl>
 
-{% if me.insights %}
+{% if me.coach %}
+<section class="coach">
+  <h2>Coach: what costs you the most</h2>
+  <p class="muted">Your games measured like the Diamond+ games, at the same placements. Worst habit first.</p>
+  <ol class="tips">
+  {% for tip in me.coach %}
+    <li>
+      <h3>{{ tip.title }}</h3>
+      <p class="evidence">{{ tip.evidence }}</p>
+      <p class="advice">{{ tip.advice }}</p>
+    </li>
+  {% endfor %}
+  </ol>
+  {% if me.strengths %}
+  <h3 class="strengths-title">Already at Diamond+ level</h3>
+  <ul class="strengths">{% for line in me.strengths %}<li>{{ line }}</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% elif me.insights %}
 <section class="learn-first">
   <h2>What to work on</h2>
   <ul>{% for line in me.insights %}<li>{{ line }}</li>{% endfor %}</ul>
+  {% if me.summary.games >= 5 %}<p class="muted small">More coaching tips appear after the next update.</p>{% endif %}
 </section>
 {% endif %}
 
@@ -49,7 +68,7 @@ Small samples: read these as hints, not verdicts.</p>
 <section>
   <h2>Games</h2>
   <table>
-    <thead><tr><th>Date</th><th>Place</th><th>Comp</th><th>Level</th><th>Carry</th><th>Its items</th><th>Meta top 3</th></tr></thead>
+    <thead><tr><th>Date</th><th>Place</th><th>Comp</th><th>Level</th><th title="Completed items on your final board">Items</th><th title="Gold left when the game ended for you">Gold</th><th>Carry</th><th>Its items</th><th>Meta top 3</th></tr></thead>
     <tbody>
     {% for g in me.games %}
       <tr>
@@ -57,6 +76,8 @@ Small samples: read these as hints, not verdicts.</p>
         <td class="{{ 'good' if g.placement <= 4 else 'bad' }}">{{ g.placement }}</td>
         <td>{% if g.comp %}<span class="tier-chip tier-{{ g.comp.tier }}">{{ g.comp.tier }}</span> <a href="/comp/{{ g.comp.id }}">{{ g.comp.name }}</a>{% else %}<span class="muted">off-meta</span>{% endif %}</td>
         <td>{{ g.level }}{% if g.level_delta is not none %} <small class="margin">{{ g.level_delta | delta }}</small>{% endif %}</td>
+        <td>{{ g.metrics.items if g.metrics else '–' }}</td>
+        <td>{{ g.metrics.gold_left if g.metrics else '–' }}</td>
         <td>{{ g.carry or '–' }}</td>
         <td>{{ g.carry_items | join(', ') or '–' }}</td>
         <td class="muted">{{ g.meta_items | join(', ') or '–' }}{% if g.item_match is not none %} ({{ g.item_match }}/3){% endif %}</td>

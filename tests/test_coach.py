@@ -1,0 +1,60 @@
+"""Coach: metrics of a final board, Diamond+ baselines and the tips (fake data only)."""
+
+from autotft.coach import baselines, coach_strengths, coach_tips, participant_metrics
+
+
+def raw_board(placement, *, gold=5, last_round=30, units=8, level=8, items=2, components=0, stars=2):
+    unit_list = []
+    for i in range(units):
+        names = ["TFT_Item_InfinityEdge"] * (items if i == 0 else 0) + ["TFT_Item_Component_BFSword"] * (components if i == 1 else 0)
+        unit_list.append({"character_id": f"TFT19_Unit{i}", "tier": stars, "itemNames": names})
+    return {"placement": placement, "level": level, "gold_left": gold, "last_round": last_round, "units": unit_list}
+
+
+def base_from(rows):
+    return baselines(participant_metrics(r, None) for r in rows)
+
+
+def diamond_lobby():
+    return [raw_board(p, last_round=40 - 2 * p, items=4) for p in range(1, 9)] * 3
+
+
+def my_game(placement, **kwargs):
+    raw = raw_board(placement, **kwargs)
+    return {"placement": placement, "metrics": participant_metrics(raw, None), "comp": {"tier": "S"}, "level_delta": 0.0}
+
+
+def test_metrics_of_a_board():
+    m = participant_metrics(raw_board(5, units=7, level=8, items=3, components=1, stars=1), None)
+    assert m["empty_slots"] == 1 and m["items"] == 3 and m["components"] == 1 and m["upgraded"] == 0.0
+
+
+def test_baselines_by_place_and_top4():
+    base = base_from(diamond_lobby())
+    assert base["1"]["last_round"] == 38 and base["8"]["last_round"] == 24
+    assert base["top4"]["boards"] == 12
+
+
+def test_tips_find_the_bad_habits():
+    base = base_from(diamond_lobby())
+    games = [my_game(p, gold=40, last_round=40 - 2 * p - 4, units=7, items=1, components=2, stars=1) for p in (5, 6, 7, 8, 8, 3)]
+    titles = [t["title"] for t in coach_tips(games, base)]
+    for expected in ("You die with gold in the bank", "You go out early when the game goes wrong",
+                     "Your board has empty slots", "You hold components instead of finishing items",
+                     "Your units are less upgraded"):
+        assert expected in titles
+    assert len(titles) <= 6
+    assert coach_strengths(games, base) == ["You reach the same level as Diamond+ players at the same places."]
+
+
+def test_no_tips_for_a_clean_player():
+    base = base_from(diamond_lobby())
+    games = [my_game(p, last_round=40 - 2 * p, items=4) for p in (1, 2, 3, 4, 5, 6)]
+    assert coach_tips(games, base) == []
+    assert "Your board is full at the end of your games." in coach_strengths(games, base)
+
+
+def test_too_few_games_or_no_baseline():
+    base = base_from(diamond_lobby())
+    assert coach_tips([my_game(8)] * 3, base) == []
+    assert coach_tips([my_game(8)] * 6, None) == []
