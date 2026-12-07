@@ -3,22 +3,43 @@
 {% block title %}AutoTFT · Tier list{% endblock %}
 {% block content %}
 <h1>Comps by average placement</h1>
-<p class="muted lead">Lower is better. Small samples are pulled toward 4.5, so a comp needs games to climb.</p>
+<p class="muted lead">Lower is better. Each average comes with its 95% margin of error, and the ranking trusts
+the pessimistic end: a comp only reaches S or A once its games prove it. 7-cost units never define a comp,
+since they mostly show who survived.</p>
+
+{% if learn_first %}
+<section class="learn-first">
+  <h2>Learn these first</h2>
+  <ol>
+  {% for comp in learn_first %}
+    <li>
+      <span class="tier-chip tier-{{ comp.tier }}">{{ comp.tier }}</span>
+      <a href="/comp/{{ comp.id }}">{{ comp.name }}</a>
+      <span class="muted">{{ comp.avg_placement | placement }} {{ comp.margin | margin }} · {{ comp.plan.summary }}{% if comp.variants %} · {{ comp.variants | length }} variant{{ 's' if comp.variants | length > 1 }}{% endif %}</span>
+    </li>
+  {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
 {% for tier, comps in tiers.items() if comps %}
 <section class="tier">
-  <h2 class="tier-label tier-{{ tier }}">{{ tier }}</h2>
+  <div class="tier-head">
+    <h2 class="tier-label tier-{{ tier }}">{{ tier }}</h2>
+    <span class="tier-meaning">{{ tier_meaning[tier] }}</span>
+  </div>
   <div class="cards">
   {% for comp in comps %}
-    <article class="card">
+    <article class="card{{ ' low-sample' if comp.low_sample }}">
       <header>
         <a class="comp-name" href="/comp/{{ comp.id }}">{{ comp.name }}</a>
         <span class="plan">{{ comp.plan.summary }}</span>
       </header>
       <dl class="numbers">
-        <div><dt>Avg place</dt><dd>{{ comp.avg_placement | placement }}</dd></div>
+        <div><dt>Avg place</dt><dd>{{ comp.avg_placement | placement }} <small class="margin">{{ comp.margin | margin }}</small></dd></div>
         <div><dt>Top 4</dt><dd>{{ comp.top4_rate | percent }}</dd></div>
         <div><dt>Win</dt><dd>{{ comp.win_rate | percent }}</dd></div>
-        <div><dt>Games</dt><dd>{{ comp.games }}</dd></div>
+        <div><dt>Games</dt><dd>{{ comp.games }}{% if comp.low_sample %} <small class="few" title="Under 150 games: the margin of error is wide">few</small>{% endif %}</dd></div>
       </dl>
       <div class="units">
         {% for unit in comp.units | selectattr('id', 'in', comp.final_board) | sort(attribute='cost') %}{{ portrait(unit) }}{% endfor %}
@@ -32,6 +53,11 @@
         {{ champ(comp.carry) }}
         <span class="items">{% for i in comp.carry['items'][:3] %}{{ item(i, show_name=False) }}{% endfor %}</span>
       </div>
+      {% endif %}
+      {% if comp.variants %}
+      <p class="variants">Variants:
+        {% for v in comp.variants %}<a href="/comp/{{ v.id }}">{{ v.name }}</a> <span class="muted">({{ v.tier }}, {{ v.avg_placement | placement }} {{ v.margin | margin }})</span>{{ ', ' if not loop.last }}{% endfor %}
+      </p>
       {% endif %}
       <footer>{{ planner(comp.planner_code) }}</footer>
     </article>

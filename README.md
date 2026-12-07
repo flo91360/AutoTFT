@@ -4,9 +4,11 @@ A personal Teamfight Tactics coach. AutoTFT builds its own meta statistics from 
 official Riot API, groups the final boards of high-elo ranked games into comps, and
 shows a tier list and comp sheets on a local web page you keep open on a second screen.
 
-The tier list shows each comp's units with their usual star level and its **key units**
-(the carry and the main item holders, at least three) with their star level and the
-three items built most often on them. Each comp sheet adds the core and flex units, the
+The tier list opens with the **10 comps to learn first**, then shows each comp's average
+placement with its **95% margin of error**, its units with their usual star level and its
+**key units** (the carry and the main item holders, at least three) with their star level
+and the three items built most often on them. Comps sharing a carry are grouped as
+**variants** under the best one. Each comp sheet adds the core and flex units, the
 carry's full item table, the components to hold early, a leveling plan, the augments
 that do best with the comp, and a **Team Planner code** you copy and paste into the
 in-game Team Planner (the game accepts it even mid-game).
@@ -81,8 +83,14 @@ builds a Team Planner code, `autotft planner-code --decode <code>` reads one.
 4. **Stats** (`autotft stats`): the newest patch is used alone once it has 300 games;
    before that the previous patch fills in, and the page says so. Each final board is
    tagged with its main carry (most items) and main trait, frequent pairs become comps,
-   and the rest join the closest comp. Averages are shrunk toward 4.5 so that small
-   samples do not top the list. Results go to `data/stats.json`.
+   and the rest join the closest comp. 7-cost units never count as a carry or in the
+   matching: they land on the boards of whoever survives, so they show the win rather
+   than cause it. Averages are shrunk toward 4.5 and come with a 95% margin of error;
+   comps are ranked on the pessimistic end of that margin, and the tiers read it too:
+   S is surely better than 4.0, A surely better than average, B and C the unsure middle,
+   D surely worse. The leveling plan compares each comp's final level with the other
+   boards at the same placement, since winners end higher just by living longer.
+   Results go to `data/stats.json`.
 5. **Web app** (`autotft serve`): reads `stats.json` on every page load.
 
 ### Set 19 (Prismatic Tour) notes
@@ -90,7 +98,10 @@ builds a Team Planner code, `autotft planner-code --decode <code>` reads one.
 - CommunityDragon has no Set 19 game data (its TFT section only has the Unreal client's
   images), so names come from Data Dragon and traits from match boards (see above).
 - Match payloads carry neither a patch number (`game_version` is
-  `TFT Unreal Version ?.?.?.?`) nor the augments players picked: the augment pages stay empty.
+  `TFT Unreal Version ?.?.?.?`) nor the augments players picked: the Augments page is hidden
+  until Riot sends them again.
+- Two 5-cost champions are both named Akali: the pages call them "Akali (K/DA)" and
+  "Akali (True Damage)".
 - Team Planner codes use the v2 format since Set 18 (`02` + ten 3-digit hex indexes + set).
   No source has the Set 19 indexes yet; codes come back by themselves once
   CommunityDragon's `tftchampions-teamplanner.json` lists `TFTSet19`.

@@ -16,11 +16,10 @@ from fastapi.templating import Jinja2Templates
 
 from autotft import __version__
 from autotft.config import Settings
-from autotft.meta.stats import TIERS, load_stats
+from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
 from autotft.updater import AutoUpdater, read_status
 
 HERE = Path(__file__).parent
-TIER_ORDER = [t for t, _ in TIERS] + ["D"]
 
 
 def _percent(value: float | None) -> str:
@@ -33,6 +32,10 @@ def _placement(value: float | None) -> str:
 
 def _delta(value: float | None) -> str:
     return "–" if value is None else f"{value:+.2f}"
+
+
+def _margin(value: float | None) -> str:
+    return "" if value is None else f"± {value:.2f}"
 
 
 def _when(value: str | None) -> str:
@@ -49,7 +52,7 @@ def create_app(settings: Settings | None = None, *, updater: AutoUpdater | None 
     app = FastAPI(title="AutoTFT", version=__version__, docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
-    templates.env.filters.update(percent=_percent, placement=_placement, delta=_delta, when=_when)
+    templates.env.filters.update(percent=_percent, placement=_placement, delta=_delta, margin=_margin, when=_when)
     # Every page shows the background update's state (running, failed, next run).
     templates.env.globals["update_status"] = lambda: {
         **read_status(settings.status_path),
@@ -62,11 +65,23 @@ def create_app(settings: Settings | None = None, *, updater: AutoUpdater | None 
     @app.get("/", response_class=HTMLResponse)
     def tier_list(request: Request) -> HTMLResponse:
         stats = stats_or_none()
+        comps = (stats or {}).get("comps", [])
         tiers: dict[str, list[dict]] = {t: [] for t in TIER_ORDER}
-        for comp in (stats or {}).get("comps", []):
-            tiers.setdefault(comp["tier"], []).append(comp)
+        for comp in comps:
+            if not comp.get("variant_of"):  # variants are listed on their lead comp's card
+                tiers.setdefault(comp["tier"], []).append(comp)
+        by_id = {c["id"]: c for c in comps}
+        learn_first = [by_id[i] for i in (stats or {}).get("learn_first", []) if i in by_id]
         return templates.TemplateResponse(
-            request, "tierlist.html", {"stats": stats, "tiers": tiers, "page": "comps"}
+            request,
+            "tierlist.html",
+            {
+                "stats": stats,
+                "tiers": tiers,
+                "tier_meaning": TIER_MEANING,
+                "learn_first": learn_first,
+                "page": "comps",
+            },
         )
 
     @app.get("/comp/{comp_id}", response_class=HTMLResponse)

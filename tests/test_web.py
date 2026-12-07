@@ -50,6 +50,28 @@ def test_tier_list(client):
     # Stars on every unit, and the key units with their items.
     assert 'class="stars s2"' in page and 'class="stars s3"' in page  # Kai'Sa ends 3-star
     assert page.count('class="key-unit"') == 9  # three per comp
+    # Margins of error, the meaning of each tier, and the comps to learn first.
+    assert "Learn these first" in page and "± 0." in page
+    assert "surely better than" in page or "probably" in page
+    assert 'href="/augments"' in page  # the synthetic games carry augments
+
+
+def test_variants_and_hidden_augments(settings, gamedata):
+    stats = build_stats(synthetic_boards(60), gamedata, patches=["16.24"])
+    lead, other, *_ = stats["comps"]
+    # Pretend the second comp shares the first one's carry, and that Riot sends no augments.
+    lead["variants"] = [{k: other[k] for k in ("id", "name", "tier", "avg_placement", "margin", "games")}]
+    other["variant_of"] = {"id": lead["id"], "name": lead["name"]}
+    stats["augments"] = []
+    save_stats(stats, settings.stats_path)
+    client = TestClient(create_app(settings))
+
+    page = text(client.get("/"))
+    assert "Variants:" in page
+    assert page.count('class="comp-name"') == len(stats["comps"]) - 1  # the variant has no card of its own
+    assert 'href="/augments"' not in page
+    sheet = text(client.get(f"/comp/{other['id']}"))
+    assert "A variant of" in sheet and f'<a href="/comp/{lead["id"]}">{lead["name"]}</a>' in sheet
 
 
 def test_comp_sheet(client):

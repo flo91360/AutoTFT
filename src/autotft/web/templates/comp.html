@@ -3,18 +3,30 @@
 {% block title %}AutoTFT · {{ comp.name }}{% endblock %}
 {% block content %}
 <p><a href="/">&larr; All comps</a></p>
+{% if comp.variant_of %}
+<p class="variant-note">A variant of <a href="/comp/{{ comp.variant_of.id }}">{{ comp.variant_of.name }}</a>, which does better with the same carry.</p>
+{% endif %}
 <div class="sheet-head">
   <h1><span class="tier-label tier-{{ comp.tier }}">{{ comp.tier }}</span> {{ comp.name }}</h1>
   {{ planner(comp.planner_code) }}
 </div>
 <dl class="numbers big">
-  <div><dt>Avg place</dt><dd>{{ comp.avg_placement | placement }}</dd></div>
+  <div><dt>Avg place</dt><dd>{{ comp.avg_placement | placement }} <small class="margin">{{ comp.margin | margin }}</small></dd></div>
   <div><dt>Top 4</dt><dd>{{ comp.top4_rate | percent }}</dd></div>
   <div><dt>Win</dt><dd>{{ comp.win_rate | percent }}</dd></div>
   <div><dt>Play rate</dt><dd>{{ comp.play_rate | percent }}</dd></div>
   <div><dt>Games</dt><dd>{{ comp.games }}</dd></div>
   <div><dt>Final level</dt><dd>{{ '%.1f' | format(comp.avg_level) }}</dd></div>
+  {% if comp.level_delta is defined %}<div><dt title="Compared with the other boards that finished at the same place">Level vs same place</dt><dd>{{ comp.level_delta | delta }}</dd></div>{% endif %}
 </dl>
+{% if comp.low_sample %}
+<p class="muted">Under {{ 150 }} games: the margin of error is still wide, so this sheet may move a lot.</p>
+{% endif %}
+{% if comp.variants %}
+<p class="variants">Other comps with the same carry:
+  {% for v in comp.variants %}<a href="/comp/{{ v.id }}">{{ v.name }}</a> <span class="muted">({{ v.tier }}, {{ v.avg_placement | placement }} {{ v.margin | margin }}, {{ v.games }} games)</span>{{ ', ' if not loop.last }}{% endfor %}
+</p>
+{% endif %}
 
 <section>
   <h2>Game plan: {{ comp.plan.summary }}</h2>
@@ -33,6 +45,14 @@
   <div class="key-units wide">
     {% for k in comp.key_units %}{{ key_unit(k, item_names=True) }}{% endfor %}
   </div>
+</section>
+{% endif %}
+
+{% if comp.late_game %}
+<section>
+  <h2>Late-game units</h2>
+  <p>{% for u in comp.late_game %}{{ champ(u, extra=('%d%%' | format(u.frequency * 100))) }}{% endfor %}</p>
+  <p class="muted">7-cost units show up on the boards of players who survive long enough. They are a bonus at the end, not a reason to play the comp.</p>
 </section>
 {% endif %}
 

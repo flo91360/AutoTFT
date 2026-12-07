@@ -3,6 +3,7 @@ import dataclasses
 import pytest
 
 from autotft.meta.boards import Board, TraitState, Unit
+from autotft.gamedata.models import Champion
 from autotft.meta.comps import (
     ClusterOptions,
     cluster_boards,
@@ -13,9 +14,13 @@ from autotft.meta.comps import (
 )
 from autotft.meta.stats import (
     StatsOptions,
+    _Names,
     build_stats,
     game_plan,
+    group_variants,
+    level_baseline,
     load_stats,
+    margin95,
     save_stats,
     select_patches,
     shrunk_mean,
@@ -167,14 +172,122 @@ def test_save_and_load_stats(tmp_path, gamedata, boards):
 
 
 def test_helpers():
-    assert [tier_for(x) for x in (3.9, 4.25, 4.4, 4.6, 5.2)] == ["S", "A", "B", "C", "D"]
+    # S and A need the whole margin of error on the good side; B and C are the unsure middle.
+    assert tier_for(3.7, 0.2) == "S"
+    assert tier_for(3.7, 0.4) == "A"  # could be 4.1: not surely under 4.0
+    assert tier_for(4.3, 0.4) == "B"
+    assert tier_for(4.7, 0.3) == "C"
+    assert tier_for(5.0, 0.3) == "D"
+    assert [tier_for(x) for x in (3.9, 4.4, 4.6)] == ["S", "A", "D"]  # no margin: plain thresholds
+    assert margin95([1, 8] * 50) == pytest.approx(1.96 * 3.5 / 10)
+    assert margin95([3]) == 3.5
     assert shrunk_mean(10.0, 5, 4.5, 20) == pytest.approx((10 + 90) / 25)
     assert select_patches([("16.24", 100), ("16.23", 400), ("16.22", 900)], 300) == ["16.24", "16.23"]
     assert select_patches([("16.24", 500)], 300) == ["16.24"]
-    assert game_plan(1, 0.8, 7.5)["summary"] == "Reroll at level 5"
-    assert game_plan(5, 0.0, 8.5)["style"] == "fast9"
-    assert game_plan(4, 0.1, 8.1)["style"] == "standard"
-    assert game_plan(3, 0.1, 8.0)["style"] == "standard"  # a 3-cost carry that rarely 3-stars
+    # The last argument is how many levels the comp's boards end above the boards at the same place.
+    assert game_plan(1, 0.8, -0.6)["summary"] == "Reroll at level 5"
+    assert game_plan(5, 0.0, 0.0)["style"] == "fast9"
+    assert game_plan(5, 0.0, -0.6)["style"] == "standard"  # 5-cost carry, but its players stay level 8
+    assert game_plan(4, 0.1, 0.0)["style"] == "standard"
+    assert game_plan(4, 0.1, 0.4)["style"] == "fast9"
+    assert game_plan(3, 0.1, 0.0)["style"] == "standard"  # a 3-cost carry that rarely 3-stars
+    assert "0.4 level above" in game_plan(4, 0.1, 0.4)["detail"]
     assert weighted_jaccard(["a", "b"], {"a": 1.0, "b": 1.0}) == 1.0
     assert weighted_jaccard(["a"], {"a": 1.0, "b": 1.0}) == 0.5
     assert profile_similarity({"a": 1.0}, {"a": 1.0, "b": 1.0}) == 0.5
+
+
+def pentakill_board(i: int, *, placement: int, level: int, extra: tuple[Unit, ...] = ()) -> Board:
+    units = (
+        Unit("TFT19_Karthus", 2, ("TFT_Item_RabadonsDeathcap", "TFT_Item_BlueBuff")),
+        Unit("TFT19_Mordekaiser", 2, ("TFT_Item_WarmogsArmor", "TFT_Item_BrambleVest")),
+        Unit("TFT19_Yorick", 2),
+        Unit("TFT19_Olaf", 2),
+    ) + extra
+    return Board(
+        match_id=f"M{i}",
+        puuid=f"P{i}",
+        placement=placement,
+        level=level,
+        patch="16.24",
+        augments=(),
+        units=units,
+        traits=(TraitState("TFT19_Pentakill", 4, 1, 1, 3),),
+    )
+
+
+def test_seven_costs_never_carry(gamedata):
+    # Sona (7-cost) holds the most items, but late-game capstones never define a comp.
+    sona = Unit("TFT19_Sona", 1, ("TFT_Item_JeweledGauntlet", "TFT_Item_GuinsoosRageblade", "TFT_Item_InfinityEdge"))
+    board = pentakill_board(0, placement=1, level=10, extra=(sona,))
+    assert find_carry(board, gamedata) == "TFT19_Karthus"
+
+    boards = [pentakill_board(i, placement=1 + i % 8, level=8, extra=(sona,) if i % 2 else ()) for i in range(40)]
+    stats = build_stats(boards, gamedata, options=StatsOptions(cluster=ClusterOptions(min_comp_boards=5)))
+    (comp,) = stats["comps"]
+    assert comp["carry"]["id"] == "TFT19_Karthus"
+    assert [u["name"] for u in comp["late_game"]] == ["Sona"]
+    assert "TFT19_Sona" not in [k["id"] for k in comp["key_units"]]
+    assert "TFT19_Sona" not in [h["id"] for h in comp["item_holders"]]
+
+
+def test_plan_compares_levels_at_the_same_place(gamedata):
+    # Winners end higher simply because they live longer: a comp that wins at level 9
+    # while the other winners are at level 9 too does not "go fast 9".
+    other = [pentakill_board(i, placement=p, level=9 if p <= 2 else 7) for i, p in enumerate([1, 2, 7, 8] * 10)]
+    baseline = level_baseline(other)
+    assert baseline[1] == 9 and baseline[8] == 7
+
+    karthus = Unit("TFT19_Karthus", 2)
+    ahri = (
+        Unit("TFT19_Ahri", 2, ("TFT_Item_RabadonsDeathcap", "TFT_Item_BlueBuff")),
+        Unit("TFT19_Evelynn", 2),
+        Unit("TFT19_Kaisa", 2),
+    )
+    kda = [
+        Board(f"K{i}", f"Q{i}", p, 9 if p <= 2 else 7, "16.24", (), ahri + (karthus,), (TraitState("TFT19_KDA", 3, 1, 1, 3),))
+        for i, p in enumerate([1, 2, 7, 8] * 10)
+    ]
+    stats = build_stats(other + kda, gamedata, options=StatsOptions(cluster=ClusterOptions(min_comp_boards=5)))
+    by_name = {c["name"]: c for c in stats["comps"]}
+    kda_comp = next(c for name, c in by_name.items() if "Ahri" in name)
+    assert kda_comp["avg_level"] == pytest.approx(8.0)
+    assert kda_comp["level_delta"] == pytest.approx(0.0)
+    assert kda_comp["plan"]["style"] == "standard"  # Ahri is a 4-cost carry here
+
+
+def test_margin_drives_the_tier_and_the_order(gamedata):
+    # Same average place (2.5), but 10 games are not 200: the small sample cannot reach S.
+    small = [pentakill_board(i, placement=1 + 3 * (i % 2), level=8) for i in range(10)]
+    stats = build_stats(small, gamedata, options=StatsOptions(cluster=ClusterOptions(min_comp_boards=5)))
+    (comp,) = stats["comps"]
+    assert comp["margin"] > 0.9 and comp["tier"] != "S" and comp["low_sample"]
+
+    big = [pentakill_board(i, placement=1 + 3 * (i % 2), level=8) for i in range(200)]
+    stats = build_stats(big, gamedata, options=StatsOptions(cluster=ClusterOptions(min_comp_boards=5)))
+    (comp,) = stats["comps"]
+    assert comp["margin"] < 0.25 and comp["tier"] == "S" and not comp["low_sample"]
+    assert stats["learn_first"] == [comp["id"]]
+
+
+def test_variants_list_under_the_best_comp():
+    comps = [
+        {"id": "a", "name": "Renegade Pyke", "tier": "S", "avg_placement": 3.4, "margin": 0.3, "games": 100, "carry": {"id": "pyke"}},
+        {"id": "b", "name": "Solo", "tier": "A", "avg_placement": 3.9, "margin": 0.2, "games": 300, "carry": {"id": "jinx"}},
+        {"id": "c", "name": "Juggernaut Pyke", "tier": "A", "avg_placement": 4.0, "margin": 0.2, "games": 500, "carry": {"id": "pyke"}},
+        {"id": "d", "name": "No carry", "tier": "D", "avg_placement": 5.5, "margin": 0.2, "games": 300, "carry": None},
+    ]
+    group_variants(comps)
+    assert [v["id"] for v in comps[0]["variants"]] == ["c"]
+    assert comps[2]["variant_of"] == {"id": "a", "name": "Renegade Pyke"}
+    assert comps[1]["variants"] == [] and "variant_of" not in comps[1]
+    assert "variants" not in comps[3] and "variant_of" not in comps[3]
+
+
+def test_champions_sharing_a_name_get_their_trait(gamedata):
+    twin = Champion("TFT19_AkaliTrueDamage", "Akali", 5, ("TFT19_Sniper", "TFT19_Maestro"))
+    gd = dataclasses.replace(gamedata, champions={**gamedata.champions, twin.api_name: twin})
+    names = _Names(gd)
+    assert names.champion("TFT19_Akali")["name"] == "Akali (K/DA)"
+    assert names.champion("TFT19_AkaliTrueDamage")["name"] == "Akali (Sniper)"  # Maestro is unique
+    assert names.champion("TFT19_Karthus")["name"] == "Karthus"

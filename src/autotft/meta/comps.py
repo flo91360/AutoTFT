@@ -5,6 +5,9 @@ items) and its main trait (the highest active non-unique trait). Frequent
 signatures become comps; every other board joins the comp whose unit profile it
 matches best, or stays unclassified. Comps with the same carry and nearly the same
 units are merged, so small item or trait variations do not split a comp.
+
+7-cost units are left out of the carry and of the matching: they land on the final
+boards of whoever survives long enough, so they reflect the win rather than cause it.
 """
 
 from __future__ import annotations
@@ -18,6 +21,9 @@ from autotft.gamedata.models import GameData
 from autotft.meta.boards import Board, Unit
 
 NO_KEY = "-"
+# Late-game capstones (Set 19's 7-cost units): on a final board they mostly mean
+# "this player survived", so they never define a comp.
+CAPSTONE_COST = 7
 
 
 @dataclass(frozen=True)
@@ -54,8 +60,17 @@ def playable_units(board: Board, gamedata: GameData | None) -> list[Unit]:
     return [u for u in board.units if gamedata.is_playable(u.character_id)]
 
 
+def is_capstone(api_name: str, gamedata: GameData | None) -> bool:
+    return gamedata is not None and gamedata.champion_cost(api_name) >= CAPSTONE_COST
+
+
+def core_units(board: Board, gamedata: GameData | None) -> list[Unit]:
+    """Playable units without the late-game capstones."""
+    return [u for u in playable_units(board, gamedata) if not is_capstone(u.character_id, gamedata)]
+
+
 def find_carry(board: Board, gamedata: GameData | None) -> str | None:
-    candidates = [u for u in playable_units(board, gamedata) if item_count(u, gamedata) >= 2]
+    candidates = [u for u in core_units(board, gamedata) if item_count(u, gamedata) >= 2]
     if not candidates:
         return None
     cost = (lambda u: gamedata.champion_cost(u.character_id)) if gamedata else (lambda u: 0)
@@ -79,10 +94,13 @@ def signature(board: Board, gamedata: GameData | None) -> tuple[str, str]:
     return (find_carry(board, gamedata) or NO_KEY, find_main_trait(board, gamedata) or NO_KEY)
 
 
-def unit_frequencies(boards: Sequence[Board], gamedata: GameData | None) -> dict[str, float]:
+def unit_frequencies(
+    boards: Sequence[Board], gamedata: GameData | None, *, core_only: bool = False
+) -> dict[str, float]:
+    pick = core_units if core_only else playable_units
     counts: Counter[str] = Counter()
     for board in boards:
-        counts.update({u.character_id for u in playable_units(board, gamedata)})
+        counts.update({u.character_id for u in pick(board, gamedata)})
     total = max(len(boards), 1)
     return {unit: n / total for unit, n in counts.items()}
 
@@ -131,7 +149,7 @@ def cluster_boards(
     exact: dict[tuple[str, str], list[int]] = defaultdict(list)
     for index, sig in enumerate(signatures):
         exact[sig].append(index)
-    profiles = {a: unit_frequencies([boards[i] for i in exact[a]], gamedata) for a in anchors}
+    profiles = {a: unit_frequencies([boards[i] for i in exact[a]], gamedata, core_only=True) for a in anchors}
 
     assignment: dict[int, tuple[str, str] | None] = {}
     for _ in range(max(1, options.iterations)):
@@ -141,7 +159,7 @@ def cluster_boards(
             if sig in profiles:
                 assignment[index] = sig
                 continue
-            units = [u.character_id for u in playable_units(board, gamedata)]
+            units = [u.character_id for u in core_units(board, gamedata)]
             best, best_score = None, options.assign_threshold
             for anchor, freq in profiles.items():
                 score = weighted_jaccard(units, freq)
@@ -156,7 +174,7 @@ def cluster_boards(
         for index, anchor in assignment.items():
             if anchor is not None:
                 members[anchor].append(boards[index])
-        profiles = {a: unit_frequencies(members[a], gamedata) for a in anchors if members[a]}
+        profiles = {a: unit_frequencies(members[a], gamedata, core_only=True) for a in anchors if members[a]}
 
     groups: dict[tuple[str, str], list[Board]] = defaultdict(list)
     unclassified: list[Board] = []
