@@ -19,7 +19,7 @@ log = logging.getLogger(__name__)
 
 KEY_REJECTED = (
     "The Riot API refused the key (HTTP {status}). A development key expires after 24 hours: "
-    "put a new one in the .env file (RIOT_API_KEY=...) and AutoTFT will use it at the next update."
+    "paste a new one on the Settings page (or RIOT_API_KEY=... in the .env file) and AutoTFT uses it at once."
 )
 
 

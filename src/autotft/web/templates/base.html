@@ -16,6 +16,7 @@
     {%- if stats and stats.augments %}
     <a href="/augments" class="{{ 'active' if page == 'augments' }}">Augments</a>
     {%- endif %}
+    <a href="/settings" class="{{ 'active' if page == 'settings' }}">Settings</a>
   </nav>
   {% set upd = update_status() %}
   {% if stats %}
@@ -41,11 +42,17 @@
 </div>
 {% endif %}
 <main>
-{% if not stats %}
+{% if not stats and page != 'settings' %}
   <section class="empty">
     <h1>No data yet</h1>
+    {% if not configured() %}
+    <p>First, paste your Riot API key on the <a href="/settings">Settings</a> page.</p>
+    {% elif update_status().auto %}
+    <p>The first update is running: it downloads the game data and thousands of high-elo games.
+    With a development key (100 requests every 2 minutes) it can take up to an hour. Leave AutoTFT open and refresh this page later.</p>
+    {% else %}
     <p>Run <code>autotft update</code> to download the game data and the latest ranked matches, then refresh this page.</p>
-    <p class="muted">The update needs a Riot API key in the <code>RIOT_API_KEY</code> environment variable or in a <code>.env</code> file.</p>
+    {% endif %}
   </section>
 {% else %}
   {% block content %}{% endblock %}

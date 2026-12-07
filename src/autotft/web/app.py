@@ -6,20 +6,25 @@ request, so a fresh ``autotft update`` shows up on the next refresh.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import httpx
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from autotft import __version__
-from autotft.config import Settings
+from autotft.config import Settings, save_dotenv
 from autotft.gamedata.models import GameData
-from autotft.me import load_me
+from autotft.me import RiotIdError, load_me, split_riot_id
 from autotft.meta.items import item_guide
 from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
+from autotft.riot.routing import PLATFORM_TO_REGION
 from autotft.updater import AutoUpdater, read_status
 
 HERE = Path(__file__).parent
@@ -50,7 +55,36 @@ def _when(value: str | None) -> str:
         return value
 
 
-def create_app(settings: Settings | None = None, *, updater: AutoUpdater | None = None) -> FastAPI:
+KeyChecker = Callable[[str, str], Awaitable[str]]
+
+
+async def check_riot_key(api_key: str, platform: str) -> str:
+    """``ok``, ``rejected`` or ``unknown``: one call to the TFT status endpoint."""
+    url = f"https://{platform}.api.riotgames.com/tft/status/v1/platform-data"
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.get(url, headers={"X-Riot-Token": api_key})
+    except httpx.HTTPError:
+        return "unknown"
+    if response.status_code == 200:
+        return "ok"
+    return "rejected" if response.status_code in (401, 403) else "unknown"
+
+
+def _same_origin(request: Request) -> bool:
+    """Refuse form posts made by other web sites (the app listens on this computer only)."""
+    origin = request.headers.get("origin") or request.headers.get("referer")
+    if not origin:
+        return True
+    return urlparse(origin).netloc == request.headers.get("host")
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    updater: AutoUpdater | None = None,
+    key_checker: KeyChecker = check_riot_key,
+) -> FastAPI:
     settings = settings or Settings.from_env()
     app = FastAPI(title="AutoTFT", version=__version__, docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -61,6 +95,7 @@ def create_app(settings: Settings | None = None, *, updater: AutoUpdater | None 
         **read_status(settings.status_path),
         "auto": updater is not None,
     }
+    templates.env.globals["configured"] = lambda: bool(settings.api_key)
 
     def stats_or_none() -> dict | None:
         return load_stats(settings.stats_path)
@@ -116,6 +151,66 @@ def create_app(settings: Settings | None = None, *, updater: AutoUpdater | None 
             "me.html",
             {"stats": stats_or_none(), "me": load_me(settings.me_path), "riot_id": settings.riot_id, "page": "me"},
         )
+
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings_page(request: Request, saved: str | None = None, key: str | None = None) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request,
+            "settings.html",
+            {
+                "stats": stats_or_none(),
+                "settings": settings,
+                "platforms": sorted(PLATFORM_TO_REGION),
+                "saved": saved,
+                "key_check": key,
+                "errors": [],
+                "page": "settings",
+            },
+        )
+
+    @app.post("/settings", response_class=HTMLResponse)
+    async def save_settings(request: Request):
+        if not _same_origin(request):
+            raise HTTPException(status_code=403, detail="Form posted from another site")
+        form = {k: v[0].strip() for k, v in parse_qs((await request.body()).decode("utf-8")).items()}
+        errors = []
+        api_key = form.get("api_key") or settings.api_key
+        riot_id = form.get("riot_id") or None
+        platform = (form.get("my_platform") or settings.my_platform).lower()
+        if riot_id:
+            try:
+                split_riot_id(riot_id)
+            except RiotIdError as exc:
+                errors.append(str(exc))
+        if platform not in PLATFORM_TO_REGION:
+            errors.append(f"Unknown server {platform!r}")
+        if errors:
+            return templates.TemplateResponse(
+                request,
+                "settings.html",
+                {
+                    "stats": stats_or_none(),
+                    "settings": settings,
+                    "platforms": sorted(PLATFORM_TO_REGION),
+                    "saved": None,
+                    "key_check": None,
+                    "errors": errors,
+                    "page": "settings",
+                },
+                status_code=400,
+            )
+        save_dotenv(
+            settings.env_file or Path(".env"),
+            {"RIOT_API_KEY": api_key, "AUTOTFT_RIOT_ID": riot_id, "AUTOTFT_MY_PLATFORM": platform},
+        )
+        key_changed = bool(form.get("api_key"))
+        settings.api_key, settings.riot_id, settings.my_platform = api_key, riot_id, platform
+        key_check = await key_checker(api_key, platform) if key_changed and api_key else None
+        if updater is not None and api_key and key_check != "rejected":
+            updater.start()
+            updater.trigger()
+        target = "/settings?saved=1" + (f"&key={key_check}" if key_check else "")
+        return RedirectResponse(target, status_code=303)
 
     @app.get("/api/status")
     def api_status() -> JSONResponse:
