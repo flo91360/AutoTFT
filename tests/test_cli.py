@@ -30,7 +30,7 @@ def test_stats_and_tierlist(data_dir, capsys):
     capsys.readouterr()
     assert run(data_dir, "tierlist") == 0
     out = capsys.readouterr().out
-    assert "Pentakill Karthus" in out and "planner: 01" in out
+    assert "Pentakill Karthus" in out and "planner: 02" in out
     assert out.index("Pentakill Karthus") < out.index("Sniper Kai'Sa")
 
 
@@ -43,7 +43,7 @@ def test_commands_without_data(data_dir, capsys):
 def test_planner_code(data_dir, capsys):
     assert run(data_dir, "planner-code", "Karthus", "kai'sa", "TFT19_Ahri") == 0
     code = capsys.readouterr().out.strip()
-    assert code == "01" + "060501" + "00" * 7 + "TFTSet19"
+    assert code == "02" + "006005001" + "000" * 7 + "TFTSet19"
     assert run(data_dir, "planner-code", "--decode", code) == 0
     assert "Kai'Sa" in capsys.readouterr().out
     assert run(data_dir, "planner-code", "Teemo") == 1

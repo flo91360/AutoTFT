@@ -30,6 +30,13 @@ def image_url(version: str, group: str, filename: str | None) -> str | None:
     return f"{DDRAGON_BASE}/cdn/{version}/img/{group}/{filename}" if filename else None
 
 
+def tft_patch_label(version: str, set_number: int) -> str | None:
+    """``"19.2.1"`` -> ``"19.2"`` when Data Dragon carries the TFT patch number (Riot announced it
+    for the TFT Unreal pipeline); ``None`` for a League version such as ``"16.23.1"``."""
+    match = re.match(rf"^{set_number}\.(\d+)", version or "")
+    return f"{set_number}.{match.group(1)}" if match else None
+
+
 def set_number_from_ids(api_names: list[str]) -> int | None:
     """The set number that most api names carry, e.g. ``DA_Mel19`` / ``TFT19_Ahri`` -> 19."""
     counts: Counter[int] = Counter()
@@ -125,7 +132,7 @@ def parse_ddragon(
         for api_name, raw in augments_raw.items()
     }
 
-    return GameData(
+    gamedata = GameData(
         set_number=number,
         set_mutator=f"TFTSet{number}",
         set_name=f"Set {number}",
@@ -134,7 +141,12 @@ def parse_ddragon(
         traits=traits,
         items=items,
         augments=augments,
+        version_label=tft_patch_label(version, number),
     )
+    # Augment texts change with balance patches even when names do not.
+    descriptions = {k: v.get("description") for k, v in augments_raw.items() if isinstance(v, dict)}
+    gamedata.fingerprint = gamedata.compute_fingerprint(descriptions)
+    return gamedata
 
 
 def latest_version(client: httpx.Client) -> str:

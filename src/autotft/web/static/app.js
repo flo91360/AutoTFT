@@ -44,3 +44,27 @@ document.querySelectorAll("table.sortable").forEach((table) => {
     });
   });
 });
+
+// "Update now": ask the background updater for a run, then refresh when it is done.
+document.querySelectorAll("[data-update-now]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    button.textContent = "updating…";
+    const response = await fetch("/api/update", { method: "POST" });
+    if (!response.ok) {
+      button.textContent = "auto-update is off";
+      return;
+    }
+    const started = Date.now();
+    const poll = async () => {
+      const status = await (await fetch("/api/status")).json();
+      const attempt = status.last_attempt ? Date.parse(status.last_attempt) : 0;
+      if (status.state !== "running" && attempt >= started - 60000) {
+        window.location.reload();
+        return;
+      }
+      setTimeout(poll, 5000);
+    };
+    setTimeout(poll, 3000);
+  });
+});

@@ -125,3 +125,13 @@ table.sortable th { cursor: pointer; }
 td { font-variant-numeric: tabular-nums; }
 .good { color: var(--good); }
 .bad { color: var(--bad); }
+
+.update-now {
+  background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--accent);
+  font: inherit; font-size: 12px; padding: 1px 8px; cursor: pointer;
+}
+.update-now:hover { border-color: var(--accent); }
+.updating { color: var(--accent); }
+.banner { padding: 8px 20px; font-size: 13px; border-bottom: 1px solid var(--line); }
+.banner.error { background: #3a1d1d; color: #ffb4a8; }
+.banner.info { background: #1d2b3a; color: #b6d4f2; }

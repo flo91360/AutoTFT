@@ -17,6 +17,7 @@ from fastapi.templating import Jinja2Templates
 from autotft import __version__
 from autotft.config import Settings
 from autotft.meta.stats import TIERS, load_stats
+from autotft.updater import AutoUpdater, read_status
 
 HERE = Path(__file__).parent
 TIER_ORDER = [t for t, _ in TIERS] + ["D"]
@@ -43,12 +44,17 @@ def _when(value: str | None) -> str:
         return value
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, updater: AutoUpdater | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     app = FastAPI(title="AutoTFT", version=__version__, docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.filters.update(percent=_percent, placement=_placement, delta=_delta, when=_when)
+    # Every page shows the background update's state (running, failed, next run).
+    templates.env.globals["update_status"] = lambda: {
+        **read_status(settings.status_path),
+        "auto": updater is not None,
+    }
 
     def stats_or_none() -> dict | None:
         return load_stats(settings.stats_path)
@@ -77,6 +83,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return templates.TemplateResponse(
             request, "augments.html", {"stats": stats, "augments": (stats or {}).get("augments", []), "page": "augments"}
         )
+
+    @app.get("/api/status")
+    def api_status() -> JSONResponse:
+        return JSONResponse({**read_status(settings.status_path), "auto": updater is not None})
+
+    @app.post("/api/update")
+    def api_update() -> JSONResponse:
+        if updater is None:
+            raise HTTPException(status_code=409, detail="Auto-update is off: run `autotft update`")
+        updater.trigger()
+        return JSONResponse({"triggered": True})
 
     @app.get("/api/stats")
     def api_stats() -> JSONResponse:

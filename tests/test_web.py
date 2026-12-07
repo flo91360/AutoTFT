@@ -44,7 +44,7 @@ def test_tier_list(client):
     page = text(client.get("/"))
     assert "Pentakill Karthus" in page and "K/DA Ahri" in page and "Sniper Kai'Sa" in page
     assert page.index("Pentakill Karthus") < page.index("Sniper Kai'Sa")
-    assert 'data-code="01' in page and "TFTSet19" in page
+    assert 'data-code="02' in page and "TFTSet19" in page
     assert "Prismatic Tour (Set 19)" in page and "patch 16.24" in page
     assert "Diamond and above, EUW1, KR" in page
 
