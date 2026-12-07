@@ -16,6 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from autotft import __version__
 from autotft.config import Settings
+from autotft.me import load_me
 from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
 from autotft.updater import AutoUpdater, read_status
 
@@ -97,6 +98,14 @@ def create_app(settings: Settings | None = None, *, updater: AutoUpdater | None 
         stats = stats_or_none()
         return templates.TemplateResponse(
             request, "augments.html", {"stats": stats, "augments": (stats or {}).get("augments", []), "page": "augments"}
+        )
+
+    @app.get("/me", response_class=HTMLResponse)
+    def my_games(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request,
+            "me.html",
+            {"stats": stats_or_none(), "me": load_me(settings.me_path), "riot_id": settings.riot_id, "page": "me"},
         )
 
     @app.get("/api/status")

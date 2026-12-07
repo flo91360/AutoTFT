@@ -15,6 +15,7 @@ from autotft.config import RANKED_TFT_QUEUE_ID, Settings
 from autotft.gamedata.cdragon import fetch_gamedata
 from autotft.gamedata.models import GameData
 from autotft.meta.infer import enrich_gamedata
+from autotft.me import RiotIdError, analyze_my_games, fetch_my_games, load_cache, save_json, save_me
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
 from autotft.planner import decode_team, encode_team
 from autotft.riot.client import RiotApiError, RiotClient
@@ -176,7 +177,55 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
 def run_update(settings: Settings, args: argparse.Namespace) -> int:
     gamedata = _load_or_fetch_gamedata(settings, refresh=True)
     asyncio.run(_crawl(settings, args, gamedata))
-    return cmd_stats(settings, args)
+    code = cmd_stats(settings, args)
+    if code == 0 and settings.riot_id:
+        try:
+            refresh_my_games(settings, count=30)
+        except (RiotApiError, RiotIdError) as exc:  # the meta update still counts as done
+            log.warning("My games not refreshed: %s", exc)
+    return code
+
+
+def refresh_my_games(settings: Settings, *, count: int) -> dict | None:
+    """Fetch the player's recent games and compare them with the current meta."""
+    stats = load_stats(settings.stats_path)
+    if stats is None:
+        log.error("No stats yet: run `autotft update` first")
+        return None
+    gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
+    cache = load_cache(settings.my_matches_path)
+
+    async def fetch() -> dict:
+        async with RiotClient(settings.api_key) as client:
+            return await fetch_my_games(client, settings.riot_id or "", settings.my_platform, cache, count=count)
+
+    my_games = asyncio.run(fetch())
+    save_json(my_games, settings.my_matches_path)
+    report = analyze_my_games(my_games, stats, gamedata)
+    save_me(report, settings.me_path)
+    s = report["summary"]
+    log.info("My games: %d ranked games of the set, average %s", s["games"], s["avg_placement"])
+    return report
+
+
+def cmd_me(settings: Settings, args: argparse.Namespace) -> int:
+    if args.riot_id:
+        settings.riot_id = args.riot_id
+    if args.platform:
+        settings.my_platform = args.platform.lower()
+    if not settings.riot_id:
+        print("Set your Riot ID: AUTOTFT_RIOT_ID=Name#TAG in .env, or `autotft me --riot-id Name#TAG`.")
+        return 1
+    try:
+        report = refresh_my_games(settings, count=args.count)
+    except RiotIdError as exc:
+        log.error("%s", exc)
+        return 1
+    if report is None:
+        return 1
+    for line in report["insights"]:
+        print(f"- {line}")
+    return 0
 
 
 def cmd_update(settings: Settings, args: argparse.Namespace) -> int:
@@ -286,6 +335,11 @@ def build_parser() -> argparse.ArgumentParser:
     crawl_args(update_parser)
     update_parser.set_defaults(func=cmd_update)
     sub.add_parser("tierlist", help="Print the tier list").set_defaults(func=cmd_tierlist)
+    me_parser = sub.add_parser("me", help="Compare your own recent ranked games with the meta")
+    me_parser.add_argument("--riot-id", help="Your Riot ID, Name#TAG (default: AUTOTFT_RIOT_ID)")
+    me_parser.add_argument("--platform", help="Your platform (default: AUTOTFT_MY_PLATFORM or euw1)")
+    me_parser.add_argument("--count", type=int, default=30, help="Recent games to fetch (default: 30)")
+    me_parser.set_defaults(func=cmd_me)
 
     planner_parser = sub.add_parser("planner-code", help="Build or decode a Team Planner code")
     planner_parser.add_argument("champions", nargs="*", help="Champion names or api names")
