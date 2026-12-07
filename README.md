@@ -4,10 +4,12 @@ A personal Teamfight Tactics coach. AutoTFT builds its own meta statistics from 
 official Riot API, groups the final boards of high-elo ranked games into comps, and
 shows a tier list and comp sheets on a local web page you keep open on a second screen.
 
-Each comp sheet gives the core and flex units, the carry's items, the other item
-holders, the components to hold early, a leveling plan, the augments that do best
-with the comp, and a **Team Planner code** you copy and paste into the in-game
-Team Planner (the game accepts it even mid-game).
+The tier list shows each comp's units with their usual star level and its **key units**
+(the carry and the main item holders, at least three) with their star level and the
+three items built most often on them. Each comp sheet adds the core and flex units, the
+carry's full item table, the components to hold early, a leveling plan, the augments
+that do best with the comp, and a **Team Planner code** you copy and paste into the
+in-game Team Planner (the game accepts it even mid-game).
 
 AutoTFT follows Riot's rules for TFT tools: everything it shows is computed before
 your games from public match data. It never reads the game client, never tracks

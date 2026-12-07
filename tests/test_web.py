@@ -47,12 +47,16 @@ def test_tier_list(client):
     assert 'data-code="02' in page and "TFTSet19" in page
     assert "Prismatic Tour (Set 19)" in page and "patch 16.24" in page
     assert "Diamond and above, EUW1, KR" in page
+    # Stars on every unit, and the key units with their items.
+    assert 'class="stars s2"' in page and 'class="stars s3"' in page  # Kai'Sa ends 3-star
+    assert page.count('class="key-unit"') == 9  # three per comp
 
 
 def test_comp_sheet(client):
     page = text(client.get("/comp/pentakill-karthus"))
-    for expected in ("Rabadon's Deathcap", "Mordekaiser", "Needlessly Large Rod", "Level 8 roll down"):
+    for expected in ("Rabadon's Deathcap", "Mordekaiser", "Needlessly Large Rod", "Level 8 roll down", "Key units"):
         assert expected in page
+    assert "no usual items" in page  # the third key unit holds nothing in this comp
     reroll = text(client.get("/comp/sniper-kai-sa"))
     assert "Reroll at level 6" in reroll
     assert client.get("/comp/unknown").status_code == 404

@@ -135,3 +135,37 @@ td { font-variant-numeric: tabular-nums; }
 .banner { padding: 8px 20px; font-size: 13px; border-bottom: 1px solid var(--line); }
 .banner.error { background: #3a1d1d; color: #ffb4a8; }
 .banner.info { background: #1d2b3a; color: #b6d4f2; }
+
+/* Star levels: bronze, silver, gold. */
+.stars { font-size: 11px; line-height: 1; letter-spacing: -1px; white-space: nowrap; }
+.stars.s1 { color: #c08a5a; }
+.stars.s2 { color: #d5dde6; }
+.stars.s3 { color: #f2c94c; }
+.portrait .stars { height: 11px; }
+
+/* The comp's most important units, with stars and items. */
+.key-units { display: flex; flex-direction: column; gap: 6px; }
+.key-unit {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: var(--panel-2); border-radius: 8px; padding: 4px 6px 4px 4px;
+}
+.key-champ {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+  border-left: 4px solid var(--cost-1); padding-left: 4px;
+}
+.key-champ img { width: 34px; height: 34px; border-radius: 5px; object-fit: cover; }
+.key-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.key-unit .three { font-size: 11px; white-space: nowrap; }
+.key-unit .items { flex-wrap: nowrap; }
+.key-unit .items .item { margin: 0; }
+.key-units.wide { max-width: 900px; }
+.key-units.wide .key-unit { justify-content: flex-start; gap: 18px; }
+.key-units.wide .key-champ { min-width: 220px; }
+.key-units.wide .items { flex-wrap: wrap; }
+.key-units.wide .items .item { padding: 2px 8px 2px 2px; }
+.key-champ.cost-1 { border-color: var(--cost-1); }
+.key-champ.cost-2 { border-color: var(--cost-2); }
+.key-champ.cost-3 { border-color: var(--cost-3); }
+.key-champ.cost-4 { border-color: var(--cost-4); }
+.key-champ.cost-5 { border-color: var(--cost-5); }
+.key-champ.cost-6, .key-champ.cost-7 { border-color: var(--cost-7); }

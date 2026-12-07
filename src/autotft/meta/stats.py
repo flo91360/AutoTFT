@@ -27,6 +27,8 @@ class StatsOptions:
     core_threshold: float = 0.6
     flex_threshold: float = 0.3
     holder_threshold: float = 0.4
+    key_units: int = 3  # units shown with stars and items, at least
+    key_units_max: int = 4  # one more when it usually holds items too
     cluster: ClusterOptions = ClusterOptions()
 
 
@@ -122,6 +124,39 @@ class _Names:
         }
 
 
+def typical_stars(stars: Sequence[int]) -> int:
+    """Most common star level (the higher one on a tie)."""
+    if not stars:
+        return 1
+    counts = Counter(stars)
+    return max(counts, key=lambda s: (counts[s], s))
+
+
+def key_unit_ids(
+    comp: Comp, boards: Sequence[Board], gamedata: GameData | None, units: Sequence[dict], options: StatsOptions
+) -> list[str]:
+    """The comp's most important units: the carry, then the units holding the most items,
+    then the most played units if fewer than ``options.key_units`` hold items."""
+    load: Counter[str] = Counter()
+    for board in boards:
+        for unit in playable_units(board, gamedata):
+            load[unit.character_id] += item_count(unit, gamedata)
+    per_board = {api: n / len(boards) for api, n in load.items()} if boards else {}
+    chosen = [comp.carry] if comp.carry else []
+    for api, value in sorted(per_board.items(), key=lambda kv: (-kv[1], kv[0])):
+        if api in chosen or value < 0.5:
+            continue
+        if len(chosen) >= options.key_units and (len(chosen) >= options.key_units_max or value < 1.5):
+            break
+        chosen.append(api)
+    for unit in units:  # most played first
+        if len(chosen) >= options.key_units:
+            break
+        if unit["id"] not in chosen:
+            chosen.append(unit["id"])
+    return chosen
+
+
 def item_table(boards: Sequence[Board], holder: str, comp_avg: float, prior_n: float, names: _Names) -> list[dict]:
     """Items on one unit across a comp's boards, most frequent first."""
     held = [b for b in boards if any(u.character_id == holder for u in b.units)]
@@ -170,6 +205,8 @@ def describe_comp(
                 **names.champion(api_name),
                 "frequency": round(freq, 4),
                 "avg_stars": round(statistics.fmean(stars), 2),
+                "stars": typical_stars(stars),
+                "three_star_rate": round(sum(1 for s in stars if s >= 3) / len(stars), 4),
                 "role": "core" if freq >= options.core_threshold else "flex",
             }
         )
@@ -213,6 +250,20 @@ def describe_comp(
         for api_name, n in holder_counts.most_common()
         if n / len(boards) >= options.holder_threshold
     ]
+
+    by_id = {u["id"]: u for u in units}
+    key_units = []
+    for api_name in key_unit_ids(comp, boards, gamedata, units, options):
+        stars = star_totals.get(api_name) or [1]
+        key_units.append(
+            {
+                **names.champion(api_name),
+                "frequency": by_id[api_name]["frequency"] if api_name in by_id else round(comp.unit_freq.get(api_name, 0.0), 4),
+                "stars": typical_stars(stars),
+                "three_star_rate": round(sum(1 for s in stars if s >= 3) / len(stars), 4),
+                "items": item_table(boards, api_name, comp_avg, options.prior_boards, names)[:3],
+            }
+        )
 
     components: Counter[str] = Counter()
     if gamedata is not None:
@@ -269,6 +320,7 @@ def describe_comp(
         "final_board": [u["id"] for u in final_board],
         "planner_code": planner_code,
         "item_holders": holders,
+        "key_units": key_units,
         "key_components": key_components,
         "traits": traits,
         "augments": augments[:15],
