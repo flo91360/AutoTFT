@@ -169,3 +169,19 @@ td { font-variant-numeric: tabular-nums; }
 .key-champ.cost-4 { border-color: var(--cost-4); }
 .key-champ.cost-5 { border-color: var(--cost-5); }
 .key-champ.cost-6, .key-champ.cost-7 { border-color: var(--cost-7); }
+
+/* Margins of error, tier meanings, variants and the "learn first" list */
+.margin { color: var(--muted); font-weight: 400; font-size: 12px; }
+.few { color: var(--muted); font-weight: 400; font-size: 11px; text-transform: uppercase; }
+.card.low-sample { opacity: .7; }
+.tier-head { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.tier-meaning { color: var(--muted); font-size: 10px; text-align: center; line-height: 1.2; }
+.tier { grid-template-columns: 72px 1fr; }
+.variants { margin: 0; font-size: 13px; }
+.variant-note { color: var(--muted); }
+.learn-first { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; margin: 12px 0 20px; }
+.learn-first h2 { margin: 4px 0 8px; font-size: 16px; }
+.learn-first ol { margin: 0; padding-left: 22px; columns: 2; column-gap: 32px; }
+.learn-first li { margin: 3px 0; break-inside: avoid; }
+.tier-chip { display: inline-block; width: 18px; text-align: center; border-radius: 4px; font-weight: 800; font-size: 12px; color: #111; }
+@media (max-width: 720px) { .learn-first ol { columns: 1; } }

@@ -11,7 +11,9 @@
   <a class="brand" href="/">AutoTFT</a>
   <nav>
     <a href="/" class="{{ 'active' if page == 'comps' }}">Comps</a>
+    {%- if stats and stats.augments %}
     <a href="/augments" class="{{ 'active' if page == 'augments' }}">Augments</a>
+    {%- endif %}
   </nav>
   {% set upd = update_status() %}
   {% if stats %}

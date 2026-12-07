@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import statistics
 from collections import Counter, defaultdict
 from collections.abc import Sequence
@@ -12,11 +13,23 @@ from pathlib import Path
 
 from autotft.gamedata.models import GameData
 from autotft.meta.boards import Board
-from autotft.meta.comps import ClusterOptions, Comp, cluster_boards, item_count, playable_units
+from autotft.meta.comps import ClusterOptions, Comp, cluster_boards, is_capstone, item_count, playable_units
 from autotft.planner import PlannerCodeError, encode_team
 
 AVERAGE_PLACEMENT = 4.5
-TIERS = (("S", 4.0), ("A", 4.25), ("B", 4.5), ("C", 4.75))
+# Tiers come from the 95% margin of error, so a comp only reaches S or A when the
+# data is sure of it, and a lucky small sample stays in B.
+TIER_ORDER = ("S", "A", "B", "C", "D")
+TIER_MEANING = {
+    "S": "surely better than 4.0",
+    "A": "surely better than average",
+    "B": "probably better than average",
+    "C": "probably worse than average",
+    "D": "surely worse than average",
+}
+# A comp whose boards end this many levels above (or below) the other boards at the
+# same placement levels faster (or slower) than the lobby.
+LEVEL_SIGNAL = 0.25
 
 
 @dataclass(frozen=True)
@@ -29,6 +42,8 @@ class StatsOptions:
     holder_threshold: float = 0.4
     key_units: int = 3  # units shown with stars and items, at least
     key_units_max: int = 4  # one more when it usually holds items too
+    low_sample_games: int = 150  # fewer games: shown greyed out
+    learn_first: int = 10  # comps in the "learn first" list
     cluster: ClusterOptions = ClusterOptions()
 
 
@@ -37,10 +52,24 @@ def shrunk_mean(total: float, n: int, prior_mean: float, prior_n: float) -> floa
     return (total + prior_mean * prior_n) / (n + prior_n) if n + prior_n else prior_mean
 
 
-def tier_for(avg_placement: float) -> str:
-    for tier, threshold in TIERS:
-        if avg_placement <= threshold:
-            return tier
+def margin95(placements: Sequence[int]) -> float:
+    """Half-width of the 95% confidence interval of the average placement."""
+    if len(placements) < 2:
+        return 3.5  # one game says nothing: the whole 1-8 range
+    return 1.96 * statistics.pstdev(placements) / math.sqrt(len(placements))
+
+
+def tier_for(avg_placement: float, margin: float = 0.0) -> str:
+    """S and A need the whole margin of error on the good side; B and C are the unsure middle."""
+    high, low = avg_placement + margin, avg_placement - margin
+    if high <= 4.0:
+        return "S"
+    if high <= AVERAGE_PLACEMENT:
+        return "A"
+    if avg_placement <= AVERAGE_PLACEMENT:
+        return "B"
+    if low <= AVERAGE_PLACEMENT:
+        return "C"
     return "D"
 
 
@@ -53,44 +82,60 @@ def placement_summary(boards: Sequence[Board], total_boards: int, prior_n: float
         "play_rate": round(n / total_boards, 4) if total_boards else 0.0,
         "avg_placement": round(shrunk_mean(total, n, AVERAGE_PLACEMENT, prior_n), 3),
         "avg_placement_raw": round(total / n, 3) if n else None,
+        "margin": round(margin95(placements), 3),
         "top4_rate": round(sum(1 for p in placements if p <= 4) / n, 4) if n else 0.0,
         "win_rate": round(sum(1 for p in placements if p == 1) / n, 4) if n else 0.0,
     }
 
 
-def game_plan(carry_cost: int, three_star_rate: float, avg_level: float) -> dict:
-    """A rule-of-thumb leveling plan from the carry's cost and how often it ends 3-star."""
+def level_note(level_delta: float) -> str:
+    if level_delta >= LEVEL_SIGNAL:
+        return f"Its boards end {level_delta:.1f} level above the other boards at the same place."
+    if level_delta <= -LEVEL_SIGNAL:
+        return f"Its boards end {-level_delta:.1f} level below the other boards at the same place."
+    return "Its boards end at the same level as the other boards at the same place."
+
+
+def game_plan(carry_cost: int, three_star_rate: float, level_delta: float) -> dict:
+    """A leveling plan from the carry's cost, how often it ends 3-star, and how high the comp's
+    boards end compared with the other boards at the same placement.
+
+    Comparing at equal placement matters: winners end at level 9 simply because they live
+    longer, so a raw average level would call almost every strong comp "Fast 9".
+    """
+    note = level_note(level_delta)
     if carry_cost and carry_cost <= 3 and three_star_rate >= 0.4:
         level = {1: 5, 2: 6, 3: 7}[carry_cost]
         return {
             "style": "reroll",
             "summary": f"Reroll at level {level}",
             "detail": f"Slow roll at level {level} while staying above 50 gold until the carry is 3-star, "
-            "then level up and stabilize the board.",
+            f"then level up and stabilize the board. {note}",
         }
-    if carry_cost >= 5 or avg_level >= 8.8:
+    if level_delta >= LEVEL_SIGNAL or (carry_cost >= 5 and level_delta > -LEVEL_SIGNAL):
         return {
             "style": "fast9",
             "summary": "Fast 9",
-            "detail": "Level 8 at 4-1, keep econ, reach level 9 around 5-1 and roll for 5-costs.",
+            "detail": f"Level 8 at 4-1, keep econ, reach level 9 around 5-1 and roll for 5-costs. {note}",
         }
     return {
         "style": "standard",
         "summary": "Level 8 roll down",
-        "detail": "Level 8 at 4-1 or 4-2 and roll down for the 4-cost carry at 2 stars.",
+        "detail": f"Level 8 at 4-1 or 4-2 and roll down until the carry is 2-star. {note}",
     }
 
 
 class _Names:
     def __init__(self, gamedata: GameData | None):
         self.gamedata = gamedata
+        self._display = _distinct_names(gamedata) if gamedata else {}
 
     def champion(self, api_name: str) -> dict:
         gd = self.gamedata
         champion = gd.champions.get(api_name) if gd else None
         return {
             "id": api_name,
-            "name": gd.champion_name(api_name) if gd else api_name,
+            "name": self._display.get(api_name) or (gd.champion_name(api_name) if gd else api_name),
             "cost": champion.cost if champion else 0,
             "icon": champion.icon if champion else None,
         }
@@ -124,6 +169,24 @@ class _Names:
         }
 
 
+def _distinct_names(gamedata: GameData) -> dict[str, str]:
+    """Champions sharing a name get their trait added: Set 19 has "Akali (K/DA)" and "Akali (True Damage)"."""
+    by_name: dict[str, list[str]] = defaultdict(list)
+    for api_name, champion in gamedata.champions.items():
+        by_name[champion.name].append(api_name)
+    names = {}
+    for name, api_names in by_name.items():
+        if len(api_names) < 2:
+            continue
+        for api_name in api_names:
+            shared = [
+                t for t in gamedata.champions[api_name].traits if not (t in gamedata.traits and gamedata.traits[t].is_unique)
+            ]
+            label = gamedata.trait_name(shared[0]) if shared else f"{gamedata.champion_cost(api_name)}-cost"
+            names[api_name] = f"{name} ({label})"
+    return names
+
+
 def typical_stars(stars: Sequence[int]) -> int:
     """Most common star level (the higher one on a tie)."""
     if not stars:
@@ -140,7 +203,8 @@ def key_unit_ids(
     load: Counter[str] = Counter()
     for board in boards:
         for unit in playable_units(board, gamedata):
-            load[unit.character_id] += item_count(unit, gamedata)
+            if not is_capstone(unit.character_id, gamedata):
+                load[unit.character_id] += item_count(unit, gamedata)
     per_board = {api: n / len(boards) for api, n in load.items()} if boards else {}
     chosen = [comp.carry] if comp.carry else []
     for api, value in sorted(per_board.items(), key=lambda kv: (-kv[1], kv[0])):
@@ -152,7 +216,7 @@ def key_unit_ids(
     for unit in units:  # most played first
         if len(chosen) >= options.key_units:
             break
-        if unit["id"] not in chosen:
+        if unit["id"] not in chosen and not is_capstone(unit["id"], gamedata):
             chosen.append(unit["id"])
     return chosen
 
@@ -184,8 +248,22 @@ def item_table(boards: Sequence[Board], holder: str, comp_avg: float, prior_n: f
     return rows
 
 
+def level_baseline(boards: Sequence[Board]) -> dict[int, float]:
+    """Average final level of the boards at each placement: 1st place ends higher than 8th."""
+    levels: dict[int, list[int]] = defaultdict(list)
+    for board in boards:
+        if board.level:
+            levels[board.placement].append(board.level)
+    return {placement: statistics.fmean(values) for placement, values in levels.items()}
+
+
 def describe_comp(
-    comp: Comp, total_boards: int, gamedata: GameData | None, options: StatsOptions, names: _Names
+    comp: Comp,
+    total_boards: int,
+    gamedata: GameData | None,
+    options: StatsOptions,
+    names: _Names,
+    baseline: dict[int, float] | None = None,
 ) -> dict:
     boards = comp.boards
     summary = placement_summary(boards, total_boards, options.prior_boards)
@@ -213,6 +291,9 @@ def describe_comp(
 
     levels = [b.level for b in boards if b.level]
     avg_level = statistics.fmean(levels) if levels else 0.0
+    baseline = baseline if baseline is not None else level_baseline(boards)
+    deltas = [b.level - baseline[b.placement] for b in boards if b.level and b.placement in baseline]
+    level_delta = statistics.fmean(deltas) if deltas else 0.0
     typical_size = max(1, min(10, round(statistics.median(levels)) if levels else 8))
     by_priority = sorted(units, key=lambda u: (-u["frequency"], -u["cost"], u["name"]))
     final_board = by_priority[:typical_size]
@@ -239,7 +320,11 @@ def describe_comp(
     holder_counts: Counter[str] = Counter()
     for board in boards:
         for unit in playable_units(board, gamedata):
-            if unit.character_id != comp.carry and item_count(unit, gamedata) >= 2:
+            if (
+                unit.character_id != comp.carry
+                and not is_capstone(unit.character_id, gamedata)
+                and item_count(unit, gamedata) >= 2
+            ):
                 holder_counts[unit.character_id] += 1
     holders = [
         {
@@ -308,12 +393,19 @@ def describe_comp(
         )
     augments.sort(key=lambda a: (a["delta"], -a["games"]))
 
+    late_game = [
+        {**names.champion(api_name), "frequency": round(freq, 4)}
+        for api_name, freq in sorted(comp.unit_freq.items(), key=lambda kv: (-kv[1], kv[0]))
+        if is_capstone(api_name, gamedata) and freq >= 0.05
+    ]
+
     carry_cost = names.champion(comp.carry)["cost"] if comp.carry else 0
     return {
         "id": comp.id,
         "name": comp.name,
-        "tier": tier_for(summary["avg_placement"]),
+        "tier": tier_for(summary["avg_placement"], summary["margin"]),
         **summary,
+        "low_sample": summary["games"] < options.low_sample_games,
         "carry": carry_info,
         "main_trait": names.trait(comp.trait) if comp.trait else None,
         "units": units,
@@ -324,9 +416,31 @@ def describe_comp(
         "key_components": key_components,
         "traits": traits,
         "augments": augments[:15],
+        "late_game": late_game,
         "avg_level": round(avg_level, 2),
-        "plan": game_plan(carry_cost, three_star_rate, avg_level),
+        "level_delta": round(level_delta, 2),
+        "plan": game_plan(carry_cost, three_star_rate, level_delta),
     }
+
+
+def safe_placement(comp: dict) -> float:
+    """The worst average placement the margin of error allows: what the ranking trusts."""
+    return comp["avg_placement"] + comp.get("margin", 0.0)
+
+
+def group_variants(comps: Sequence[dict]) -> None:
+    """Comps sharing a carry are variants of one another: the best one (first in ``comps``)
+    leads and lists the others, which point back to it."""
+    families: dict[str, list[dict]] = defaultdict(list)
+    for comp in comps:
+        if comp.get("carry"):
+            families[comp["carry"]["id"]].append(comp)
+    for lead, *others in families.values():
+        lead["variants"] = [
+            {key: other[key] for key in ("id", "name", "tier", "avg_placement", "margin", "games")} for other in others
+        ]
+        for other in others:
+            other["variant_of"] = {"id": lead["id"], "name": lead["name"]}
 
 
 def augment_overview(boards: Sequence[Board], options: StatsOptions, names: _Names) -> list[dict]:
@@ -387,8 +501,11 @@ def build_stats(
 ) -> dict:
     names = _Names(gamedata)
     comps, unclassified = cluster_boards(boards, gamedata, options.cluster)
-    described = [describe_comp(c, len(boards), gamedata, options, names) for c in comps]
-    described.sort(key=lambda c: (c["avg_placement"], -c["games"]))
+    baseline = level_baseline(boards)
+    described = [describe_comp(c, len(boards), gamedata, options, names, baseline) for c in comps]
+    described.sort(key=lambda c: (safe_placement(c), -c["games"]))
+    group_variants(described)
+    learn_first = [c["id"] for c in described if not c.get("variant_of")][: options.learn_first]
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "set_number": gamedata.set_number if gamedata else None,
@@ -399,6 +516,7 @@ def build_stats(
         "unclassified_boards": len(unclassified),
         "sources": sources or {},
         "comps": described,
+        "learn_first": learn_first,
         "augments": augment_overview(boards, options, names),
     }
 
