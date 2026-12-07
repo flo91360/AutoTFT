@@ -16,6 +16,7 @@ from typing import Any
 
 from autotft.config import RANKED_TFT_QUEUE_ID
 from autotft.gamedata.models import GameData
+from autotft.coach import coach_strengths, coach_tips, participant_metrics
 from autotft.meta.boards import Board, parse_participant
 from autotft.meta.comps import core_units, find_carry, item_count, weighted_jaccard
 from autotft.riot.client import RiotClient
@@ -139,18 +140,22 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
                 "carry_items": [gamedata.item_name(i) if gamedata else i for i in items],
                 "meta_items": [i["name"] for i in comp["carry"]["items"][:3]] if comp and comp.get("carry") else [],
                 "item_match": item_match,
+                "metrics": participant_metrics(raw, gamedata),
             }
         )
     games.sort(key=lambda g: g["played_at"], reverse=True)
     summary = summarize(games)
+    comps_report = by_comp(games, by_id)
     return {
         "riot_id": my_games.get("riot_id"),
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "set_number": stats.get("set_number"),
         "games": games,
         "summary": summary,
-        "by_comp": by_comp(games, by_id),
-        "insights": insights(games, summary, by_comp(games, by_id), names),
+        "by_comp": comps_report,
+        "insights": insights(games, summary, comps_report, names),
+        "coach": coach_tips(games, stats.get("coach_baseline"), comps_report),
+        "strengths": coach_strengths(games, stats.get("coach_baseline")),
     }
 
 
@@ -246,7 +251,8 @@ def insights(games: Sequence[dict], summary: dict, comps: Sequence[dict], names:
             f"(meta {c['meta_avg']:.2f}). Keep it as a go-to when the units come."
         )
     low_tier = [g for g in games if g["comp"] and g["comp"]["tier"] in ("C", "D")]
-    if len(low_tier) >= 3 and len(low_tier) / n >= 0.3:
+    low_avg = _avg([g["placement"] for g in low_tier])
+    if len(low_tier) >= 3 and len(low_tier) / n >= 0.3 and low_avg > summary["avg_placement"]:
         out.append(
             f"{len(low_tier)} of your games were on C or D tier comps "
             f"(average {_avg([g['placement'] for g in low_tier]):.2f}): the S and A comps are more forgiving."
