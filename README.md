@@ -64,6 +64,12 @@ Useful options for `update` and `crawl`:
 Other commands: `autotft tierlist` prints the tier list, `autotft planner-code Ahri Jinx ...`
 builds a Team Planner code, `autotft planner-code --decode <code>` reads one.
 
+### Items guide
+
+The **Items** page lists, for each component, the comps that need it and the items the meta
+builds out of it, and for each item its best carriers: comp tier first, then the average place of
+that carrier holding it. It is the same static reference for everyone, built from finished games.
+
 ### My games
 
 Add your Riot ID to `.env` (`AUTOTFT_RIOT_ID=Name#TAG`, plus `AUTOTFT_MY_PLATFORM=euw1` if you

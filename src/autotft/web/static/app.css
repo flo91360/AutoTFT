@@ -186,3 +186,12 @@ td { font-variant-numeric: tabular-nums; }
 .tier-chip { display: inline-block; width: 18px; text-align: center; border-radius: 4px; font-weight: 800; font-size: 12px; color: #111; }
 @media (max-width: 720px) { .learn-first ol { columns: 1; } }
 .nowrap { white-space: nowrap; }
+
+/* Items guide */
+.component-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.component-card { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 10px 12px; }
+.component-card h3 { margin: 0 0 6px; font-size: 1rem; }
+.component-card .small { margin: 4px 0; font-size: .85rem; line-height: 1.6; }
+.item-guide td { vertical-align: top; }
+.carriers { list-style: none; margin: 0; padding: 0; }
+.carriers li { margin: 2px 0; }

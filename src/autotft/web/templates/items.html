@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "_macros.html" import item, champ %}
+{% block title %}AutoTFT · Items{% endblock %}
+{% block content %}
+<h1>Items guide</h1>
+<p class="muted lead">Where each item does best in the meta, from the final boards of Diamond+ games. Plan your slams before
+the game: pick the comp your first components point to, then give each item to the carrier listed here.</p>
+{% if not guide['items'] %}
+<p class="muted">No item data yet: run <code>autotft update</code>.</p>
+{% else %}
+<section>
+  <h2>By component</h2>
+  <p class="muted">The comps that need a component most, and what the meta builds out of it.</p>
+  <div class="component-grid">
+  {% for c in guide.components %}
+    <div class="component-card" id="{{ c.id }}">
+      <h3>{{ item(c) }}</h3>
+      {% if c.comps %}
+      <p class="small"><span class="muted">Wanted by</span>
+        {% for comp in c.comps %}<a href="/comp/{{ comp.id }}"><span class="tier-chip tier-{{ comp.tier }}">{{ comp.tier }}</span> {{ comp.name }}</a>{{ ', ' if not loop.last }}{% endfor %}</p>
+      {% endif %}
+      {% if c.builds %}
+      <p class="small"><span class="muted">Builds into</span>
+        {% for b in c.builds[:6] %}<a href="#{{ b.id }}">{{ item(b) }}</a>{% endfor %}</p>
+      {% endif %}
+    </div>
+  {% endfor %}
+  </div>
+</section>
+
+<section>
+  <h2>By item</h2>
+  <p class="muted">Best homes first: comp tier, then the average place of that carrier with the item.
+  "Share" is how often that carrier holds it in the comp.</p>
+  <table class="item-guide">
+    <thead><tr><th>Item</th><th>Recipe</th><th>Best carriers</th></tr></thead>
+    <tbody>
+    {% for i in guide['items'] %}
+      <tr id="{{ i.id }}">
+        <td class="nowrap">{{ item(i) }}</td>
+        <td class="nowrap">{% for c in i.components %}<a href="#{{ c.id }}">{{ item(c) }}</a>{% else %}<span class="muted">–</span>{% endfor %}</td>
+        <td>
+          <ul class="carriers">
+          {% for r in i.best %}
+            <li>{{ champ(r.unit) }} <span class="muted">in</span>
+              <a href="/comp/{{ r.comp.id }}"><span class="tier-chip tier-{{ r.comp.tier }}">{{ r.comp.tier }}</span> {{ r.comp.name }}</a>
+              <small class="margin">{{ r.share | percent }} share · avg {{ r.avg_placement | placement }} · {{ r.games }} games</small></li>
+          {% endfor %}
+          </ul>
+          {% if i.more %}<small class="muted">+{{ i.more }} more</small>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}
