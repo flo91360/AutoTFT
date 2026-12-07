@@ -12,12 +12,17 @@ field is read with a fallback and unknown entries are skipped rather than fatal.
 
 from __future__ import annotations
 
+import logging
 import re
+from dataclasses import replace
 from typing import Any
 
 import httpx
 
+from autotft.gamedata.ddragon import fetch_ddragon_files, parse_ddragon
 from autotft.gamedata.models import Augment, Champion, GameData, Item, Trait
+
+log = logging.getLogger(__name__)
 
 CDRAGON_BASE = "https://raw.communitydragon.org"
 _SET_MUTATOR = re.compile(r"^TFTSet(\d+)$")
@@ -180,7 +185,7 @@ def parse_gamedata(
         composition = tuple(p for p in raw.get("composition") or [] if isinstance(p, str))
         items[api_name] = Item(api_name, name, _classify_item(api_name, composition, components), composition, icon)
 
-    return GameData(
+    gamedata = GameData(
         set_number=number,
         set_mutator=mutator,
         set_name=_clean_name(entry.get("name"), f"Set {number}"),
@@ -190,6 +195,50 @@ def parse_gamedata(
         items=items,
         augments=augments,
     )
+    gamedata.fingerprint = gamedata.compute_fingerprint()
+    return gamedata
+
+
+def parse_planner_traits(planner_json: dict | None, mutator: str) -> dict[str, tuple[str, ...]]:
+    """Champion traits listed in the Team Planner file, for one set."""
+    traits: dict[str, tuple[str, ...]] = {}
+    for entry in (planner_json or {}).get(mutator) or []:
+        ids = tuple(t["id"] for t in entry.get("traits") or [] if isinstance(t, dict) and t.get("id"))
+        if entry.get("character_id") and ids:
+            traits[entry["character_id"]] = ids
+    return traits
+
+
+def apply_planner(gamedata: GameData, planner_json: dict | None) -> GameData:
+    """Add Team Planner indexes, and traits that are still missing, from the planner file."""
+    codes = parse_planner_codes(planner_json, gamedata.set_mutator)
+    traits = parse_planner_traits(planner_json, gamedata.set_mutator)
+    if not codes and not traits:
+        return gamedata
+    champions = {}
+    for api_name, champion in gamedata.champions.items():
+        champions[api_name] = replace(
+            champion,
+            planner_code=codes.get(api_name, champion.planner_code),
+            traits=champion.traits or traits.get(api_name, ()),
+        )
+    return replace(gamedata, champions=champions)
+
+
+def merge_newer(base: GameData, newer: GameData) -> GameData:
+    """CommunityDragon data for the same set as Data Dragon: keep the richer CommunityDragon
+    entries, add what only Data Dragon has, and take Data Dragon's fingerprint so that patch
+    detection does not depend on which source answered."""
+    return replace(
+        base,
+        champions={**newer.champions, **base.champions},
+        items={**newer.items, **base.items},
+        augments={**newer.augments, **base.augments},
+        traits={**newer.traits, **base.traits},
+        fingerprint=newer.fingerprint,
+        version_label=newer.version_label,
+        source=f"{base.source}+{newer.source}",
+    )
 
 
 def fetch_gamedata(
@@ -198,18 +247,48 @@ def fetch_gamedata(
     *,
     set_number: int | None = None,
     client: httpx.Client | None = None,
+    ddragon_fallback: bool = True,
 ) -> GameData:
-    """Download both CommunityDragon files and parse them."""
+    """Download the game data of the live set.
+
+    CommunityDragon has the richest data (traits, breakpoints, recipes, Team Planner
+    indexes) but can lag behind a new set; since Set 19 it may not get TFT data at all,
+    because TFT moved to its own Unreal client. Riot's Data Dragon follows the TFT patch
+    schedule, so it decides which set is live and its content is the patch signal.
+    """
     own_client = client is None
     client = client or httpx.Client(timeout=60.0, follow_redirects=True)
     try:
         tft_response = client.get(tft_data_url(channel, locale))
         tft_response.raise_for_status()
+        tft_json = tft_response.json()
         planner_json = None
         planner_response = client.get(team_planner_url(channel))
         if planner_response.status_code == 200:
             planner_json = planner_response.json()
-        return parse_gamedata(tft_response.json(), planner_json, channel=channel, set_number=set_number)
+        gamedata = parse_gamedata(tft_json, planner_json, channel=channel, set_number=set_number)
+        if not ddragon_fallback:
+            return gamedata
+        try:
+            version, files = fetch_ddragon_files(client, locale)
+            newer = parse_ddragon(files, version=version, cdragon_items=tft_json.get("items") or [])
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            log.warning("Data Dragon unavailable (%s); using CommunityDragon only", exc)
+            return gamedata
+        if newer.set_number == gamedata.set_number:
+            return merge_newer(gamedata, newer)
+        if set_number is None and newer.set_number > gamedata.set_number:
+            newer = apply_planner(newer, planner_json)
+            missing = sum(1 for c in newer.champions.values() if not c.traits)
+            log.warning(
+                "CommunityDragon has no full data for Set %s yet: using Data Dragon %s%s%s",
+                newer.set_number,
+                version,
+                f" (traits of {missing} champions will come from match data)" if missing else "",
+                "" if any(c.planner_code for c in newer.champions.values()) else ", no Team Planner codes yet",
+            )
+            return newer
+        return gamedata
     finally:
         if own_client:
             client.close()

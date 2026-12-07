@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, item, planner %}
+{% from "_macros.html" import champ, item, key_unit, planner %}
 {% block title %}AutoTFT · {{ comp.name }}{% endblock %}
 {% block content %}
 <p><a href="/">&larr; All comps</a></p>
@@ -26,6 +26,16 @@
   {% endif %}
 </section>
 
+{% if comp.key_units %}
+<section>
+  <h2>Key units</h2>
+  <p class="muted">Usual star level at the end of the game and the three items built most often on each.</p>
+  <div class="key-units wide">
+    {% for k in comp.key_units %}{{ key_unit(k, item_names=True) }}{% endfor %}
+  </div>
+</section>
+{% endif %}
+
 <section>
   <h2>Units</h2>
   <div class="units wide">
@@ -51,7 +61,7 @@
 </section>
 {% endif %}
 
-{% if comp.item_holders %}
+{% if comp.item_holders and not comp.key_units %}
 <section>
   <h2>Other item holders</h2>
   {% for holder in comp.item_holders %}

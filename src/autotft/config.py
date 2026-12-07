@@ -52,6 +52,10 @@ class Settings:
     def stats_path(self) -> Path:
         return self.data_dir / "stats.json"
 
+    @property
+    def status_path(self) -> Path:
+        return self.data_dir / "status.json"
+
     @classmethod
     def from_env(cls, env_file: Path | None = Path(".env")) -> "Settings":
         file_values = load_dotenv(env_file) if env_file else {}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, item, planner, portrait %}
+{% from "_macros.html" import champ, item, key_unit, planner, portrait %}
 {% block title %}AutoTFT · Tier list{% endblock %}
 {% block content %}
 <h1>Comps by average placement</h1>
@@ -23,7 +23,11 @@
       <div class="units">
         {% for unit in comp.units | selectattr('id', 'in', comp.final_board) | sort(attribute='cost') %}{{ portrait(unit) }}{% endfor %}
       </div>
-      {% if comp.carry %}
+      {% if comp.key_units %}
+      <div class="key-units">
+        {% for k in comp.key_units %}{{ key_unit(k) }}{% endfor %}
+      </div>
+      {% elif comp.carry %}
       <div class="carry-line">
         {{ champ(comp.carry) }}
         <span class="items">{% for i in comp.carry['items'][:3] %}{{ item(i, show_name=False) }}{% endfor %}</span>

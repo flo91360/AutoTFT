@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass, field
@@ -69,6 +70,23 @@ class GameData:
     traits: dict[str, Trait] = field(default_factory=dict)
     items: dict[str, Item] = field(default_factory=dict)
     augments: dict[str, Augment] = field(default_factory=dict)
+    # Hash of the published content (not icons, not inferred data): a change means a new patch.
+    fingerprint: str = ""
+    # TFT patch number when the source gives one, e.g. "19.2".
+    version_label: str | None = None
+
+    def compute_fingerprint(self, extra: object = None) -> str:
+        """Hash names, costs, traits, recipes and the augment list; icons and URLs are left out."""
+        payload = {
+            "set": self.set_number,
+            "champions": sorted([c.api_name, c.name, c.cost, sorted(c.traits)] for c in self.champions.values()),
+            "traits": sorted([t.api_name, t.name, list(t.breakpoints)] for t in self.traits.values()),
+            "items": sorted([i.api_name, i.name, i.kind, list(i.components)] for i in self.items.values()),
+            "augments": sorted([a.api_name, a.name] for a in self.augments.values()),
+            "extra": extra,
+        }
+        text = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
+        return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
     # -- lookups -------------------------------------------------------------
     def is_playable(self, api_name: str) -> bool:
@@ -109,6 +127,8 @@ class GameData:
             "set_mutator": self.set_mutator,
             "set_name": self.set_name,
             "source": self.source,
+            "fingerprint": self.fingerprint,
+            "version_label": self.version_label,
             "champions": [asdict(c) for c in self.champions.values()],
             "traits": [asdict(t) for t in self.traits.values()],
             "items": [asdict(i) for i in self.items.values()],
@@ -125,6 +145,8 @@ class GameData:
             set_mutator=data["set_mutator"],
             set_name=data.get("set_name", ""),
             source=data.get("source", ""),
+            fingerprint=data.get("fingerprint", ""),
+            version_label=data.get("version_label"),
             champions={c["api_name"]: Champion(**tupled(c, "traits")) for c in data.get("champions", [])},
             traits={t["api_name"]: Trait(**tupled(t, "breakpoints")) for t in data.get("traits", [])},
             items={i["api_name"]: Item(**tupled(i, "components")) for i in data.get("items", [])},
@@ -135,7 +157,9 @@ class GameData:
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(self.to_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.to_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(path)
 
     @classmethod
     def load(cls, path: Path) -> "GameData":

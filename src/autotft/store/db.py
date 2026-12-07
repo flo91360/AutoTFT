@@ -7,6 +7,8 @@ import sqlite3
 import time
 import zlib
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from autotft.config import RANKED_TFT_QUEUE_ID
@@ -38,6 +40,15 @@ CREATE TABLE IF NOT EXISTS raw_matches (
     match_id TEXT PRIMARY KEY,
     data     BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS patches (
+    set_number    INTEGER NOT NULL,
+    label         TEXT NOT NULL,
+    start_ms      INTEGER NOT NULL,
+    fingerprint   TEXT NOT NULL,
+    source        TEXT,
+    last_seen_ms  INTEGER NOT NULL,
+    PRIMARY KEY (set_number, label)
+);
 CREATE TABLE IF NOT EXISTS players (
     puuid         TEXT PRIMARY KEY,
     platform      TEXT NOT NULL,
@@ -47,6 +58,26 @@ CREATE TABLE IF NOT EXISTS players (
     updated_at    INTEGER NOT NULL
 );
 """
+
+
+@dataclass(frozen=True)
+class Patch:
+    """A version of the game data, from the moment AutoTFT first saw it."""
+
+    set_number: int
+    label: str
+    start_ms: int
+    fingerprint: str
+    source: str | None
+    last_seen_ms: int
+
+    @property
+    def started_at(self) -> datetime | None:
+        return datetime.fromtimestamp(self.start_ms / 1000, timezone.utc) if self.start_ms else None
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
 
 
 class Store:
@@ -93,6 +124,11 @@ class Store:
         patch = patch_from_version(game_version)
         match_queue = info.get("queue_id") or info.get("queueId")
         match_set = info.get("tft_set_number")
+        game_datetime = int(info.get("game_datetime") or 0)
+        if patch == "unknown" and match_set:
+            # Since Set 19 the version string carries no number ("TFT Unreal Version ?.?.?.?"):
+            # date the match against the game data versions AutoTFT has seen.
+            patch = self.patch_label_at(match_set, game_datetime)
         kept = match_queue == queue_id and (set_number is None or match_set == set_number)
         with self.conn:
             self.conn.execute(
@@ -100,7 +136,7 @@ class Store:
                 (
                     match_id,
                     region,
-                    int(info.get("game_datetime") or 0),
+                    game_datetime,
                     game_version,
                     patch,
                     match_set,
@@ -145,12 +181,109 @@ class Store:
 
     # -- reads -----------------------------------------------------------------
     def patch_counts(self, set_number: int, queue_id: int = RANKED_TFT_QUEUE_ID) -> list[tuple[str, int]]:
-        """Kept matches per patch, newest patch first."""
+        """Kept matches per patch, newest patch first (the one with the most recent game)."""
         rows = self.conn.execute(
-            "SELECT patch, COUNT(*) FROM matches WHERE kept = 1 AND set_number = ? AND queue_id = ? GROUP BY patch",
+            "SELECT patch, COUNT(*), MAX(game_datetime) FROM matches "
+            "WHERE kept = 1 AND set_number = ? AND queue_id = ? GROUP BY patch",
             (set_number, queue_id),
         ).fetchall()
-        return sorted(((p, n) for p, n in rows), key=lambda r: patch_sort_key(r[0]), reverse=True)
+        rows.sort(key=lambda r: (r[2] or 0, patch_sort_key(r[0])), reverse=True)
+        return [(p, n) for p, n, _ in rows]
+
+    # -- game data versions ("patches") ------------------------------------------
+    def _patch_rows(self, set_number: int) -> list[Patch]:
+        rows = self.conn.execute(
+            "SELECT set_number, label, start_ms, fingerprint, source, last_seen_ms FROM patches "
+            "WHERE set_number = ? ORDER BY start_ms",
+            (set_number,),
+        ).fetchall()
+        return [Patch(*row) for row in rows]
+
+    def patches(self, set_number: int) -> list[Patch]:
+        """Game data versions seen for a set, oldest first."""
+        return self._patch_rows(set_number)
+
+    def current_patch(self, set_number: int) -> Patch | None:
+        rows = self._patch_rows(set_number)
+        return rows[-1] if rows else None
+
+    def patch_label_at(self, set_number: int, game_datetime_ms: int) -> str:
+        row = self.conn.execute(
+            "SELECT label FROM patches WHERE set_number = ? AND start_ms <= ? ORDER BY start_ms DESC LIMIT 1",
+            (set_number, game_datetime_ms),
+        ).fetchone()
+        return row[0] if row else f"Set {set_number}"
+
+    def record_game_data(
+        self,
+        set_number: int,
+        fingerprint: str,
+        *,
+        source: str | None = None,
+        version_label: str | None = None,
+        now_ms: int | None = None,
+    ) -> tuple[Patch, bool]:
+        """Note the game data seen now. Returns the current patch and whether it is new.
+
+        The first version of a set covers every earlier game. A later change of the
+        content starts a new patch at the moment it is first seen: matches have no
+        patch number since Set 19, so this is how AutoTFT tells patches apart.
+        """
+        now_ms = now_ms or _now_ms()
+        current = self.current_patch(set_number)
+        if current is not None and current.fingerprint == fingerprint:
+            with self.conn:
+                self.conn.execute(
+                    "UPDATE patches SET last_seen_ms = ? WHERE set_number = ? AND label = ?",
+                    (now_ms, set_number, current.label),
+                )
+            return Patch(current.set_number, current.label, current.start_ms, fingerprint, current.source, now_ms), False
+        if current is None:
+            label, start_ms = version_label or f"Set {set_number}", 0
+        else:
+            day = datetime.fromtimestamp(now_ms / 1000, timezone.utc).strftime("%Y-%m-%d")
+            label, start_ms = version_label or f"Set {set_number} · {day}", now_ms
+        taken = {p.label for p in self._patch_rows(set_number)}
+        base, suffix = label, 2
+        while label in taken:
+            label = f"{base} ({suffix})"
+            suffix += 1
+        patch = Patch(set_number, label, start_ms, fingerprint, source, now_ms)
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO patches VALUES (?, ?, ?, ?, ?, ?)",
+                (set_number, label, start_ms, fingerprint, source, now_ms),
+            )
+        self.relabel_matches(set_number)
+        return patch, True
+
+    def relabel_matches(self, set_number: int) -> int:
+        """Re-date matches without a readable version against the known patches."""
+        changed = []
+        rows = self.conn.execute(
+            "SELECT match_id, game_version, game_datetime, patch FROM matches WHERE set_number = ?", (set_number,)
+        ).fetchall()
+        for match_id, game_version, game_datetime, patch in rows:
+            if patch_from_version(game_version) != "unknown":
+                continue
+            label = self.patch_label_at(set_number, game_datetime)
+            if label != patch:
+                changed.append((label, match_id))
+        if changed:
+            with self.conn:
+                self.conn.executemany("UPDATE matches SET patch = ? WHERE match_id = ?", changed)
+        return len(changed)
+
+    def region_counts(self, set_number: int, patches: Iterable[str]) -> dict[str, int]:
+        patch_list = list(patches)
+        if not patch_list:
+            return {}
+        rows = self.conn.execute(
+            f"SELECT region, COUNT(*) FROM matches WHERE kept = 1 AND set_number = ? "
+            f"AND patch IN ({','.join('?' * len(patch_list))}) GROUP BY region",
+            [set_number, *patch_list],
+        ).fetchall()
+        return {region: n for region, n in rows}
 
     def iter_boards(
         self, set_number: int, *, queue_id: int = RANKED_TFT_QUEUE_ID, patches: Iterable[str] | None = None

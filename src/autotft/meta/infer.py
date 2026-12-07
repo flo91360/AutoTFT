@@ -1,0 +1,127 @@
+"""Fill gaps in the game data from match boards.
+
+When the static data has no champion traits or trait breakpoints (Data Dragon only
+lists names), they can be read back from TFT-MATCH-V1 boards:
+
+* a champion has a trait when that trait shows up on every board the champion is on
+  (Riot lists every trait with at least one unit, even inactive ones), checked against
+  the trait's unit count so that champions often played together are not mixed up;
+* a trait's breakpoints are the smallest unit counts seen at each tier.
+"""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from collections.abc import Sequence
+from dataclasses import replace
+
+from autotft.gamedata.models import GameData
+from autotft.meta.boards import Board
+
+
+def infer_champion_traits(
+    boards: Sequence[Board], *, min_boards: int = 5, min_presence: float = 0.97
+) -> dict[str, tuple[str, ...]]:
+    seen: Counter[str] = Counter()
+    together: dict[str, Counter[str]] = defaultdict(Counter)
+    for board in boards:
+        present = {t.name for t in board.traits if t.num_units > 0}
+        for unit in {u.character_id for u in board.units}:
+            seen[unit] += 1
+            together[unit].update(present)
+
+    candidates: dict[str, set[str]] = {
+        unit: {t for t, n in together[unit].items() if n / seen[unit] >= min_presence}
+        for unit in seen
+        if seen[unit] >= min_boards
+    }
+
+    # Champions often played together share every trait in that test. Keep, for each
+    # trait, the champions whose count matches the board's unit count most often
+    # (emblems and special mechanics make some boards miss either way).
+    board_units = [{u.character_id for u in board.units} for board in boards]
+    board_counts = [{t.name: t.num_units for t in board.traits} for board in boards]
+    members_of: dict[str, set[str]] = defaultdict(set)
+    for unit, traits in candidates.items():
+        for trait in traits:
+            members_of[trait].add(unit)
+
+    def matches(trait: str, members: set[str]) -> int:
+        # Emblems and some trait mechanics add to a trait's count, so a board may show
+        # more units than its champions explain, never fewer: count those hard.
+        score = 0
+        for units, counts in zip(board_units, board_counts):
+            predicted, observed = len(units & members), counts.get(trait, 0)
+            if predicted == observed:
+                score += 1
+            elif predicted > observed:
+                score -= 5
+        return score
+
+    def improve(trait: str, chosen: set[str], pool: set[str]) -> set[str]:
+        """Remove, then add back, single champions while that raises the score."""
+        best = matches(trait, chosen)
+        while True:
+            moves = [(chosen - {u}) for u in chosen] + [(chosen | {u}) for u in pool - chosen]
+            scored = [(matches(trait, m), sorted(m)) for m in moves]
+            if not scored:
+                return chosen
+            score, members = max(scored)
+            if score <= best:
+                return chosen
+            chosen, best = set(members), score
+
+    for trait, pool in members_of.items():
+        # Local search can stop early: start once from no champion and once from all
+        # of them, and keep the better answer.
+        starts = [improve(trait, set(), pool), improve(trait, set(pool), pool)]
+        chosen = max(starts, key=lambda m: (matches(trait, m), len(m)))
+        for unit in pool - chosen:
+            candidates[unit].discard(trait)
+    return {unit: tuple(sorted(traits)) for unit, traits in candidates.items() if traits}
+
+
+def infer_breakpoints(boards: Sequence[Board]) -> dict[str, tuple[int, ...]]:
+    lowest: dict[str, dict[int, int]] = defaultdict(dict)
+    for board in boards:
+        for trait in board.traits:
+            if trait.tier_current <= 0:
+                continue
+            tiers = lowest[trait.name]
+            if trait.num_units < tiers.get(trait.tier_current, 10**6):
+                tiers[trait.tier_current] = trait.num_units
+    result = {}
+    for name, tiers in lowest.items():
+        values = sorted(set(tiers.values()))
+        result[name] = tuple(values)
+    return result
+
+
+def enrich_gamedata(gamedata: GameData, boards: Sequence[Board]) -> tuple[GameData, dict]:
+    """Return a copy with missing champion traits and trait breakpoints filled in."""
+    report = {"champions": 0, "traits": 0}
+    if not boards:
+        return gamedata, report
+    champion_traits = None
+    champions = dict(gamedata.champions)
+    for api_name, champion in gamedata.champions.items():
+        if champion.traits:
+            continue
+        if champion_traits is None:
+            champion_traits = infer_champion_traits(boards)
+        traits = champion_traits.get(api_name)
+        if traits:
+            champions[api_name] = replace(champion, traits=traits)
+            report["champions"] += 1
+
+    breakpoints = None
+    traits = dict(gamedata.traits)
+    for api_name, trait in gamedata.traits.items():
+        if trait.breakpoints:
+            continue
+        if breakpoints is None:
+            breakpoints = infer_breakpoints(boards)
+        if api_name in breakpoints:
+            traits[api_name] = replace(trait, breakpoints=breakpoints[api_name])
+            report["traits"] += 1
+    return replace(gamedata, champions=champions, traits=traits), report

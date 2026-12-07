@@ -93,6 +93,16 @@ def test_stats_rank_and_describe_comps(gamedata, boards):
     }
     assert [h["id"] for h in best["item_holders"]] == ["TFT19_Mordekaiser"]
     assert best["key_components"][0]["name"] == "Needlessly Large Rod"
+
+    # Key units: the carry, the other item holder, then the most played unit; stars and items.
+    keys = best["key_units"]
+    assert [k["id"] for k in keys[:2]] == ["TFT19_Karthus", "TFT19_Mordekaiser"] and len(keys) == 3
+    assert keys[0]["stars"] == 2 and keys[0]["three_star_rate"] == 0
+    assert {i["name"] for i in keys[0]["items"]} == {"Rabadon's Deathcap", "Jeweled Gauntlet", "Blue Buff"}
+    assert len(keys[1]["items"]) == 3 and keys[2]["items"] == []
+    kaisa = next(k for k in worst["key_units"] if k["id"] == "TFT19_Kaisa")
+    assert kaisa["stars"] == 3 and kaisa["three_star_rate"] == 1
+    assert all("stars" in u for u in best["units"])
     assert [h["id"] for h in worst["item_holders"]] == ["TFT19_Yorick"]
 
     # Units, final board and the Team Planner code.
