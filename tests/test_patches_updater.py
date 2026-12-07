@@ -227,7 +227,38 @@ def test_update_now_endpoint(settings_with_stats):
         def trigger(self):
             triggered.append(True)
 
+        def status(self):
+            return read_status(settings_with_stats.status_path)
+
     client = TestClient(create_app(settings_with_stats, updater=FakeUpdater()))
     assert "Update now" in client.get("/").text
     assert client.post("/api/update").json() == {"triggered": True} and triggered
     assert client.get("/api/status").json()["auto"] is True
+
+
+def test_update_progress_is_reported_while_running(tmp_path):
+    import logging
+
+    path = tmp_path / "status.json"
+    seen = []
+
+    def run_update():
+        logging.getLogger("autotft.riot.crawler").info("euw1: %d/%d matches fetched", 50, 300)
+        seen.append(read_status(path))
+
+    updater = AutoUpdater(run_update, path, interval=timedelta(hours=3))
+    assert updater.run_once()
+    assert seen[0]["state"] == "running"
+    assert seen[0]["progress"] == "euw1: 50/300 matches fetched"
+    final = read_status(path)
+    assert final["state"] == "idle" and "progress" not in final
+    assert not any(isinstance(h, logging.Handler) and type(h).__name__ == "_ProgressHandler"
+                   for h in logging.getLogger("autotft").handlers)
+
+
+def test_first_run_page_shows_progress(tmp_path):
+    settings = Settings(data_dir=tmp_path, api_key="RGAPI-test")
+    write_status(settings.status_path, {"state": "running", "progress": "kr: 120 players at DIAMOND or above"})
+    updater = AutoUpdater(lambda: None, settings.status_path, interval=timedelta(hours=3))
+    page = TestClient(create_app(settings, updater=updater)).get("/").text
+    assert "kr: 120 players at DIAMOND or above" in page and "data-progress" in page
