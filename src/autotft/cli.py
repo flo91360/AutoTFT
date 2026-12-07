@@ -278,7 +278,10 @@ def make_updater(settings: Settings, hours: float) -> AutoUpdater:
     def update() -> None:
         fresh = Settings.from_env(settings.env_file)  # re-read it: a new API key works without a restart
         fresh.data_dir, fresh.platforms, fresh.min_tier = data_dir, platforms, min_tier
-        args = build_parser().parse_args(["update"])
+        # The very first run fetches fewer games, so a tier list shows up in minutes, not an hour;
+        # the next runs fill in the rest.
+        first_run = [] if fresh.stats_path.is_file() else ["--players", "60", "--max-matches", "300"]
+        args = build_parser().parse_args(["update", *first_run])
         if run_update(fresh, args) != 0:
             raise RuntimeError("update finished without stats (no matches of the current set yet?)")
 

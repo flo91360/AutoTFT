@@ -48,8 +48,15 @@
     {% if not configured() %}
     <p>First, paste your Riot API key on the <a href="/settings">Settings</a> page.</p>
     {% elif update_status().auto %}
-    <p>The first update is running: it downloads the game data and thousands of high-elo games.
-    With a development key (100 requests every 2 minutes) it can take up to an hour. Leave AutoTFT open and refresh this page later.</p>
+    {% set upd0 = update_status() %}
+    {% if upd0.state == 'error' %}
+    <p class="bad">The update failed (see the red banner above). Fix it on the <a href="/settings">Settings</a> page; AutoTFT tries again by itself.</p>
+    {% else %}
+    <p>The first update is running: it downloads the game data and a first batch of high-elo games.
+    With a development key (100 requests every 2 minutes) this takes about 10 minutes. Leave AutoTFT open:
+    this page refreshes by itself when the tier list is ready.</p>
+    <p class="progress" data-progress>{{ upd0.progress or 'Starting…' }}</p>
+    {% endif %}
     {% else %}
     <p>Run <code>autotft update</code> to download the game data and the latest ranked matches, then refresh this page.</p>
     {% endif %}

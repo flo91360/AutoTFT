@@ -91,8 +91,11 @@ def create_app(
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.filters.update(percent=_percent, placement=_placement, delta=_delta, margin=_margin, when=_when)
     # Every page shows the background update's state (running, failed, next run).
+    def current_status() -> dict:
+        return updater.status() if updater is not None else read_status(settings.status_path)
+
     templates.env.globals["update_status"] = lambda: {
-        **read_status(settings.status_path),
+        **current_status(),
         "auto": updater is not None,
     }
     templates.env.globals["configured"] = lambda: bool(settings.api_key)
@@ -214,7 +217,7 @@ def create_app(
 
     @app.get("/api/status")
     def api_status() -> JSONResponse:
-        return JSONResponse({**read_status(settings.status_path), "auto": updater is not None})
+        return JSONResponse({**current_status(), "auto": updater is not None})
 
     @app.post("/api/update")
     def api_update() -> JSONResponse:

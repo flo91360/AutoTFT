@@ -68,3 +68,21 @@ document.querySelectorAll("[data-update-now]").forEach((button) => {
     setTimeout(poll, 3000);
   });
 });
+
+// First run: show the update's progress, and reload once it is done.
+document.querySelectorAll("[data-progress]").forEach((line) => {
+  const poll = async () => {
+    try {
+      const status = await (await fetch("/api/status")).json();
+      if (status.state === "idle" || status.state === "error") {
+        window.location.reload();
+        return;
+      }
+      if (status.progress) line.textContent = status.progress;
+    } catch {
+      // the app is restarting: try again
+    }
+    setTimeout(poll, 4000);
+  };
+  setTimeout(poll, 4000);
+});

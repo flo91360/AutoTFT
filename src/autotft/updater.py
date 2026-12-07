@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -21,6 +22,27 @@ KEY_REJECTED = (
     "The Riot API refused the key (HTTP {status}). A development key expires after 24 hours: "
     "paste a new one on the Settings page (or RIOT_API_KEY=... in the .env file) and AutoTFT uses it at once."
 )
+
+
+class _ProgressHandler(logging.Handler):
+    """Copies AutoTFT's log lines into the status file while an update runs, a few times a minute."""
+
+    def __init__(self, status: dict, status_path: Path, every: float = 3.0):
+        super().__init__(level=logging.INFO)
+        self.status, self.status_path, self.every = status, status_path, every
+        self._last_write = 0.0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if not record.name.startswith("autotft"):
+            return
+        try:
+            self.status["progress"] = record.getMessage()
+            now = time.monotonic()
+            if now - self._last_write >= self.every:
+                self._last_write = now
+                write_status(self.status_path, self.status)
+        except Exception:  # progress is a nicety: never break the update for it
+            pass
 
 
 def _iso(moment: datetime | None) -> str | None:
@@ -60,10 +82,12 @@ class AutoUpdater:
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
+        self._live: dict | None = None  # the running update's status, with its latest progress line
 
     # -- status ------------------------------------------------------------------
     def status(self) -> dict:
-        return read_status(self.status_path)
+        live = self._live
+        return dict(live) if live is not None else read_status(self.status_path)
 
     def last_success(self) -> datetime | None:
         value = self.status().get("last_success")
@@ -89,8 +113,20 @@ class AutoUpdater:
         try:
             started = self.clock()
             status = self.status()
-            status.update(state="running", last_attempt=_iso(started), interval_hours=self.interval / timedelta(hours=1))
+            status.update(
+                state="running",
+                last_attempt=_iso(started),
+                interval_hours=self.interval / timedelta(hours=1),
+                progress="Starting",
+            )
             write_status(self.status_path, status)
+            self._live = status
+            progress = _ProgressHandler(status, self.status_path)
+            package_log = logging.getLogger("autotft")
+            previous_level = package_log.level
+            if package_log.getEffectiveLevel() > logging.INFO:
+                package_log.setLevel(logging.INFO)  # the progress lines are INFO
+            package_log.addHandler(progress)
             try:
                 self.run_update()
             except RiotApiError as exc:
@@ -102,6 +138,11 @@ class AutoUpdater:
                 log.exception("Update failed")
             else:
                 status.update(state="idle", error=None, last_success=_iso(self.clock()))
+            finally:
+                package_log.removeHandler(progress)
+                package_log.setLevel(previous_level)
+                self._live = None
+            status.pop("progress", None)
             status["next_run"] = _iso(self.clock() + self.interval)
             write_status(self.status_path, status)
             return status["state"] == "idle"
