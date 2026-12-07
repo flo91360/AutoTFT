@@ -56,7 +56,12 @@ builds a Team Planner code, `autotft planner-code --decode <code>` reads one.
 ## How it works
 
 1. **Game data** (`autotft gamedata`): champions, traits, items, augments and Team
-   Planner indexes from [CommunityDragon](https://communitydragon.org).
+   Planner indexes from [CommunityDragon](https://communitydragon.org). When
+   CommunityDragon has not published a new set yet, AutoTFT uses Riot's
+   [Data Dragon](https://developer.riotgames.com/docs/tft#static-data) instead: names,
+   costs, items and augments come from there, and which champion has which trait (and
+   trait breakpoints) is read back from match boards during `autotft stats`. Team
+   Planner codes are not shown in that case, since only CommunityDragon has the indexes.
 2. **Matches** (`autotft crawl`): Challenger to Diamond players from TFT-LEAGUE-V1, their
    recent ranked games from TFT-MATCH-V1, stored in `data/autotft.sqlite`.
 3. **Stats** (`autotft stats`): the newest patch with enough games is kept; each final
@@ -64,6 +69,13 @@ builds a Team Planner code, `autotft planner-code --decode <code>` reads one.
    comps, and the rest join the closest comp. Averages are shrunk toward 4.5 so that
    small samples do not top the list. Results go to `data/stats.json`.
 4. **Web app** (`autotft serve`): reads `stats.json` on every page load.
+
+### Set 19 (Prismatic Tour) notes
+
+- CommunityDragon had no Set 19 data at launch, so game data comes from Data Dragon (see above).
+- Match payloads no longer carry a patch number (`game_version` is
+  `TFT Unreal Version ?.?.?.?`) nor the augments players picked: matches are grouped as
+  "Set 19" and the augment pages stay empty.
 
 ## Development
 

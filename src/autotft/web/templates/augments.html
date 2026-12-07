@@ -3,6 +3,9 @@
 {% block content %}
 <h1>Augments by average placement</h1>
 <p class="muted lead">Across all comps. By stage: 2-1 is the first pick, 3-2 the second, 4-2 the third.</p>
+{% if not augments %}
+<p class="muted">No augment data: Riot's match data for this set does not list the augments players picked.</p>
+{% else %}
 <table class="sortable">
   <thead><tr><th>Augment</th><th>Games</th><th>Avg place</th><th>Top 4</th><th>At 2-1</th><th>At 3-2</th><th>At 4-2</th></tr></thead>
   <tbody>
@@ -19,4 +22,5 @@
   {% endfor %}
   </tbody>
 </table>
+{% endif %}
 {% endblock %}

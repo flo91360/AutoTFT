@@ -1,0 +1,153 @@
+"""TFT static data from Riot's Data Dragon, used when CommunityDragon lags behind.
+
+Data Dragon publishes the live set's champions (name, cost), trait names, items and
+augments on the TFT patch schedule, but not which champion has which trait, trait
+breakpoints, item recipes or Team Planner indexes. Recipes are borrowed from the
+CommunityDragon item list when it has the same item; champion traits and trait
+breakpoints are filled in later from match boards (see ``autotft.meta.infer``).
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+
+import httpx
+
+from autotft.gamedata.models import Augment, Champion, GameData, Item, Trait
+
+DDRAGON_BASE = "https://ddragon.leagueoflegends.com"
+FILES = ("tft-champion", "tft-trait", "tft-item", "tft-augments")
+_SET_IN_ID = re.compile(r"(?:^|_|[A-Za-z])(\d{1,2})(?=_|$)")
+_CONSUMABLE = re.compile(r"Consumable|QuestItem|UniqueItem|DangerousItem|Prayer|Encore|CHANGEME|Portal")
+
+
+def data_url(version: str, name: str, locale: str = "en_US") -> str:
+    return f"{DDRAGON_BASE}/cdn/{version}/data/{locale}/{name}.json"
+
+
+def image_url(version: str, group: str, filename: str | None) -> str | None:
+    return f"{DDRAGON_BASE}/cdn/{version}/img/{group}/{filename}" if filename else None
+
+
+def set_number_from_ids(api_names: list[str]) -> int | None:
+    """The set number that most api names carry, e.g. ``DA_Mel19`` / ``TFT19_Ahri`` -> 19."""
+    counts: Counter[int] = Counter()
+    for api_name in api_names:
+        match = re.match(r"^TFT(\d+)_", api_name) or _SET_IN_ID.search(api_name)
+        if match:
+            counts[int(match.group(1))] += 1
+    return counts.most_common(1)[0][0] if counts else None
+
+
+def _ddragon_locale(locale: str) -> str:
+    """``en_us`` (CommunityDragon) -> ``en_US`` (Data Dragon)."""
+    if "_" not in locale:
+        return locale
+    language, region = locale.split("_", 1)
+    return f"{language.lower()}_{region.upper()}"
+
+
+def _classify(api_name: str, composition: tuple[str, ...]) -> str:
+    if "Emblem" in api_name:
+        return "emblem"
+    if "_Component_" in api_name:
+        return "component"
+    if "Radiant" in api_name:
+        return "radiant"
+    if "Artifact" in api_name or "Ornn" in api_name:
+        return "artifact"
+    if len(composition) == 2:
+        return "completed"
+    if _CONSUMABLE.search(api_name):
+        return "other"
+    return "completed"
+
+
+def parse_ddragon(
+    files: dict[str, dict], *, version: str, cdragon_items: list[dict] | None = None
+) -> GameData:
+    """Build game data for the set Data Dragon describes. Champions have no traits yet."""
+    champions_raw = (files.get("tft-champion") or {}).get("data") or {}
+    traits_raw = (files.get("tft-trait") or {}).get("data") or {}
+    items_raw = (files.get("tft-item") or {}).get("data") or {}
+    augments_raw = (files.get("tft-augments") or {}).get("data") or {}
+
+    number = set_number_from_ids(list(champions_raw))
+    if number is None:
+        raise ValueError("Could not tell the set number from Data Dragon champion ids")
+
+    champions: dict[str, Champion] = {}
+    for api_name, raw in champions_raw.items():
+        cost = raw.get("cost") or raw.get("tier")
+        image = raw.get("image") or {}
+        champions[api_name] = Champion(
+            api_name=api_name,
+            name=str(raw.get("name") or api_name),
+            cost=int(cost) if isinstance(cost, (int, float)) else 0,
+            icon=image_url(version, "tft-champion", image.get("icon") or image.get("full")),
+        )
+
+    traits = {
+        api_name: Trait(
+            api_name, str(raw.get("name") or api_name), (), image_url(version, "tft-trait", (raw.get("image") or {}).get("full"))
+        )
+        for api_name, raw in traits_raw.items()
+    }
+
+    recipes = {
+        i["apiName"]: tuple(p for p in i.get("composition") or [] if isinstance(p, str))
+        for i in cdragon_items or []
+        if isinstance(i, dict) and i.get("apiName")
+    }
+    items: dict[str, Item] = {}
+    for api_name, raw in items_raw.items():
+        composition = recipes.get(api_name, ())
+        items[api_name] = Item(
+            api_name,
+            str(raw.get("name") or api_name),
+            _classify(api_name, composition),
+            composition,
+            image_url(version, "tft-item", (raw.get("image") or {}).get("full")),
+        )
+    # Components referenced by a recipe but missing from the list.
+    for composition in [i.components for i in list(items.values())]:
+        for part in composition:
+            if part not in items:
+                items[part] = Item(part, part, "component", (), None)
+
+    augments = {
+        api_name: Augment(
+            api_name,
+            str(raw.get("name") or api_name),
+            image_url(version, "tft-augment", (raw.get("image") or {}).get("full")),
+        )
+        for api_name, raw in augments_raw.items()
+    }
+
+    return GameData(
+        set_number=number,
+        set_mutator=f"TFTSet{number}",
+        set_name=f"Set {number}",
+        source=f"ddragon:{version}",
+        champions=champions,
+        traits=traits,
+        items=items,
+        augments=augments,
+    )
+
+
+def latest_version(client: httpx.Client) -> str:
+    response = client.get(f"{DDRAGON_BASE}/api/versions.json")
+    response.raise_for_status()
+    return str(response.json()[0])
+
+
+def fetch_ddragon_files(client: httpx.Client, locale: str = "en_us", version: str | None = None) -> tuple[str, dict]:
+    version = version or latest_version(client)
+    files = {}
+    for name in FILES:
+        response = client.get(data_url(version, name, _ddragon_locale(locale)))
+        response.raise_for_status()
+        files[name] = response.json()
+    return version, files

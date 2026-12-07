@@ -93,6 +93,9 @@ class Store:
         patch = patch_from_version(game_version)
         match_queue = info.get("queue_id") or info.get("queueId")
         match_set = info.get("tft_set_number")
+        if patch == "unknown" and match_set:
+            # Since Set 19 the version string carries no number ("TFT Unreal Version ?.?.?.?").
+            patch = f"Set {match_set}"
         kept = match_queue == queue_id and (set_number is None or match_set == set_number)
         with self.conn:
             self.conn.execute(

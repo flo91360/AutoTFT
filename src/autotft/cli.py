@@ -14,6 +14,7 @@ from pathlib import Path
 from autotft.config import RANKED_TFT_QUEUE_ID, Settings
 from autotft.gamedata.cdragon import fetch_gamedata
 from autotft.gamedata.models import GameData
+from autotft.meta.infer import enrich_gamedata
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
 from autotft.planner import decode_team, encode_team
 from autotft.riot.client import RiotApiError, RiotClient
@@ -94,6 +95,15 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
             return 1
         patches = select_patches(patch_counts, options.min_patch_matches)
         boards = list(store.iter_boards(gamedata.set_number, patches=patches))
+    if any(not c.traits for c in gamedata.champions.values()):
+        gamedata, filled = enrich_gamedata(gamedata, boards)
+        gamedata.save(settings.gamedata_path)
+        log.info(
+            "Filled in from %d boards: traits of %d champions, breakpoints of %d traits",
+            len(boards),
+            filled["champions"],
+            filled["traits"],
+        )
     stats = build_stats(
         boards,
         gamedata,

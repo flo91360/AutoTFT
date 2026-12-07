@@ -43,6 +43,8 @@ def encode_team(champions: Iterable[str], gamedata: GameData, *, strict: bool = 
         indexes.append(champion.planner_code)
         if len(indexes) == SLOTS:
             break
+    if not indexes:
+        raise PlannerCodeError("No champion of this team has a Team Planner index")
     slots = [f"{index:02X}" for index in indexes] + ["00"] * (SLOTS - len(indexes))
     return CODE_PREFIX + "".join(slots) + gamedata.set_mutator
 

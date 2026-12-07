@@ -12,12 +12,16 @@ field is read with a fallback and unknown entries are skipped rather than fatal.
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
 import httpx
 
+from autotft.gamedata.ddragon import fetch_ddragon_files, parse_ddragon
 from autotft.gamedata.models import Augment, Champion, GameData, Item, Trait
+
+log = logging.getLogger(__name__)
 
 CDRAGON_BASE = "https://raw.communitydragon.org"
 _SET_MUTATOR = re.compile(r"^TFTSet(\d+)$")
@@ -198,18 +202,42 @@ def fetch_gamedata(
     *,
     set_number: int | None = None,
     client: httpx.Client | None = None,
+    ddragon_fallback: bool = True,
 ) -> GameData:
-    """Download both CommunityDragon files and parse them."""
+    """Download the CommunityDragon files and parse them.
+
+    CommunityDragon can lag behind a new set by days or weeks. When Riot's Data Dragon
+    already describes a newer set, that set is used instead, with item recipes taken
+    from CommunityDragon; champion traits are then inferred from match boards.
+    """
     own_client = client is None
     client = client or httpx.Client(timeout=60.0, follow_redirects=True)
     try:
         tft_response = client.get(tft_data_url(channel, locale))
         tft_response.raise_for_status()
+        tft_json = tft_response.json()
         planner_json = None
         planner_response = client.get(team_planner_url(channel))
         if planner_response.status_code == 200:
             planner_json = planner_response.json()
-        return parse_gamedata(tft_response.json(), planner_json, channel=channel, set_number=set_number)
+        gamedata = parse_gamedata(tft_json, planner_json, channel=channel, set_number=set_number)
+        if not ddragon_fallback:
+            return gamedata
+        try:
+            version, files = fetch_ddragon_files(client, locale)
+            newer = parse_ddragon(files, version=version, cdragon_items=tft_json.get("items") or [])
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            log.warning("Data Dragon unavailable (%s); using CommunityDragon only", exc)
+            return gamedata
+        if set_number is None and newer.set_number > gamedata.set_number:
+            log.warning(
+                "CommunityDragon has no data for Set %s yet: using Data Dragon %s "
+                "(champion traits come from match data, no Team Planner codes)",
+                newer.set_number,
+                version,
+            )
+            return newer
+        return gamedata
     finally:
         if own_client:
             client.close()

@@ -15,7 +15,7 @@
   </nav>
   {% if stats %}
   <div class="status">
-    {{ stats.set_name or 'TFT' }}{% if stats.set_number %} (Set {{ stats.set_number }}){% endif %}
+    {{ stats.set_name or 'TFT' }}{% if stats.set_number and stats.set_name != 'Set ' ~ stats.set_number %} (Set {{ stats.set_number }}){% endif %}
     · patch {{ stats.patches | join(', ') or '?' }}
     · {{ stats.matches }} matches
     · updated {{ stats.generated_at | when }}
