@@ -517,6 +517,7 @@ def build_stats(
         "sources": sources or {},
         "comps": described,
         "learn_first": learn_first,
+        "level_baseline": {str(k): round(v, 3) for k, v in sorted(baseline.items())},
         "augments": augment_overview(boards, options, names),
     }
 

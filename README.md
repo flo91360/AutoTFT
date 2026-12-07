@@ -64,6 +64,14 @@ Useful options for `update` and `crawl`:
 Other commands: `autotft tierlist` prints the tier list, `autotft planner-code Ahri Jinx ...`
 builds a Team Planner code, `autotft planner-code --decode <code>` reads one.
 
+### My games
+
+Add your Riot ID to `.env` (`AUTOTFT_RIOT_ID=Name#TAG`, plus `AUTOTFT_MY_PLATFORM=euw1` if you
+play elsewhere) and run `autotft me`. The **My games** page then compares your last 30 ranked games
+of the set with the meta: the comp each board matches, your average on it against the Diamond+
+players, your final level against theirs at the same place, and your carry's items against the
+meta's top 3. `autotft update` refreshes it too. It only reads games that are over.
+
 ## How it works
 
 1. **Game data** (`autotft gamedata`): Riot's
@@ -114,4 +122,4 @@ uv run pytest
 ```
 
 Settings can also come from environment variables: `AUTOTFT_DATA_DIR`,
-`AUTOTFT_PLATFORMS`, `AUTOTFT_MIN_TIER`, `AUTOTFT_LOCALE`, `AUTOTFT_CDRAGON_CHANNEL`.
+`AUTOTFT_PLATFORMS`, `AUTOTFT_MIN_TIER`, `AUTOTFT_LOCALE`, `AUTOTFT_CDRAGON_CHANNEL`, `AUTOTFT_RIOT_ID`, `AUTOTFT_MY_PLATFORM`.

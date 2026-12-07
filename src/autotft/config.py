@@ -39,6 +39,9 @@ class Settings:
     min_tier: str = "DIAMOND"
     locale: str = "en_us"
     cdragon_channel: str = "latest"
+    # Your own account, for the "My games" page: Name#TAG and the platform it plays on.
+    riot_id: str | None = None
+    my_platform: str = "euw1"
 
     @property
     def db_path(self) -> Path:
@@ -55,6 +58,14 @@ class Settings:
     @property
     def status_path(self) -> Path:
         return self.data_dir / "status.json"
+
+    @property
+    def my_matches_path(self) -> Path:
+        return self.data_dir / "my_matches.json"
+
+    @property
+    def me_path(self) -> Path:
+        return self.data_dir / "me.json"
 
     @classmethod
     def from_env(cls, env_file: Path | None = Path(".env")) -> "Settings":
@@ -75,6 +86,10 @@ class Settings:
             settings.locale = locale.strip().lower()
         if channel := get("AUTOTFT_CDRAGON_CHANNEL"):
             settings.cdragon_channel = channel.strip()
+        if riot_id := get("AUTOTFT_RIOT_ID"):
+            settings.riot_id = riot_id.strip()
+        if my_platform := get("AUTOTFT_MY_PLATFORM"):
+            settings.my_platform = my_platform.strip().lower()
         return settings
 
 

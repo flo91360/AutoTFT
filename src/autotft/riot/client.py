@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from urllib.parse import quote
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -128,6 +129,11 @@ class RiotClient:
         return await self.get_json(
             platform_host(platform), f"/tft/summoner/v1/summoners/{summoner_id}", method="summoner"
         )
+
+    # -- ACCOUNT-V1 ----------------------------------------------------------
+    async def account_by_riot_id(self, region: str, game_name: str, tag_line: str) -> dict | None:
+        path = f"/riot/account/v1/accounts/by-riot-id/{quote(game_name, safe='')}/{quote(tag_line, safe='')}"
+        return await self.get_json(region_host(region), path, method="account")
 
     # -- TFT-MATCH-V1 --------------------------------------------------------
     async def match_ids(
