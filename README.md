@@ -17,7 +17,22 @@ AutoTFT follows Riot's rules for TFT tools: everything it shows is computed befo
 your games from public match data. It never reads the game client, never tracks
 opponents and never acts in the game.
 
-## Install (Windows)
+## Download (Windows)
+
+1. Download **[AutoTFT.exe](https://github.com/flo91360/AutoTFT/releases/latest/download/AutoTFT.exe)**.
+   Nothing else to install: no Python, no uv, no Git.
+2. Double-click it. The first time, Windows SmartScreen may say it protected your PC
+   (the app is not signed): click **More info**, then **Run anyway**.
+3. AutoTFT opens in your browser on its **Settings** page. Paste your Riot API key (from
+   [developer.riotgames.com](https://developer.riotgames.com)) and, if you like, your Riot ID for
+   the My games page, then **Save**. The first update starts at once; with a development key
+   it can take up to an hour.
+
+Keep the black window open while you use AutoTFT and close it to stop. Settings and data live in
+`%LOCALAPPDATA%\AutoTFT`, so a new AutoTFT.exe keeps them: to update the app, download it again.
+A development key expires every 24 hours: paste the new one on the Settings page.
+
+## Install from source (Windows)
 
 1. Install [uv](https://docs.astral.sh/uv/) in PowerShell:
    `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`

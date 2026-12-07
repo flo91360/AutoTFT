@@ -1,0 +1,64 @@
+name: Windows app
+
+# Builds AutoTFT.exe. On main, publishes it as the latest GitHub Release, so it can be
+# downloaded from https://github.com/flo91360/AutoTFT/releases/latest/download/AutoTFT.exe
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build AutoTFT.exe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: uv sync --locked
+      - name: Build
+        run: uv run --with pyinstaller==6.22.3 pyinstaller --noconfirm --clean packaging/AutoTFT.spec
+      - name: Check the exe starts
+        shell: pwsh
+        run: |
+          $env:AUTOTFT_HOME = "$env:RUNNER_TEMP\autotft-home"
+          .\dist\AutoTFT.exe --check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoTFT-exe
+          path: dist/AutoTFT.exe
+          retention-days: 14
+
+  release:
+    name: publish the release
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: AutoTFT-exe
+      - name: Replace the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete app-latest --cleanup-tag --yes || true
+          gh release create app-latest AutoTFT.exe \
+            --target "$GITHUB_SHA" \
+            --title "AutoTFT for Windows" \
+            --latest \
+            --notes "Download AutoTFT.exe and double-click it. The first time, Windows SmartScreen may warn about an unknown publisher: click More info, then Run anyway. Built from ${GITHUB_SHA::7}."

@@ -30,6 +30,24 @@ def load_dotenv(path: Path) -> dict[str, str]:
     return values
 
 
+def save_dotenv(path: Path, updates: dict[str, str | None]) -> None:
+    """Set (or remove, with ``None``) keys in a ``KEY=value`` file, keeping its other lines."""
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    pending = dict(updates)
+    out: list[str] = []
+    for line in lines:
+        key = line.split("=", 1)[0].strip() if "=" in line and not line.lstrip().startswith("#") else None
+        if key in pending:
+            value = pending.pop(key)
+            if value is not None:
+                out.append(f"{key}={value}")
+            continue
+        out.append(line)
+    out.extend(f"{key}={value}" for key, value in pending.items() if value is not None)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
 @dataclass
 class Settings:
     data_dir: Path = field(default_factory=lambda: Path("data"))
@@ -42,6 +60,8 @@ class Settings:
     # Your own account, for the "My games" page: Name#TAG and the platform it plays on.
     riot_id: str | None = None
     my_platform: str = "euw1"
+    # The settings file this came from; the Settings page writes to it.
+    env_file: Path | None = None
 
     @property
     def db_path(self) -> Path:
@@ -75,6 +95,7 @@ class Settings:
             return os.environ.get(name) or file_values.get(name) or None
 
         settings = cls()
+        settings.env_file = env_file
         if data_dir := get("AUTOTFT_DATA_DIR"):
             settings.data_dir = Path(data_dir)
         settings.api_key = get("RIOT_API_KEY")

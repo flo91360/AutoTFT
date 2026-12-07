@@ -1,0 +1,28 @@
+"""The Windows app's launcher: its home folder, its settings file and its self-check."""
+
+from autotft import desktop
+
+
+def test_home_and_settings(tmp_path, monkeypatch):
+    monkeypatch.delenv("AUTOTFT_DATA_DIR", raising=False)
+    monkeypatch.delenv("RIOT_API_KEY", raising=False)
+    monkeypatch.setenv("AUTOTFT_HOME", str(tmp_path))
+    assert desktop.app_home() == tmp_path
+    (tmp_path / "settings.env").write_text("RIOT_API_KEY=RGAPI-test\n", encoding="utf-8")
+    settings = desktop.load_settings(tmp_path)
+    assert settings.data_dir == tmp_path / "data"
+    assert settings.env_file == tmp_path / "settings.env"
+    assert settings.api_key == "RGAPI-test"
+
+
+def test_local_app_data(tmp_path, monkeypatch):
+    monkeypatch.delenv("AUTOTFT_HOME", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert desktop.app_home() == tmp_path / "AutoTFT"
+
+
+def test_check_starts_the_app(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("AUTOTFT_HOME", str(tmp_path))
+    monkeypatch.delenv("RIOT_API_KEY", raising=False)
+    assert desktop.main(["--check"]) == 0
+    assert "'/settings': 200" in capsys.readouterr().out

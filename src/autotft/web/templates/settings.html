@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}AutoTFT · Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+{% if saved %}
+<p class="notice good">Saved.
+  {% if key_check == 'ok' %}Riot accepted the key: the update starts now.
+  {% elif key_check == 'rejected' %}<span class="bad">Riot refused this key: check it, or make a new one.</span>
+  {% elif key_check == 'unknown' %}The key could not be checked right now; the update will tell.{% endif %}
+</p>
+{% endif %}
+{% for e in errors %}<p class="notice bad">{{ e }}</p>{% endfor %}
+<form method="post" action="/settings" class="settings-form">
+  <label>Riot API key
+    <input type="password" name="api_key" autocomplete="off" placeholder="{{ 'Saved (leave empty to keep it)' if settings.api_key else 'RGAPI-...' }}">
+  </label>
+  <p class="muted small">Get one at <a href="https://developer.riotgames.com/" target="_blank" rel="noopener">developer.riotgames.com</a>
+  (sign in with your Riot account). A development key expires every 24 hours: paste the new one here when the update says so.
+  The key stays on this computer, in <code>{{ settings.env_file or '.env' }}</code>.</p>
+
+  <label>Your Riot ID <span class="muted">(optional, for My games)</span>
+    <input type="text" name="riot_id" value="{{ settings.riot_id or '' }}" placeholder="Name#TAG">
+  </label>
+  <label>Your server
+    <select name="my_platform">
+      {% for p in platforms %}<option value="{{ p }}" {{ 'selected' if p == settings.my_platform }}>{{ p }}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit">Save</button>
+</form>
+{% endblock %}

@@ -276,7 +276,7 @@ def make_updater(settings: Settings, hours: float) -> AutoUpdater:
     data_dir, platforms, min_tier = settings.data_dir, settings.platforms, settings.min_tier
 
     def update() -> None:
-        fresh = Settings.from_env()  # re-read .env: a new API key works without a restart
+        fresh = Settings.from_env(settings.env_file)  # re-read it: a new API key works without a restart
         fresh.data_dir, fresh.platforms, fresh.min_tier = data_dir, platforms, min_tier
         args = build_parser().parse_args(["update"])
         if run_update(fresh, args) != 0:

@@ -34,6 +34,8 @@ def text(response) -> str:
 
 def test_empty_state(settings):
     client = TestClient(create_app(settings))
+    assert "paste your Riot API key" in text(client.get("/"))  # first run: no key yet
+    settings.api_key = "RGAPI-test"
     assert "autotft update" in text(client.get("/"))
     assert "No data yet" in text(client.get("/augments"))
     assert client.get("/api/stats").status_code == 404
@@ -95,3 +97,38 @@ def test_api_and_static(client):
     assert [c["id"] for c in data["comps"]] == ["pentakill-karthus", "k-da-ahri", "sniper-kai-sa"]
     assert client.get("/static/app.css").status_code == 200
     assert client.get("/static/app.js").status_code == 200
+
+
+def test_settings_page_saves_and_checks_the_key(tmp_path):
+    env_file = tmp_path / "settings.env"
+    env_file.write_text("# mine\nAUTOTFT_LOCALE=fr_fr\n", encoding="utf-8")
+    settings = Settings(data_dir=tmp_path / "data", env_file=env_file)
+    checked = []
+
+    async def fake_check(key, platform):
+        checked.append((key, platform))
+        return "ok"
+
+    client = TestClient(create_app(settings, key_checker=fake_check))
+    assert "RGAPI-" in text(client.get("/settings"))
+    response = client.post(
+        "/settings",
+        data={"api_key": "RGAPI-new", "riot_id": "Someone#EUW", "my_platform": "euw1"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303 and "key=ok" in response.headers["location"]
+    assert checked == [("RGAPI-new", "euw1")]
+    saved = env_file.read_text(encoding="utf-8")
+    assert "RIOT_API_KEY=RGAPI-new" in saved and "AUTOTFT_RIOT_ID=Someone#EUW" in saved
+    assert "AUTOTFT_LOCALE=fr_fr" in saved and "# mine" in saved
+    assert settings.api_key == "RGAPI-new"
+    assert "RGAPI-new" not in text(client.get("/settings"))  # never shown back
+
+    # An empty key field keeps the saved key; a bad Riot ID is refused.
+    client.post("/settings", data={"api_key": "", "riot_id": "", "my_platform": "kr"})
+    assert Settings.from_env(env_file).api_key == "RGAPI-new"
+    assert Settings.from_env(env_file).riot_id is None
+    bad = client.post("/settings", data={"riot_id": "NoTag", "my_platform": "euw1"})
+    assert bad.status_code == 400 and "Name#TAG" in html.unescape(bad.text)
+    other_site = client.post("/settings", data={"api_key": "x"}, headers={"origin": "https://evil.example"})
+    assert other_site.status_code == 403

@@ -31,7 +31,7 @@ def test_guide_without_stats_or_gamedata():
 def test_items_page(tmp_path, gamedata):
     settings = Settings(data_dir=tmp_path)
     client = TestClient(create_app(settings))
-    assert "autotft update" in html.unescape(client.get("/items").text)
+    assert "No data yet" in html.unescape(client.get("/items").text)
     save_stats(build_stats(synthetic_boards(60), gamedata, patches=["16.24"]), settings.stats_path)
     gamedata.save(settings.gamedata_path)
     page = html.unescape(client.get("/items").text)
