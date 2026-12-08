@@ -79,6 +79,15 @@ Useful options for `update` and `crawl`:
 Other commands: `autotft tierlist` prints the tier list, `autotft planner-code Ahri Jinx ...`
 builds a Team Planner code, `autotft planner-code --decode <code>` reads one.
 
+### Early game
+
+The **Early game** page shows how to combine 1 and 2-cost champions (and a 3-cost from an orb or
+a box) into strong stage 2 and 3 boards: the best boards of 4, 5 and 6 units by the synergies they
+activate, the units that can stand in for each other, the meta comps each board leads to, a
+synergy map of every cheap champion and the traits that are easiest to activate early. Riot's
+data only has final boards, so these boards are ranked by their synergies, not by measured win
+rates. When the game data has no traits (Data Dragon), they are read from the collected games.
+
 ### Items guide
 
 The **Items** page lists, for each component, the comps that need it and the items the meta

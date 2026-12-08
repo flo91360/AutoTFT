@@ -147,6 +147,12 @@ def create_app(
         guide = item_guide(stats, gamedata) if stats else {"items": [], "components": []}
         return templates.TemplateResponse(request, "items.html", {"stats": stats, "guide": guide, "page": "items"})
 
+    @app.get("/early", response_class=HTMLResponse)
+    def early_game(request: Request) -> HTMLResponse:
+        stats = stats_or_none()
+        guide = (stats or {}).get("early") or {}
+        return templates.TemplateResponse(request, "early.html", {"stats": stats, "guide": guide, "page": "early"})
+
     @app.get("/me", response_class=HTMLResponse)
     def my_games(request: Request) -> HTMLResponse:
         return templates.TemplateResponse(

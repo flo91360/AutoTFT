@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "_macros.html" import champ %}
+{% block title %}AutoTFT · Early game{% endblock %}
+{% block content %}
+<h1>Early game: synergies of cheap champions</h1>
+<p class="muted lead">How to combine 1 and 2-cost champions (and a 3-cost from an orb or a box) into boards that
+activate the most synergies with the fewest units. Riot's data only has final boards, so these boards are ranked by
+the synergies they activate, not by measured win rates. Prepare them before the game, then follow your shop and items.</p>
+{% if not guide.boards %}
+<p class="muted">No early game guide yet: it is built with the next update (<code>autotft update</code>, or <strong>Update now</strong> at the top).</p>
+{% else %}
+
+{% if guide.hubs %}
+<section>
+  <h2>Units that fit everywhere</h2>
+  <p class="muted">The cheap champions found in most of the best early boards below: worth buying early, they link
+  several synergies.</p>
+  <div class="units wide">
+    {% for h in guide.hubs %}{{ champ(h, extra=('%d%% of the boards · ' | format(h.share * 100)) ~ (h.traits | join(', '))) }}{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<nav class="stage-links">
+  {% for size in guide.boards %}<a href="#size-{{ size.size }}">{{ size.size }} units · {{ size.stage }}</a>{% endfor %}
+  <a href="#map">Synergy map</a>
+  <a href="#traits">Traits</a>
+</nav>
+
+{% for size in guide.boards %}
+<section id="size-{{ size.size }}">
+  <h2>{{ size.size }} units <span class="muted">· around {{ size.stage }}</span></h2>
+  {% for kind, label in [('cheap', '1 and 2-costs only'), ('with_three', 'With a 3-cost (orb, box)')] %}
+  {% if size[kind] %}
+  <h3 class="board-kind">{{ label }}</h3>
+  <div class="cards">
+    {% for b in size[kind] %}
+    <article class="card early-board">
+      <div class="units">
+        {% for u in b.units %}
+        <span class="early-unit">{{ champ(u) }}{% if u['or'] %}<small class="muted">or {% for a in u['or'] %}{{ a.name }}{% if a.cost == 3 %} (3){% endif %}{{ ', ' if not loop.last }}{% endfor %}</small>{% endif %}</span>
+        {% endfor %}
+      </div>
+      <p class="early-traits">{% for t in b.traits %}<span class="trait active-trait" title="{{ t.count }} units{% if t.next %}; next at {{ t.next }}{% endif %}">{{ t.count }} {{ t.name }}</span>{% endfor %}</p>
+      {% if b.almost %}<p class="small muted">One unit from: {% for a in b.almost %}{{ a.name }} ({{ a.count }}/{{ a.needs }}){{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+      {% if b.leads_to %}<p class="small">Leads to {% for c in b.leads_to %}<a href="/comp/{{ c.id }}"><span class="tier-chip tier-{{ c.tier }}">{{ c.tier }}</span> {{ c.name }}</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endfor %}
+</section>
+{% endfor %}
+
+<section id="map">
+  <h2>Synergy map</h2>
+  <p class="muted">Each cheap champion, its synergies (units needed to activate them) and the champions that share them,
+  those sharing two synergies first.</p>
+  <table class="synergy-map">
+    <thead><tr><th>Champion</th><th>Synergies</th><th>Goes with</th></tr></thead>
+    <tbody>
+    {% for c in guide.champions %}
+      <tr>
+        <td class="nowrap">{{ champ(c) }}</td>
+        <td>{% for t in c.traits %}<span class="trait">{{ t.name }} <small class="muted">{{ t.first }}</small></span>{% endfor %}</td>
+        <td>{% for p in c.partners %}<span class="partner cost-{{ p.cost }}" title="Shares {{ p.shared | join(', ') }}">{{ p.name }} <small class="muted">{{ p.shared | join(' + ') }}</small></span>{% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section id="traits">
+  <h2>Traits to activate early</h2>
+  <p class="muted">Easiest first: the ones with the most cheap champions for the units they need.</p>
+  <table>
+    <thead><tr><th>Trait</th><th>Breakpoints</th><th>1-cost</th><th>2-cost</th><th>3-cost</th></tr></thead>
+    <tbody>
+    {% for t in guide.traits %}
+      <tr>
+        <td class="nowrap"><strong>{{ t.name }}</strong></td>
+        <td>{{ t.breakpoints | join(' / ') }}</td>
+        <td>{{ t.carriers['1'] | join(', ') or '–' }}</td>
+        <td>{{ t.carriers['2'] | join(', ') or '–' }}</td>
+        <td class="muted">{{ t.carriers['3'] | join(', ') or '–' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

@@ -97,31 +97,54 @@ def infer_breakpoints(boards: Sequence[Board]) -> dict[str, tuple[int, ...]]:
     return result
 
 
-def enrich_gamedata(gamedata: GameData, boards: Sequence[Board]) -> tuple[GameData, dict]:
-    """Return a copy with missing champion traits and trait breakpoints filled in."""
+def carry_inferred(fresh: GameData, saved: GameData) -> GameData:
+    """Copy the traits and breakpoints read from match data into freshly downloaded data of the
+    same set that has none, so the app keeps them until the next stats run reads them again."""
+    if fresh.set_number != saved.set_number:
+        return fresh
+    champions = {
+        api: replace(c, traits=saved.champions[api].traits)
+        if not c.traits and api in saved.champions and saved.champions[api].traits
+        else c
+        for api, c in fresh.champions.items()
+    }
+    traits = {
+        api: replace(t, breakpoints=saved.traits[api].breakpoints)
+        if not t.breakpoints and api in saved.traits and saved.traits[api].breakpoints
+        else t
+        for api, t in fresh.traits.items()
+    }
+    return replace(fresh, champions=champions, traits=traits)
+
+
+def enrich_gamedata(gamedata: GameData, boards: Sequence[Board], *, force: bool = False) -> tuple[GameData, dict]:
+    """Return a copy with missing champion traits and trait breakpoints filled in.
+
+    ``force`` reads them again even where some are set: for sources that never publish them,
+    where the ones present were read from older games."""
     report = {"champions": 0, "traits": 0}
     if not boards:
         return gamedata, report
     champion_traits = None
     champions = dict(gamedata.champions)
     for api_name, champion in gamedata.champions.items():
-        if champion.traits:
+        if champion.traits and not force:
             continue
         if champion_traits is None:
             champion_traits = infer_champion_traits(boards)
         traits = champion_traits.get(api_name)
-        if traits:
+        if traits and traits != champion.traits:
             champions[api_name] = replace(champion, traits=traits)
             report["champions"] += 1
 
     breakpoints = None
     traits = dict(gamedata.traits)
     for api_name, trait in gamedata.traits.items():
-        if trait.breakpoints:
+        if trait.breakpoints and not force:
             continue
         if breakpoints is None:
             breakpoints = infer_breakpoints(boards)
-        if api_name in breakpoints:
+        if api_name in breakpoints and breakpoints[api_name] != trait.breakpoints:
             traits[api_name] = replace(trait, breakpoints=breakpoints[api_name])
             report["traits"] += 1
     return replace(gamedata, champions=champions, traits=traits), report

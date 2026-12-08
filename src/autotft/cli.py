@@ -14,9 +14,10 @@ from pathlib import Path
 from autotft.config import RANKED_TFT_QUEUE_ID, Settings
 from autotft.gamedata.cdragon import fetch_gamedata
 from autotft.gamedata.models import GameData
-from autotft.meta.infer import enrich_gamedata
+from autotft.meta.infer import carry_inferred, enrich_gamedata
 from autotft.coach import baselines_from_store
 from autotft.me import RiotIdError, analyze_my_games, fetch_my_games, load_cache, save_json, save_me
+from autotft.meta.early import early_guide
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
 from autotft.planner import decode_team, encode_team
 from autotft.riot.client import RiotApiError, RiotClient
@@ -32,6 +33,9 @@ def _load_or_fetch_gamedata(settings: Settings, *, refresh: bool) -> GameData:
     if refresh or not path.is_file():
         try:
             gamedata = fetch_gamedata(settings.cdragon_channel, settings.locale)
+            if path.is_file():
+                # Keep the traits read from match data until the next stats run reads them again.
+                gamedata = carry_inferred(gamedata, GameData.load(path))
             gamedata.save(path)
             log.info(
                 "Game data: Set %s (%s), %d champions, %d items, %d augments",
@@ -129,10 +133,12 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         regions = store.region_counts(gamedata.set_number, patches)
         coach_baseline = baselines_from_store(store.conn, gamedata.set_number, RANKED_TFT_QUEUE_ID, gamedata, patches)
         current = store.current_patch(gamedata.set_number)
-        if any(not c.traits for c in gamedata.champions.values()):
+        # Data Dragon never lists traits: the ones it has were read from games, so read them again.
+        inferred_only = gamedata.source.startswith("ddragon")
+        if inferred_only or any(not c.traits for c in gamedata.champions.values()):
             # Every game of the set helps, not only the current patch's: traits rarely change.
             all_boards = list(store.iter_boards(gamedata.set_number))
-            gamedata, filled = enrich_gamedata(gamedata, all_boards)
+            gamedata, filled = enrich_gamedata(gamedata, all_boards, force=inferred_only)
             gamedata.save(settings.gamedata_path)
             log.info(
                 "Filled in from %d boards: traits of %d champions, breakpoints of %d traits",
@@ -166,6 +172,7 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
     )
     stats["patch_info"] = patch_info
     stats["coach_baseline"] = coach_baseline
+    stats["early"] = early_guide(gamedata, stats["comps"])
     save_stats(stats, settings.stats_path)
     log.info(
         "Stats: %d comps from %d boards (%d matches, patch %s)",
