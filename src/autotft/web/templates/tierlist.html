@@ -1,11 +1,13 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, item, key_unit, planner, portrait %}
+{% from "_macros.html" import five_cost_filter, champ, item, key_unit, planner, portrait %}
 {% block title %}AutoTFT · Tier list{% endblock %}
 {% block content %}
 <h1>Comps by average placement</h1>
 <p class="muted lead">Lower is better. Each average comes with its 95% margin of error, and the ranking trusts
 the pessimistic end: a comp only reaches S or A once its games prove it. 7-cost units never define a comp,
 since they mostly show who survived.</p>
+
+{{ five_cost_filter(hide_five, five_count, filter_path) }}
 
 {% if learn_first %}
 <section class="learn-first">

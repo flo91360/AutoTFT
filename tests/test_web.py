@@ -132,3 +132,32 @@ def test_settings_page_saves_and_checks_the_key(tmp_path):
     assert bad.status_code == 400 and "Name#TAG" in html.unescape(bad.text)
     other_site = client.post("/settings", data={"api_key": "x"}, headers={"origin": "https://evil.example"})
     assert other_site.status_code == 403
+
+
+def test_hide_five_cost_carries(settings, gamedata):
+    stats = build_stats(synthetic_boards(60), gamedata, patches=["16.24"])
+    five, *others = [c for c in stats["comps"] if c.get("carry")]
+    five["carry"]["cost"] = 5  # pretend the best comp's carry is a 5-cost unit
+    save_stats(stats, settings.stats_path)
+    client = TestClient(create_app(settings))
+
+    page = text(client.get("/"))
+    assert "Hide comps with a 5-cost carry" in page and "1 comp built on a 5-cost carry" in page
+    assert f'href="/comp/{five["id"]}"' in page  # off by default
+
+    page = text(client.get("/?hide_5cost=1"))
+    assert "Hiding comps with a 5-cost carry" in page and "1 comp hidden" in page
+    assert f'href="/comp/{five["id"]}"' not in page  # gone from the tiers and from "learn first"
+    assert all(f'href="/comp/{c["id"]}"' in page for c in others)
+    assert "Learn these first" in page
+
+    # The choice is remembered, on every page that lists comps.
+    assert client.cookies.get("hide_5cost") == "1"
+    assert f'href="/comp/{five["id"]}"' not in text(client.get("/"))
+    assert f'/comp/{five["id"]}"' not in text(client.get("/items"))
+    assert "Hiding comps with a 5-cost carry" in text(client.get("/early"))
+    assert client.get(f"/comp/{five['id']}").status_code == 200  # its sheet stays reachable
+
+    page = text(client.get("/?hide_5cost=0"))
+    assert f'href="/comp/{five["id"]}"' in page
+    assert client.cookies.get("hide_5cost") == "0"
