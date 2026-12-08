@@ -26,6 +26,10 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: uv sync --locked
+      - name: Embed the build commit
+        # The exe compares it with the latest release's commit to offer updates.
+        shell: bash
+        run: echo "COMMIT = \"$GITHUB_SHA\"" > src/autotft/_build.py
       - name: Build
         run: uv run --with pyinstaller==6.22.3 pyinstaller --noconfirm --clean packaging/AutoTFT.spec
       - name: Check the exe starts
