@@ -29,7 +29,13 @@ opponents and never acts in the game.
    it can take up to an hour.
 
 Keep the black window open while you use AutoTFT and close it to stop. Settings and data live in
-`%LOCALAPPDATA%\AutoTFT`, so a new AutoTFT.exe keeps them: to update the app, download it again.
+`%LOCALAPPDATA%\AutoTFT`, so a new AutoTFT.exe keeps them.
+
+At each launch, AutoTFT.exe asks GitHub whether a newer AutoTFT.exe was published (each change
+merged into `main` publishes one). If so, the black window asks `Update now? [Y/n]`: press Enter
+to download it, replace the exe in place and restart, or type `n` to start the current version.
+Settings, the API key and the data are kept. Without internet, AutoTFT just starts as it is.
+`AutoTFT.exe --no-update` (or `AUTOTFT_NO_UPDATE=1`) skips the check.
 A development key expires every 24 hours: paste the new one on the Settings page.
 
 ## Install from source (Windows)
