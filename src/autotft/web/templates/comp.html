@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, item, key_unit, planner %}
+{% from "_macros.html" import champ, early_holder, item, key_unit, planner %}
 {% block title %}AutoTFT · {{ comp.name }}{% endblock %}
 {% block content %}
 <p><a href="/">&larr; All comps</a></p>
@@ -31,6 +31,7 @@
 <section>
   <h2>Game plan: {{ comp.plan.summary }}</h2>
   <p>{{ comp.plan.detail }}</p>
+  {{ early_holder(comp.early_holder, detailed=True) }}
   {% if comp.key_components %}
   <p class="components">Components to hold early:
     {% for c in comp.key_components %}{{ item(c) }}{% endfor %}

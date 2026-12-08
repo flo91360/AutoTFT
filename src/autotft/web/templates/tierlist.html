@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import five_cost_filter, champ, item, key_unit, planner, portrait %}
+{% from "_macros.html" import five_cost_filter, champ, early_holder, item, key_unit, planner, portrait %}
 {% block title %}AutoTFT · Tier list{% endblock %}
 {% block content %}
 <h1>Comps by average placement</h1>
@@ -56,6 +56,7 @@ since they mostly show who survived.</p>
         <span class="items">{% for i in comp.carry['items'][:3] %}{{ item(i, show_name=False) }}{% endfor %}</span>
       </div>
       {% endif %}
+      {{ early_holder(comp.early_holder) }}
       {% if comp.variants %}
       <p class="variants">Variants:
         {% for v in comp.variants %}<a href="/comp/{{ v.id }}">{{ v.name }}</a> <span class="muted">({{ v.tier }}, {{ v.avg_placement | placement }} {{ v.margin | margin }})</span>{{ ', ' if not loop.last }}{% endfor %}

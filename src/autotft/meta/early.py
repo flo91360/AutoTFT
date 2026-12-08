@@ -147,7 +147,17 @@ def _leads_to(board: Sequence[str], reached: dict[str, int], comps: Sequence[dic
         if affinity >= 1.5:
             scored.append((affinity + TIER_BONUS[comp["tier"]], -comp.get("avg_placement", 8.0), comp))
     scored.sort(key=lambda s: (s[0], s[1]), reverse=True)
-    return [{"id": c["id"], "name": c["name"], "tier": c["tier"]} for _, _, c in scored[:2]]
+    return [
+        {"id": c["id"], "name": c["name"], "tier": c["tier"], "holder": _holder_line(c.get("early_holder"))}
+        for _, _, c in scored[:2]
+    ]
+
+
+def _holder_line(holder: dict | None) -> dict | None:
+    """Who holds the comp's carry items early, for the "leads to" line."""
+    if not holder or holder.get("self"):
+        return None
+    return {"name": holder["name"], "carry": holder["carry"]}
 
 
 def _describe(scorer: _Scorer, gamedata: GameData, board: tuple[str, ...], comps: Sequence[dict]) -> dict:

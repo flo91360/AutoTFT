@@ -15,6 +15,13 @@ carry's full item table, the components to hold early, a leveling plan, the augm
 that do best with the comp, and a **Team Planner code** you copy and paste into the
 in-game Team Planner (the game accepts it even mid-game).
 
+Every comp also names the **early item holder**: the cheap champion that should hold the main
+carry's items until you find the carry, so the items win rounds in stages 2 and 3. It is picked
+from the finished high-elo games (a cheap unit seen with the same kind of items as the carry, not
+tank items), the synergies it shares with the carry and the comp, and how often it stays on the
+final board. The tier list shows it on each card, the comp sheet explains why, and the Early game
+page adds it to the comps each board leads to. A 1 or 2-cost carry simply holds its own items.
+
 AutoTFT follows Riot's rules for TFT tools: everything it shows is computed before
 your games from public match data. It never reads the game client, never tracks
 opponents and never acts in the game.

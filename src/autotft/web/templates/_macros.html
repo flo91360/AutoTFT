@@ -60,3 +60,20 @@
 </p>
 {%- endif %}
 {%- endmacro %}
+
+{% macro early_holder(h, detailed=False) -%}
+{%- if h %}
+<p class="early-holder{{ ' detailed' if detailed }}">
+  {%- if h.self %}
+  <span class="eh-label">Early items:</span> straight on {{ h.carry }}, cheap enough to have from the start.
+  {%- else %}
+  <span class="eh-label">Until {{ h.carry }}:</span> {{ champ(h) }} holds the{% if h.kind %} {{ h.kind }}{% endif %} carry items
+  {%- if h.alternatives %}<span class="muted"> · or {% for a in h.alternatives %}{{ a.name }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
+  {%- endif %}
+</p>
+{%- if detailed and not h.self %}
+<p class="muted small">Why {{ h.name }}: {{ h.reasons | join('; ') or 'the closest fit among the cheap champions' }}.
+Put the carry items on it from stage 2 to win the early rounds, then move them to {{ h.carry }} once you find it.</p>
+{%- endif %}
+{%- endif %}
+{%- endmacro %}
