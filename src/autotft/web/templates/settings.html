@@ -1,32 +1,83 @@
 {% extends "base.html" %}
 {% block title %}AutoTFT · Settings{% endblock %}
 {% block content %}
-<h1>Settings</h1>
+{% set upd = update_status() %}
+<header class="page-head">
+  <div>
+    <h1>Settings</h1>
+    <p class="sub">Your Riot API key and your account. Everything stays on this computer.</p>
+  </div>
+</header>
+
 {% if saved %}
-<p class="notice good">Saved.
+<p class="notice {{ 'bad' if key_check == 'rejected' else 'good' }}">Saved.
   {% if key_check == 'ok' %}Riot accepted the key: the update starts now. <a href="/">Follow it on the Comps page</a>.
   {% elif key_check == 'rejected' %}<span class="bad">Riot refused this key: check it, or make a new one.</span>
   {% elif key_check == 'unknown' %}The key could not be checked right now; the update will tell.{% endif %}
 </p>
 {% endif %}
 {% for e in errors %}<p class="notice bad">{{ e }}</p>{% endfor %}
-<form method="post" action="/settings" class="settings-form">
-  <label>Riot API key
-    <input type="password" name="api_key" autocomplete="off" placeholder="{{ 'Saved (leave empty to keep it)' if settings.api_key else 'RGAPI-...' }}">
-  </label>
-  <p class="muted small">Get one at <a href="https://developer.riotgames.com/" target="_blank" rel="noopener">developer.riotgames.com</a>
-  (sign in with your Riot account). A development key expires every 24 hours: paste the new one here when the update says so.
-  The key stays on this computer, in <code>{{ settings.env_file or '.env' }}</code>.</p>
 
-  <label>Your Riot ID <span class="muted">(optional, for My games)</span>
-    <input type="text" name="riot_id" value="{{ settings.riot_id or '' }}" placeholder="Name#TAG">
-  </label>
-  <label>Your server
-    <select name="my_platform">
-      {% for p in platforms %}<option value="{{ p }}" {{ 'selected' if p == settings.my_platform }}>{{ p }}</option>{% endfor %}
-    </select>
-  </label>
-  <button type="submit">Save</button>
-</form>
-<p class="muted small">AutoTFT build <code>{{ build }}</code>. AutoTFT.exe offers newer builds when it starts.</p>
+<div class="settings-grid">
+  <form method="post" action="/settings" class="panel form">
+    <div>
+      <h2 style="display: flex; align-items: center; gap: 10px">Riot API key
+        {% if settings.api_key %}<span class="key-state on">saved</span>{% else %}<span class="key-state">not set</span>{% endif %}</h2>
+    </div>
+    <label class="field">
+      <span>Paste a key</span>
+      <input type="password" name="api_key" autocomplete="off" placeholder="{{ 'Saved (leave empty to keep it)' if settings.api_key else 'RGAPI-...' }}">
+      <span class="hint">Get one at <a href="https://developer.riotgames.com/" target="_blank" rel="noopener">developer.riotgames.com</a>
+      (sign in with your Riot account). A development key expires every 24 hours: paste the new one here when the update says so.
+      The key stays on this computer, in <code>{{ settings.env_file or '.env' }}</code>.</span>
+    </label>
+
+    <div style="border-top: 1px solid var(--line); padding-top: 14px">
+      <h2>Your account <span class="muted" style="font-size: 13px; font-weight: 450">optional, for My games</span></h2>
+    </div>
+    <div class="field-row">
+      <label class="field">
+        <span>Riot ID</span>
+        <input type="text" name="riot_id" value="{{ settings.riot_id or '' }}" placeholder="Name#TAG">
+      </label>
+      <label class="field">
+        <span>Server</span>
+        <select name="my_platform">
+          {% for p in platforms %}<option value="{{ p }}" {{ 'selected' if p == settings.my_platform }}>{{ p }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <div><button class="btn primary" type="submit">Save</button></div>
+  </form>
+
+  <div class="stack">
+    <section class="panel" id="data">
+      <h2>Data and updates</h2>
+      {% if stats %}
+      <dl class="facts">
+        <dt>Set</dt><dd>{{ stats.set_name or 'TFT' }}{% if stats.set_number and stats.set_name != 'Set ' ~ stats.set_number %} (Set {{ stats.set_number }}){% endif %}</dd>
+        <dt>Patch</dt><dd>{{ stats.patches | join(', ') or '?' }}</dd>
+        <dt>Games</dt><dd>{{ stats.matches | number }} games · {{ stats.boards | number }} final boards · {{ stats.comps | length }} comps</dd>
+        {% if stats.sources.min_tier %}<dt>From</dt><dd>{{ stats.sources.min_tier | title }} and above{% if stats.sources.regions %} · {{ stats.sources.regions | map('title') | join(', ') }}{% elif stats.sources.platforms %} · {{ stats.sources.platforms | join(', ') | upper }}{% endif %}</dd>{% endif %}
+        <dt>Updated</dt><dd><time datetime="{{ stats.generated_at }}" data-ago>{{ stats.generated_at | ago }}</time> <span class="muted">({{ stats.generated_at | when }})</span></dd>
+        {% if upd.state == 'running' %}<dt>Now</dt><dd><span class="spinner" style="display: inline-block; vertical-align: -2px"></span> {{ upd.progress or 'updating…' }}</dd>
+        {% elif upd.next_run and upd.auto %}<dt>Next update</dt><dd>{{ upd.next_run | until }}</dd>{% endif %}
+      </dl>
+      {% else %}
+      <p class="muted">No data yet: {% if settings.api_key %}the first update fills it in.{% else %}save a Riot API key to start the first update.{% endif %}</p>
+      {% endif %}
+      {% if upd.state == 'error' and upd.error %}<p class="notice bad" style="margin: 12px 0 0">Last update failed: {{ upd.error }}</p>{% endif %}
+      {% if upd.auto and upd.state != 'running' %}<p style="margin: 14px 0 0"><button class="btn ghost small" type="button" data-update-now><span>Update now</span></button></p>{% endif %}
+    </section>
+
+    <section class="panel">
+      <h2>About</h2>
+      <dl class="facts">
+        <dt>Version</dt><dd>AutoTFT build <code>{{ build }}</code> <span class="muted">(version {{ version }})</span></dd>
+        <dt>Data folder</dt><dd><code>{{ settings.data_dir }}</code></dd>
+      </dl>
+      <p class="muted small" style="margin: 10px 0 0">AutoTFT.exe offers newer builds when it starts.</p>
+    </section>
+  </div>
+</div>
 {% endblock %}

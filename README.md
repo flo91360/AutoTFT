@@ -22,6 +22,13 @@ tank items), the synergies it shares with the carry and the comp, and how often 
 final board. The tier list shows it on each card, the comp sheet explains why, and the Early game
 page adds it to the comps each board leads to. A 1 or 2-cost carry simply holds its own items.
 
+Every page reads the same way, so the useful part shows at a glance: each champion is a portrait
+framed in its cost color with its usual stars, the main carry has a gold frame, item icons sit
+under the units that hold them, and each average placement comes with its margin of error on a
+1-to-8 bar (green under 4.0). The tier list has one line per comp and a search box (press `/`)
+for a champion, a trait or a comp. The badge at the top right tells how fresh the data is and
+leads to the Settings.
+
 AutoTFT follows Riot's rules for TFT tools: everything it shows is computed before
 your games from public match data. It never reads the game client, never tracks
 opponents and never acts in the game.
@@ -99,7 +106,8 @@ builds a Team Planner code, `autotft planner-code --decode <code>` reads one.
 The **Early game** page shows how to combine 1 and 2-cost champions (and a 3-cost from an orb or
 a box) into strong stage 2 and 3 boards: the best boards of 4, 5 and 6 units by the synergies they
 activate, the units that can stand in for each other, the meta comps each board leads to, a
-synergy map of every cheap champion and the traits that are easiest to activate early. Riot's
+synergy map of every cheap champion and the traits that are easiest to activate early, one tab
+each. Riot's
 data only has final boards, so these boards are ranked by their synergies, not by measured win
 rates. When the game data has no traits (Data Dragon), they are read from the collected games.
 
@@ -115,7 +123,8 @@ tier list, by champion, to prepare your openers before the game.
 
 The **Items** page lists, for each component, the comps that need it and the items the meta
 builds out of it, and for each item its best carriers: comp tier first, then the average place of
-that carrier holding it. It is the same static reference for everyone, built from finished games.
+that carrier holding it (two tabs, with a search by item, component or champion). It is the same
+static reference for everyone, built from finished games.
 
 ### My games
 
@@ -123,7 +132,9 @@ Add your Riot ID to `.env` (`AUTOTFT_RIOT_ID=Name#TAG`, plus `AUTOTFT_MY_PLATFOR
 play elsewhere) and run `autotft me`. The **My games** page then compares your last 30 ranked games
 of the set with the meta: the comp each board matches, your average on it against the Diamond+
 players, your final level against theirs at the same place, and your carry's items against the
-meta's top 3. `autotft update` refreshes it too. It only reads games that are over.
+meta's top 3. The page opens with your key numbers next to the reference they compare to, then
+the coach's tips, worst habit first. `autotft update` refreshes it too. It only reads games that
+are over.
 
 ## How it works
 

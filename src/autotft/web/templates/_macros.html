@@ -1,79 +1,131 @@
-{% macro champ(c, show_name=True, extra="") -%}
-<span class="champ cost-{{ c.cost or 0 }}" title="{{ c.name }} ({{ c.cost }}-cost)">
-  {%- if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
-  {%- if show_name %}<span class="champ-name">{{ c.name }}</span>{% endif -%}
-  {%- if extra %}<span class="champ-extra">{{ extra }}</span>{% endif -%}
-</span>
-{%- endmacro %}
+{#- Building blocks shared by every page. One look for each kind of thing:
+    a champion portrait, an item icon, a tier badge, a plan badge, an average placement. -#}
 
 {% macro stars(n) -%}
 <span class="stars s{{ n or 1 }}" title="{{ n or 1 }}-star">{{ '★' * (n or 1) }}</span>
 {%- endmacro %}
 
-{% macro portrait(c) -%}
-<span class="portrait cost-{{ c.cost or 0 }}" title="{{ c.name }} ({{ c.cost }}-cost{% if c.stars %}, usually {{ c.stars }}-star{% endif %})">
-  {%- if c.stars %}{{ stars(c.stars) }}{% endif -%}
-  {%- if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
-  <span class="portrait-name">{{ c.name }}</span>
+{#- Champion portrait: cost-colored frame, stars on top, name under it, items under the name.
+    size: xs (inline), sm, md (tier list), lg (comp sheet). key marks one of the comp's key units. -#}
+{% macro unit(c, size="md", stars_n=None, items=None, carry=False, name=True, note=None, extra_class="", key=False) -%}
+{%- set n = stars_n if stars_n is not none else c.stars -%}
+<span class="unit {{ size }} c{{ c.cost or 0 }}{{ ' carry' if carry }}{{ ' ' ~ extra_class if extra_class }}"
+      title="{{ c.name }} · {{ c.cost or '?' }}-cost{% if n %} · usually {{ n }}-star{% endif %}{% if carry %} · carry{% endif %}"
+      {%- if key %} data-key-unit{% endif %}>
+  {%- if n %}{{ stars(n) }}{% endif -%}
+  <span class="face" data-initials="{{ c.name | initials }}">
+    {%- if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+  </span>
+  {%- if name %}<span class="unit-name">{{ c.name }}</span>{% endif -%}
+  {%- if note %}<span class="unit-note">{{ note }}</span>{% endif -%}
+  {%- if items %}<span class="unit-items">{% for i in items[:3] %}{{ item(i, show_name=False, size="xs") }}{% endfor %}</span>{% endif -%}
 </span>
 {%- endmacro %}
 
-{% macro key_unit(k, item_names=False) -%}
-<div class="key-unit">
-  <span class="key-champ cost-{{ k.cost or 0 }}" title="{{ k.name }} ({{ k.cost }}-cost)">
-    {%- if k.icon %}<img src="{{ k.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
-    <span class="key-name">{{ k.name }}</span>
-    {{ stars(k.stars) }}
-    {%- if k.three_star_rate >= 0.25 and k.stars < 3 %}<span class="muted three">3★ {{ '%d%%' | format(k.three_star_rate * 100) }}</span>{% endif -%}
+{#- A champion inside a sentence: small portrait and name. -#}
+{% macro champ(c, extra="") -%}
+<span class="champ c{{ c.cost or 0 }}" title="{{ c.name }} ({{ c.cost or '?' }}-cost)">
+  <span class="face" data-initials="{{ c.name | initials }}">
+    {%- if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
   </span>
-  <span class="items">
-    {%- for i in k['items'][:3] %}{{ item(i, show_name=item_names) }}{% else %}<span class="muted">no usual items</span>{% endfor -%}
-  </span>
-</div>
-{%- endmacro %}
-
-{% macro item(i, show_name=True) -%}
-<span class="item kind-{{ i.kind or 'other' }}" title="{{ i.name }}">
-  {%- if i.icon %}<img src="{{ i.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
-  {%- if show_name %}<span>{{ i.name }}</span>{% endif -%}
+  <span class="champ-name">{{ c.name }}</span>
+  {%- if extra %}<span class="champ-extra">{{ extra }}</span>{% endif -%}
 </span>
 {%- endmacro %}
 
-{% macro planner(code) -%}
+{% macro item(i, show_name=True, size="sm") -%}
+<span class="item {{ size }} kind-{{ i.kind or 'other' }}" title="{{ i.name }}">
+  <span class="item-icon" data-initials="{{ i.name | initials }}">
+    {%- if i.icon %}<img src="{{ i.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+  </span>
+  {%- if show_name %}<span class="item-name">{{ i.name }}</span>{% endif -%}
+</span>
+{%- endmacro %}
+
+{% macro tier(t, size="", meaning=None) -%}
+<span class="tier-badge tier-{{ t }}{{ ' ' ~ size if size }}"{% if meaning %} title="{{ t }} tier: {{ meaning }}"{% endif %}>{{ t }}</span>
+{%- endmacro %}
+
+{#- Tier badge and comp name, as one link. -#}
+{% macro comp_link(c, extra="") -%}
+<a class="comp-link" href="/comp/{{ c.id }}">{{ tier(c.tier) }}<span>{{ c.name }}</span>{% if extra %}<small>{{ extra }}</small>{% endif %}</a>
+{%- endmacro %}
+
+{% macro plan(p, full=False) -%}
+{%- if p %}<span class="plan-badge plan-{{ p.style or 'standard' }}" title="{{ p.summary }}">{{ p.summary if full else (p | plan_label) }}</span>{% endif -%}
+{%- endmacro %}
+
+{#- Average placement with its 95% margin of error, and a bar that shows both on the 1-8 scale. -#}
+{% macro place(avg, margin=None, big=False, bar=True) -%}
+<span class="place{{ ' big' if big }}">
+  <span class="place-value {{ avg | place_class }}">{{ avg | placement }}</span>
+  {%- if margin is not none %} <span class="margin">{{ margin | margin }}</span>{% endif %}
+  {%- if bar %}
+  <span class="place-bar" aria-hidden="true" title="Average place {{ avg | placement }} {{ margin | margin }} on a 1 to 8 scale">
+    <span class="place-mark avg" style="left: {{ 4.5 | place_position }}%"></span>
+    {%- if margin %}<span class="place-range" style="left: {{ ((avg or 4.5) - margin) | place_position }}%; width: {{ margin | place_span }}%"></span>{% endif %}
+    <span class="place-dot" style="left: {{ avg | place_position }}%"></span>
+  </span>
+  {%- endif %}
+</span>
+{%- endmacro %}
+
+{% macro planner(code, compact=False) -%}
 {% if code %}
-<button class="copy" type="button" data-code="{{ code }}" title="{{ code }}">Copy Team Planner code</button>
-{% else %}
-<span class="muted">No Team Planner code</span>
+<button class="btn copy{{ ' small' if compact }}" type="button" data-code="{{ code }}" title="Copy the Team Planner code, then paste it in the game's Team Planner">
+  <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M5 2h7a2 2 0 0 1 2 2v7h-2V4H5zM2 6a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/></svg>
+  <span>{{ 'Team Planner code' if compact else 'Copy Team Planner code' }}</span>
+</button>
+{% elif not compact %}
+<span class="muted small" title="Team Planner codes come back once the game data lists this set's planner indexes">No Team Planner code yet</span>
 {% endif %}
 {%- endmacro %}
 
+{#- The "hide comps with a 5-cost carry" switch. It is a link, so it works without scripts;
+    the choice is remembered in a cookie. -#}
 {% macro five_cost_filter(hide_five, five_count, path) -%}
 {%- if hide_five or five_count %}
-<p class="filter-bar">
+<div class="filter-switch">
   {%- if hide_five %}
-  <a class="filter on" href="{{ path }}?hide_5cost=0" title="Show every comp again">✓ Hiding comps with a 5-cost carry</a>
-  <span class="muted">{{ five_count }} comp{{ 's' if five_count != 1 }} hidden: they depend on hitting the 5-cost.</span>
+  <a class="switch on" role="switch" aria-checked="true" href="{{ path }}?hide_5cost=0" title="Show every comp again"><span class="knob"></span>Hiding comps with a 5-cost carry</a>
+  <span class="muted small">{{ five_count }} comp{{ 's' if five_count != 1 }} hidden: they depend on hitting the 5-cost.</span>
   {%- else %}
-  <a class="filter" href="{{ path }}?hide_5cost=1" title="Hide the comps that depend on hitting a 5-cost unit">Hide comps with a 5-cost carry</a>
-  {%- if five_count %}<span class="muted">{{ five_count }} comp{{ 's' if five_count != 1 }} built on a 5-cost carry.</span>{% endif %}
+  <a class="switch" role="switch" aria-checked="false" href="{{ path }}?hide_5cost=1" title="Hide the comps that depend on hitting a 5-cost unit"><span class="knob"></span>Hide comps with a 5-cost carry</a>
+  {%- if five_count %}<span class="muted small">{{ five_count }} comp{{ 's' if five_count != 1 }} built on a 5-cost carry.</span>{% endif %}
   {%- endif %}
-</p>
+</div>
 {%- endif %}
 {%- endmacro %}
 
+{#- Who holds the main carry's items before the carry shows up. -#}
 {% macro early_holder(h, detailed=False) -%}
 {%- if h %}
 <p class="early-holder{{ ' detailed' if detailed }}">
   {%- if h.self %}
-  <span class="eh-label">Early items:</span> straight on {{ h.carry }}, cheap enough to have from the start.
+  <span class="eh-label">Early items:</span> <span>straight on {{ h.carry }}, cheap enough to have from the start.</span>
   {%- else %}
-  <span class="eh-label">Until {{ h.carry }}:</span> {{ champ(h) }} holds the{% if h.kind %} {{ h.kind }}{% endif %} carry items
+  <span class="eh-label">Until {{ h.carry }}:</span> {{ champ(h) }} <span>holds the{% if h.kind %} {{ h.kind }}{% endif %} carry items</span>
   {%- if h.alternatives %}<span class="muted"> · or {% for a in h.alternatives %}{{ a.name }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
   {%- endif %}
 </p>
 {%- if detailed and not h.self %}
-<p class="muted small">Why {{ h.name }}: {{ h.reasons | join('; ') or 'the closest fit among the cheap champions' }}.
+<p class="muted small eh-why">Why {{ h.name }}: {{ h.reasons | join('; ') or 'the closest fit among the cheap champions' }}.
 Put the carry items on it from stage 2 to win the early rounds, then move them to {{ h.carry }} once you find it.</p>
 {%- endif %}
 {%- endif %}
+{%- endmacro %}
+
+{% macro trait(t, count=None, active=False, title=None) -%}
+<span class="trait{{ ' active' if active }}"{% if title %} title="{{ title }}"{% endif %}>
+  {%- if count is not none %}<b>{{ count }}</b>{% endif %}
+  {%- if t.icon %}<img src="{{ t.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+  <span>{{ t.name }}</span>
+</span>
+{%- endmacro %}
+
+{% macro explain(summary) -%}
+<details class="explain">
+  <summary>{{ summary }}</summary>
+  <div class="explain-body">{{ caller() }}</div>
+</details>
 {%- endmacro %}
