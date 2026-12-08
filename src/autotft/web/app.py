@@ -114,6 +114,9 @@ def create_app(
         "auto": updater is not None,
     }
     templates.env.globals["configured"] = lambda: bool(settings.api_key)
+    from autotft.selfupdate import BUILD_COMMIT
+
+    templates.env.globals["build"] = (BUILD_COMMIT or "source")[:7]
 
     def stats_or_none() -> dict | None:
         return load_stats(settings.stats_path)

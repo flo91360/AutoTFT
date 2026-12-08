@@ -89,6 +89,15 @@ def main(argv: list[str] | None = None) -> int:
     url = f"http://{HOST}:{args.port}/" + ("" if settings.api_key else "settings")
     if port_in_use(args.port):  # already running: just show it
         print(f"AutoTFT is already running: {url}")
+        from autotft import selfupdate
+
+        if not args.no_update and (release := selfupdate.newer_release()):
+            print(f"A new version of AutoTFT is available (build {release.short}). To update, close the "
+                  "AutoTFT window that is already open, then launch AutoTFT.exe again.")
+            try:
+                input("Press Enter to continue. ")
+            except (EOFError, KeyboardInterrupt):
+                pass
         if not args.no_browser:
             webbrowser.open(url)
         return 0

@@ -103,3 +103,35 @@ def test_check_shows_the_build(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("RIOT_API_KEY", raising=False)
     assert desktop.main(["--check"]) == 0
     assert "(build " in capsys.readouterr().out
+
+
+def test_check_is_visible_when_up_to_date(tmp_path, capsys):
+    exe = make_exe(tmp_path)
+    assert not selfupdate.offer_update([], client=fake_github(release_commit=OLD), exe=exe, current=OLD,
+                                       confirm=lambda q: True)
+    out = capsys.readouterr().out
+    assert "Looking for a newer AutoTFT (this one is build aaaaaaa)" in out
+    assert "up to date" in out
+
+
+def test_already_running_tells_to_close_it(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("AUTOTFT_HOME", str(tmp_path))
+    monkeypatch.delenv("RIOT_API_KEY", raising=False)
+    monkeypatch.setattr(desktop, "port_in_use", lambda port: True)
+    release = selfupdate.Release(NEW, "2026-12-08", "https://example.invalid/AutoTFT.exe", 1, None)
+    monkeypatch.setattr(selfupdate, "newer_release", lambda: release)
+    monkeypatch.setattr("builtins.input", lambda q: "")
+    assert desktop.main(["--no-browser"]) == 0
+    out = capsys.readouterr().out
+    assert "already running" in out and "close the AutoTFT window" in out
+
+
+def test_settings_page_shows_the_build(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from autotft.config import Settings
+    from autotft.web.app import create_app
+
+    settings = Settings(data_dir=tmp_path)
+    with TestClient(create_app(settings)) as client:
+        assert "AutoTFT build <code>source</code>" in client.get("/settings").text
