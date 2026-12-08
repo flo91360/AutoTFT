@@ -1,11 +1,13 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ %}
+{% from "_macros.html" import five_cost_filter, champ %}
 {% block title %}AutoTFT · Early game{% endblock %}
 {% block content %}
 <h1>Early game: synergies of cheap champions</h1>
 <p class="muted lead">How to combine 1 and 2-cost champions (and a 3-cost from an orb or a box) into boards that
 activate the most synergies with the fewest units. Riot's data only has final boards, so these boards are ranked by
 the synergies they activate, not by measured win rates. Prepare them before the game, then follow your shop and items.</p>
+{{ five_cost_filter(hide_five, five_count, filter_path) }}
+
 {% if not guide.boards %}
 <p class="muted">No early game guide yet: it is built with the next update (<code>autotft update</code>, or <strong>Update now</strong> at the top).</p>
 {% else %}

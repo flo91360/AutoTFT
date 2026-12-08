@@ -8,7 +8,9 @@ The tier list opens with the **10 comps to learn first**, then shows each comp's
 placement with its **95% margin of error**, its units with their usual star level and its
 **key units** (the carry and the main item holders, at least three) with their star level
 and the three items built most often on them. Comps sharing a carry are grouped as
-**variants** under the best one. Each comp sheet adds the core and flex units, the
+**variants** under the best one. The **Hide comps with a 5-cost carry** button
+hides the comps that depend on hitting a 5-cost unit, on the tier list, the Items page and the Early
+game page; AutoTFT remembers the choice. Each comp sheet adds the core and flex units, the
 carry's full item table, the components to hold early, a leveling plan, the augments
 that do best with the comp, and a **Team Planner code** you copy and paste into the
 in-game Team Planner (the game accepts it even mid-game).

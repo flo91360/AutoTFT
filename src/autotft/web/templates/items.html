@@ -1,10 +1,12 @@
 {% extends "base.html" %}
-{% from "_macros.html" import item, champ %}
+{% from "_macros.html" import five_cost_filter, item, champ %}
 {% block title %}AutoTFT · Items{% endblock %}
 {% block content %}
 <h1>Items guide</h1>
 <p class="muted lead">Where each item does best in the meta, from the final boards of Diamond+ games. Plan your slams before
 the game: pick the comp your first components point to, then give each item to the carrier listed here.</p>
+{{ five_cost_filter(hide_five, five_count, filter_path) }}
+
 {% if not guide['items'] %}
 <p class="muted">No item data yet: run <code>autotft update</code>.</p>
 {% else %}

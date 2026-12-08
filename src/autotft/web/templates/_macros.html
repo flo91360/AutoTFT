@@ -46,3 +46,17 @@
 <span class="muted">No Team Planner code</span>
 {% endif %}
 {%- endmacro %}
+
+{% macro five_cost_filter(hide_five, five_count, path) -%}
+{%- if hide_five or five_count %}
+<p class="filter-bar">
+  {%- if hide_five %}
+  <a class="filter on" href="{{ path }}?hide_5cost=0" title="Show every comp again">✓ Hiding comps with a 5-cost carry</a>
+  <span class="muted">{{ five_count }} comp{{ 's' if five_count != 1 }} hidden: they depend on hitting the 5-cost.</span>
+  {%- else %}
+  <a class="filter" href="{{ path }}?hide_5cost=1" title="Hide the comps that depend on hitting a 5-cost unit">Hide comps with a 5-cost carry</a>
+  {%- if five_count %}<span class="muted">{{ five_count }} comp{{ 's' if five_count != 1 }} built on a 5-cost carry.</span>{% endif %}
+  {%- endif %}
+</p>
+{%- endif %}
+{%- endmacro %}
