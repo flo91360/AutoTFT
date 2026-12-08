@@ -236,3 +236,16 @@ td { font-variant-numeric: tabular-nums; }
 .early-holder { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0; font-size: 13px; }
 .early-holder.detailed { font-size: 1rem; margin-top: 8px; }
 .early-holder .eh-label { font-weight: 600; }
+
+/* Early picks */
+.picks fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 10px; padding: 8px 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+.picks legend { padding: 0 6px; font-weight: 600; }
+.pick { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; background: var(--panel-2); border-left: 3px solid var(--line); cursor: pointer; font-size: 13px; }
+.pick img { width: 22px; height: 22px; border-radius: 4px; }
+.pick:has(input:checked) { outline: 2px solid var(--accent); }
+.pick-results .match { display: block; font-size: 13px; }
+.pick-results .role-holder strong, .pick-results .role-carry strong { color: var(--accent); }
+.pick.cost-1 { border-left-color: var(--cost-1); }
+.pick.cost-2 { border-left-color: var(--cost-2); }
+.pick.cost-3 { border-left-color: var(--cost-3); }
+.nowrap { white-space: nowrap; }

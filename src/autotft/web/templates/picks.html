@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_macros.html" import five_cost_filter, champ, early_holder %}
+{% block title %}AutoTFT · Early picks{% endblock %}
+{% block content %}
+<h1>Early picks: where they lead</h1>
+<p class="muted lead">Tick the champions you like to open with: 1 and 2-costs you can get to 2 stars, or a 3-cost
+from a box or an orb. AutoTFT lists the final comps where one of them holds the carry items early, is the carry, or
+stays on the final board, with each comp's tier. It reads the same tier list, so prepare your openers before the game.</p>
+{{ five_cost_filter(hide_five, five_count, filter_path) }}
+
+{% if stats %}
+<form class="picks" method="get" action="/picks">
+  {% for cost, label in [(1, '1-cost (2★)'), (2, '2-cost (2★)'), (3, '3-cost (box, orb)')] %}
+  {% if choices[cost] %}
+  <fieldset>
+    <legend>{{ label }}</legend>
+    {% for c in choices[cost] %}
+    <label class="pick cost-{{ c.cost }}">
+      <input type="checkbox" name="u" value="{{ c.id }}"{{ ' checked' if c.id in picks }}>
+      {%- if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+      <span>{{ c.name }}</span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  {% endif %}
+  {% endfor %}
+  <p><button type="submit" class="copy">Show the comps</button>{% if picks %} <a href="/picks">Clear</a>{% endif %}</p>
+</form>
+
+{% if picks %}
+<section>
+  <h2>{{ rows | length }} comp{{ 's' if rows | length != 1 }} from your picks</h2>
+  {% if rows %}
+  <table class="pick-results">
+    <thead><tr><th>Tier</th><th>Comp</th><th>Your picks in it</th><th>Avg place</th><th>Early items</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td><span class="tier-chip tier-{{ r.comp.tier }}">{{ r.comp.tier }}</span></td>
+        <td class="nowrap"><a href="/comp/{{ r.comp.id }}">{{ r.comp.name }}</a>{% if r.comp.variant_of %} <small class="muted">variant</small>{% endif %}</td>
+        <td>{% for m in r.matches %}<span class="match role-{{ m.role }}"><strong>{{ m.name }}</strong> {{ m.label }}</span>{% endfor %}</td>
+        <td class="nowrap">{{ r.comp.avg_placement | placement }} <small class="margin">{{ r.comp.margin | margin }}</small></td>
+        <td>{{ early_holder(r.comp.early_holder) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">None of the meta comps uses these champions. Try other picks or the <a href="/early">Early game</a> page.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

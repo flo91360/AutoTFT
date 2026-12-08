@@ -103,6 +103,14 @@ synergy map of every cheap champion and the traits that are easiest to activate 
 data only has final boards, so these boards are ranked by their synergies, not by measured win
 rates. When the game data has no traits (Data Dragon), they are read from the collected games.
 
+### Early picks
+
+The **Early picks** page lists the 1, 2 and 3-cost champions. Tick the ones you like to open
+with (a 1 or 2-cost you can get to 2 stars, a 3-cost from a box or an orb) and it shows the final
+comps they lead to, with each comp's tier: first the comps where a pick holds the carry items
+early or is the carry, then those where it stays on the final board. It is a lookup in the same
+tier list, by champion, to prepare your openers before the game.
+
 ### Items guide
 
 The **Items** page lists, for each component, the comps that need it and the items the meta
