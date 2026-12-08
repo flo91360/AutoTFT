@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -23,6 +23,7 @@ from autotft.config import Settings, save_dotenv
 from autotft.gamedata.models import GameData
 from autotft.me import RiotIdError, load_me, split_riot_id
 from autotft.meta.items import item_guide
+from autotft.meta.openers import comps_for_picks, pickable
 from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
 from autotft.riot.routing import PLATFORM_TO_REGION
 from autotft.updater import AutoUpdater, read_status
@@ -207,6 +208,29 @@ def create_app(
             request,
             "early.html",
             {"stats": stats, "guide": guide, "page": "early", **filter_context(stats, hide_five, "/early")},
+        )
+        return remember(response, hide_five)
+
+    @app.get("/picks", response_class=HTMLResponse)
+    def early_picks(request: Request, u: list[str] | None = Query(default=None), hide_5cost: str | None = None) -> HTMLResponse:
+        stats = stats_or_none()
+        hide_five = hide_five_choice(request, hide_5cost)
+        comps = visible_comps(stats, hide_five)
+        gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
+        choices = pickable((stats or {}).get("comps", []), gamedata)
+        known = {c["id"] for group in choices.values() for c in group}
+        picks = [p for p in (u or []) if p in known]
+        response = templates.TemplateResponse(
+            request,
+            "picks.html",
+            {
+                "stats": stats,
+                "choices": choices,
+                "picks": picks,
+                "rows": comps_for_picks(comps, picks) if picks else [],
+                "page": "picks",
+                **filter_context(stats, hide_five, "/picks"),
+            },
         )
         return remember(response, hide_five)
 
