@@ -143,6 +143,19 @@ def restart(exe: Path, argv: list[str]) -> None:
     subprocess.Popen([str(exe), *argv], env=env, creationflags=flags, close_fds=True)
 
 
+def newer_release(current: str | None = None) -> Release | None:
+    """The published release when it is newer than this exe; None otherwise, or on any failure."""
+    current = current if current is not None else BUILD_COMMIT
+    if frozen_exe() is None or not current:
+        return None
+    try:
+        with httpx.Client(timeout=10.0, headers={"User-Agent": "AutoTFT-updater"}) as client:
+            release = latest_release(client)
+    except (httpx.HTTPError, ValueError):
+        return None
+    return release if release is not None and is_newer(release, current) else None
+
+
 def ask(question: str) -> bool:
     try:
         answer = input(question)
@@ -166,8 +179,10 @@ def offer_update(argv: list[str], *, client: httpx.Client | None = None, exe: Pa
     client = client or httpx.Client(timeout=httpx.Timeout(10.0, read=60.0), headers={"User-Agent": "AutoTFT-updater"})
     new = exe.with_name(exe.name + ".new")
     try:
+        print(f"Looking for a newer AutoTFT (this one is build {current[:7]})...", flush=True)
         release = latest_release(client)
         if release is None or not is_newer(release, current):
+            print("AutoTFT is up to date.")
             return False
         print(f"A new version of AutoTFT is available (build {release.short} of {release.published_at}; "
               f"this one is {current[:7]}).")
