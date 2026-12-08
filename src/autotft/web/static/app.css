@@ -21,6 +21,8 @@
   --bad: #f0883e;
   --bad-bg: rgba(240, 136, 62, .13);
   --danger: #ff6b61;
+  --lock: #ffb547;
+  --lock-bg: rgba(255, 181, 71, .1);
   --info: #6cb6ff;
   --cost-0: #5d6977;
   --cost-1: #a3acb8;
@@ -584,6 +586,56 @@ td .bar-cell { display: flex; align-items: center; gap: 8px; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 0; font-size: 14px; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- locked champions */
+.lock-icon { width: 12px; height: 12px; flex: none; fill: currentColor; vertical-align: -1px; }
+.unit .lock, .pick .lock {
+  position: absolute; z-index: 2; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%;
+  background: #2b2010; border: 1.5px solid var(--lock); color: var(--lock); box-shadow: 0 0 0 2px var(--bg);
+}
+.unit .lock { top: calc(var(--size) - 12px); left: calc(var(--size) - 4px); }
+.unit .lock .lock-icon, .pick .lock .lock-icon { width: 9px; height: 9px; }
+.unit.sm .lock, .unit.xs .lock { width: 14px; height: 14px; top: calc(var(--size) - 10px); left: calc(var(--size) - 1px); }
+.unit.sm .lock .lock-icon, .unit.xs .lock .lock-icon { width: 8px; height: 8px; }
+.unit.lg .lock { width: 21px; height: 21px; top: calc(var(--size) - 15px); left: calc(var(--size) - 6px); }
+.unit.lg .lock .lock-icon { width: 11px; height: 11px; }
+.pick .lock { top: 36px; left: 52px; }
+.champ .lock-icon, .locked-name .lock-icon, .partner .lock-icon { color: var(--lock); margin-left: 3px; }
+.lock-tag { display: inline-flex; align-items: center; gap: 3px; color: var(--lock); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.lock-legend { display: inline-flex; align-items: center; gap: 5px; }
+.lock-legend .lock-icon { color: var(--lock); }
+.lock-note { display: inline-flex; align-items: center; gap: 4px; color: var(--lock); font-size: 12.5px; }
+
+/* "ATTENTION": the champions to unlock, on a comp sheet. */
+.unlock-warning {
+  margin: 0 0 16px; padding: 14px 18px; border-radius: var(--radius);
+  background: var(--lock-bg); border: 1px solid rgba(255, 181, 71, .45); border-left: 5px solid var(--lock);
+}
+.uw-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 15px; }
+.uw-title > .lock-icon { width: 18px; height: 18px; color: var(--lock); }
+.uw-title strong { color: var(--lock); letter-spacing: .08em; font-size: 16px; }
+.unlock-warning ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.unlock-warning li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.unlock-warning li .champ { --size: 30px; }
+.unlock-warning li .champ .lock-icon { display: none; }  /* the whole list is locked champions */
+.unlock-warning li .champ-name { font-size: 15px; }
+.uw-role { padding: 1px 7px; border-radius: 6px; background: rgba(255, 181, 71, .16); color: var(--lock); font-size: 11.5px; font-weight: 700; }
+.uw-how { color: var(--text); font-size: 14.5px; }
+.uw-source { margin: 10px 0 0; }
+
+/* The same reminder, one line: tier list rows, Early picks, Early game boards. */
+.unlock-chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 7px;
+  justify-self: start; align-self: start; width: fit-content;
+  background: var(--lock-bg); border: 1px solid rgba(255, 181, 71, .4); color: var(--lock); font-size: 12.5px; font-weight: 600;
+}
+a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background: rgba(255, 181, 71, .18); text-decoration: none; }
+.unlock-line {
+  display: flex; align-items: baseline; gap: 6px; margin: 8px 0 0; padding: 6px 9px; border-radius: 7px;
+  background: var(--lock-bg); border-left: 3px solid var(--lock); font-size: 12.5px; line-height: 1.4;
+}
+.unlock-line .lock-icon { color: var(--lock); align-self: center; }
+.unlock-line strong { color: var(--lock); letter-spacing: .06em; }
 
 /* ---------------------------------------------------------------- narrower screens */
 @media (max-width: 1180px) {

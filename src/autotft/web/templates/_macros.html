@@ -5,17 +5,23 @@
 <span class="stars s{{ n or 1 }}" title="{{ n or 1 }}-star">{{ '★' * (n or 1) }}</span>
 {%- endmacro %}
 
+{#- A padlock: the champion starts the game locked, a quest adds it to the shop. -#}
+{% macro lock_icon() -%}
+<svg class="lock-icon" aria-hidden="true" viewBox="0 0 16 16"><path d="M5 7V5a3 3 0 0 1 6 0v2h.5A1.5 1.5 0 0 1 13 8.5v5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-5A1.5 1.5 0 0 1 4.5 7zm1.6 0h2.8V5a1.4 1.4 0 0 0-2.8 0z"/></svg>
+{%- endmacro %}
+
 {#- Champion portrait: cost-colored frame, stars on top, name under it, items under the name.
     size: xs (inline), sm, md (tier list), lg (comp sheet). key marks one of the comp's key units. -#}
 {% macro unit(c, size="md", stars_n=None, items=None, carry=False, name=True, note=None, extra_class="", key=False) -%}
 {%- set n = stars_n if stars_n is not none else c.stars -%}
-<span class="unit {{ size }} c{{ c.cost or 0 }}{{ ' carry' if carry }}{{ ' ' ~ extra_class if extra_class }}"
-      title="{{ c.name }} · {{ c.cost or '?' }}-cost{% if n %} · usually {{ n }}-star{% endif %}{% if carry %} · carry{% endif %}"
+<span class="unit {{ size }} c{{ c.cost or 0 }}{{ ' carry' if carry }}{{ ' locked' if c.unlock }}{{ ' ' ~ extra_class if extra_class }}"
+      title="{{ c.name }} · {{ c.cost or '?' }}-cost{% if n %} · usually {{ n }}-star{% endif %}{% if carry %} · carry{% endif %}{% if c.unlock %} · locked: {{ c.unlock.text }}{% endif %}"
       {%- if key %} data-key-unit{% endif %}>
   {%- if n %}{{ stars(n) }}{% endif -%}
   <span class="face" data-initials="{{ c.name | initials }}">
     {%- if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
   </span>
+  {%- if c.unlock %}<span class="lock">{{ lock_icon() }}</span>{% endif -%}
   {%- if name %}<span class="unit-name">{{ c.name }}</span>{% endif -%}
   {%- if note %}<span class="unit-note">{{ note }}</span>{% endif -%}
   {%- if items %}<span class="unit-items">{% for i in items[:3] %}{{ item(i, show_name=False, size="xs") }}{% endfor %}</span>{% endif -%}
@@ -24,11 +30,12 @@
 
 {#- A champion inside a sentence: small portrait and name. -#}
 {% macro champ(c, extra="") -%}
-<span class="champ c{{ c.cost or 0 }}" title="{{ c.name }} ({{ c.cost or '?' }}-cost)">
+<span class="champ c{{ c.cost or 0 }}{{ ' locked' if c.unlock }}" title="{{ c.name }} ({{ c.cost or '?' }}-cost){% if c.unlock %} · locked: {{ c.unlock.text }}{% endif %}">
   <span class="face" data-initials="{{ c.name | initials }}">
     {%- if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
   </span>
   <span class="champ-name">{{ c.name }}</span>
+  {%- if c.unlock %}{{ lock_icon() }}{% endif %}
   {%- if extra %}<span class="champ-extra">{{ extra }}</span>{% endif -%}
 </span>
 {%- endmacro %}
@@ -105,7 +112,7 @@
   <span class="eh-label">Early items:</span> <span>straight on {{ h.carry }}, cheap enough to have from the start.</span>
   {%- else %}
   <span class="eh-label">Until {{ h.carry }}:</span> {{ champ(h) }} <span>holds the{% if h.kind %} {{ h.kind }}{% endif %} carry items</span>
-  {%- if h.alternatives %}<span class="muted"> · or {% for a in h.alternatives %}{{ a.name }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
+  {%- if h.alternatives %}<span class="muted"> · or {% for a in h.alternatives %}<span{% if a.unlock %} class="locked-name" title="Locked: {{ a.unlock.text }}"{% endif %}>{{ a.name }}{% if a.unlock %}{{ lock_icon() }}{% endif %}</span>{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
   {%- endif %}
 </p>
 {%- if detailed and not h.self %}
@@ -128,4 +135,29 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
   <summary>{{ summary }}</summary>
   <div class="explain-body">{{ caller() }}</div>
 </details>
+{%- endmacro %}
+
+{#- "ATTENTION" reminder: the locked champions a comp or a board needs, and how to unlock each.
+    compact: one line of names (the quests in the tooltip) that links to the comp sheet's reminder. -#}
+{% macro unlock_warning(unlocks, compact=False, what="this comp", href=None) -%}
+{%- if unlocks %}
+{%- if compact %}
+<a class="unlock-chip"{% if href %} href="{{ href }}"{% endif %} title="{% for u in unlocks %}{{ u.name }}: {{ u.unlock.text }}{{ '\n' if not loop.last }}{% endfor %}">
+  {{- lock_icon() }}<span>Unlock {% for u in unlocks %}{{ u.name }}{{ ', ' if not loop.last }}{% endfor %}</span></a>
+{%- else %}
+<section class="unlock-warning" id="unlocks" role="note">
+  <p class="uw-title">{{ lock_icon() }}<strong>ATTENTION</strong>
+    <span>{{ what | capitalize }} needs {{ unlocks | length }} champion{{ 's' if unlocks | length != 1 }} that start{{ 's' if unlocks | length == 1 }} the game locked. Don't forget to unlock {{ 'it' if unlocks | length == 1 else 'them' }}:</span></p>
+  <ul>
+    {%- for u in unlocks %}
+    <li>{{ champ(u) }}
+      {%- if u.role == 'carry' %} <span class="uw-role">the carry</span>{% elif u.role == 'early' %} <span class="uw-role">holds the items early</span>{% endif %}
+      <span class="uw-how">{{ u.unlock.text }}</span>
+      {%- if u.unlock.note %} <span class="muted small">{{ u.unlock.note }}</span>{% endif %}</li>
+    {%- endfor %}
+  </ul>
+  <p class="muted small uw-source">Once a quest is done the champion shows up in your next shop. Quests as of the set's launch: the champion's tooltip in the game has the exact numbers.</p>
+</section>
+{%- endif %}
+{%- endif %}
 {%- endmacro %}

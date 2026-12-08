@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import five_cost_filter, champ, comp_link, explain, trait, unit %}
+{% from "_macros.html" import champ, comp_link, explain, five_cost_filter, lock_icon, trait, unit %}
 {% block title %}AutoTFT · Early game{% endblock %}
 {% block content %}
 <header class="page-head">
@@ -16,6 +16,8 @@ with the fewest units. Riot's data only has final boards, so these boards are ra
 not by measured win rates. Prepare them before the game, then follow your shop and items.</p>
 <p>"Swaps" are units that keep every synergy of the board if they replace the one named. "Leads to" names the meta comps
 that keep the most of the board, and who holds their carry's items early.</p>
+<p>A padlock marks a champion that starts the game locked: a quest in the game adds it to the shop. The boards around 2-1
+do without them; a later board may add one, after the boards as strong without it, and says what unlocks it.</p>
 {% endcall %}
 
 {% if not guide.boards %}
@@ -53,13 +55,16 @@ that keep the most of the board, and who holds their carry's items early.</p>
       {% for b in size[kind] %}
       <article class="panel early-board">
         <div class="units">{% for u in b.units %}{{ unit(u) }}{% endfor %}</div>
+        {%- for u in b.unlocks %}
+        <p class="unlock-line">{{ lock_icon() }}<strong>ATTENTION</strong> <span>Unlock <b>{{ u.name }}</b> first. {{ u.unlock.text }}</span></p>
+        {%- endfor %}
         <div class="traits">
           {%- for t in b.traits %}{{ trait(t, count=t.count, active=True, title=(t.count ~ ' units' ~ ('; next at ' ~ t.next if t.next else ''))) }}{% endfor -%}
         </div>
         {%- set swaps = b.units | selectattr('or') | list %}
         {%- if swaps %}
         <p class="swaps"><span class="label">Swaps:</span>
-          {% for u in swaps %}<b>{{ u.name }}</b> → {% for a in u['or'] %}{{ a.name }}{% if a.cost == 3 %} (3){% endif %}{{ ', ' if not loop.last }}{% endfor %}{{ ' · ' if not loop.last }}{% endfor %}
+          {% for u in swaps %}<b>{{ u.name }}</b> → {% for a in u['or'] %}<span{% if a.unlock %} class="locked-name" title="Locked: {{ a.unlock.text }}"{% endif %}>{{ a.name }}{% if a.unlock %}{{ lock_icon() }}{% endif %}</span>{% if a.cost == 3 %} (3){% endif %}{{ ', ' if not loop.last }}{% endfor %}{{ ' · ' if not loop.last }}{% endfor %}
         </p>
         {%- endif %}
         {%- if b.almost %}
@@ -69,7 +74,8 @@ that keep the most of the board, and who holds their carry's items early.</p>
         <div class="leads">
           <span class="muted small">Leads to</span>
           {% for c in b.leads_to %}
-          <div class="line">{{ comp_link(c) }}{% if c.holder %} <span class="muted">· {{ c.holder.carry }}'s items on {{ c.holder.name }}</span>{% endif %}</div>
+          <div class="line">{{ comp_link(c) }}{% if c.holder %} <span class="muted">· {{ c.holder.carry }}'s items on {{ c.holder.name }}</span>{% endif %}
+            {%- if c.unlocks %} <span class="lock-note" title="This comp needs champions that start the game locked: its sheet says how to unlock them">{{ lock_icon() }}unlock {{ c.unlocks | join(', ') }}</span>{% endif %}</div>
           {% endfor %}
         </div>
         {%- endif %}
@@ -98,7 +104,7 @@ that keep the most of the board, and who holds their carry's items early.</p>
       <tr data-filter-item="map" data-search="{{ ([c.name] + (c.traits | map(attribute='name') | list) + (c.partners | map(attribute='name') | list)) | join(' ') | lower }}">
         <td class="nowrap">{{ champ(c) }}</td>
         <td>{% for t in c.traits %}<span class="trait"><span>{{ t.name }}</span> <small>{{ t.first }}</small></span>{% endfor %}</td>
-        <td>{% for p in c.partners %}<span class="partner c{{ p.cost }}" title="Shares {{ p.shared | join(', ') }}">{{ p.name }} <small>{{ p.shared | join(' + ') }}</small></span>{% endfor %}</td>
+        <td>{% for p in c.partners %}<span class="partner c{{ p.cost }}{{ ' locked' if p.unlock }}" title="Shares {{ p.shared | join(', ') }}{% if p.unlock %} · locked: {{ p.unlock.text }}{% endif %}">{{ p.name }}{% if p.unlock %}{{ lock_icon() }}{% endif %} <small>{{ p.shared | join(' + ') }}</small></span>{% endfor %}</td>
       </tr>
     {% endfor %}
     </tbody>
