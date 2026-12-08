@@ -45,7 +45,7 @@ the synergies they activate, not by measured win rates. Prepare them before the 
       </div>
       <p class="early-traits">{% for t in b.traits %}<span class="trait active-trait" title="{{ t.count }} units{% if t.next %}; next at {{ t.next }}{% endif %}">{{ t.count }} {{ t.name }}</span>{% endfor %}</p>
       {% if b.almost %}<p class="small muted">One unit from: {% for a in b.almost %}{{ a.name }} ({{ a.count }}/{{ a.needs }}){{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
-      {% if b.leads_to %}<p class="small">Leads to {% for c in b.leads_to %}<a href="/comp/{{ c.id }}"><span class="tier-chip tier-{{ c.tier }}">{{ c.tier }}</span> {{ c.name }}</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+      {% if b.leads_to %}<p class="small">Leads to {% for c in b.leads_to %}<a href="/comp/{{ c.id }}"><span class="tier-chip tier-{{ c.tier }}">{{ c.tier }}</span> {{ c.name }}</a>{% if c.holder %} <span class="muted">({{ c.holder.carry }}'s items on {{ c.holder.name }})</span>{% endif %}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
     </article>
     {% endfor %}
   </div>
