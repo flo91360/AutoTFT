@@ -27,6 +27,7 @@ from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
 from autotft.riot.routing import PLATFORM_TO_REGION
 from autotft.updater import AutoUpdater, read_status
 from autotft.web.format import FILTERS, fresh
+from autotft.web.locks import mark, mark_unlocks
 
 HERE = Path(__file__).parent
 
@@ -118,7 +119,7 @@ def create_app(
     templates.env.globals["build"] = (BUILD_COMMIT or "source")[:7]
 
     def stats_or_none() -> dict | None:
-        return load_stats(settings.stats_path)
+        return mark_unlocks(load_stats(settings.stats_path))
 
     def hide_five_choice(request: Request, choice: str | None) -> bool:
         """``?hide_5cost=1`` or ``0`` sets the filter; otherwise the cookie remembers it."""
@@ -216,6 +217,8 @@ def create_app(
         comps = visible_comps(stats, hide_five)
         gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
         choices = pickable((stats or {}).get("comps", []), gamedata)
+        for group in choices.values():
+            mark((stats or {}).get("set_number") or (gamedata.set_number if gamedata else None), group)
         known = {c["id"] for group in choices.values() for c in group}
         picks = [p for p in (u or []) if p in known]
         response = templates.TemplateResponse(

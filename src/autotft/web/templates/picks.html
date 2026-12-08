@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import five_cost_filter, early_holder, explain, place, plan, tier, unit %}
+{% from "_macros.html" import early_holder, explain, five_cost_filter, lock_icon, place, plan, tier, unit, unlock_warning %}
 {% block title %}AutoTFT · Early picks{% endblock %}
 {% block content %}
 <header class="page-head">
@@ -14,6 +14,7 @@
 <p>Tick the champions you like to open with: 1 and 2-costs you can get to 2 stars, or a 3-cost from a box or an orb.
 AutoTFT lists the final comps where one of them holds the carry items early, is the carry, or stays on the final board,
 with each comp's tier. It reads the same tier list, so prepare your openers before the game.</p>
+<p>A padlock marks a champion that starts the game locked: hover it for the quest that adds it to the shop.</p>
 {% endcall %}
 
 {% if stats %}
@@ -26,9 +27,10 @@ with each comp's tier. It reads the same tier list, so prepare your openers befo
     <h3><span>{{ label }}</span>{% set ticked = choices[cost] | selectattr('id', 'in', picks) | list %}<small>{{ ticked | length }} ticked</small></h3>
     <div class="pick-tiles">
       {% for c in choices[cost] %}
-      <label class="pick c{{ c.cost }}" title="{{ c.name }} ({{ c.cost }}-cost)">
+      <label class="pick c{{ c.cost }}{{ ' locked' if c.unlock }}" title="{{ c.name }} ({{ c.cost }}-cost){% if c.unlock %} · starts locked: {{ c.unlock.text }}{% endif %}">
         <input type="checkbox" name="u" value="{{ c.id }}"{{ ' checked' if c.id in picks }}>
         <span class="face" data-initials="{{ c.name | initials }}">{% if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span>
+        {%- if c.unlock %}<span class="lock">{{ lock_icon() }}</span>{% endif %}
         <span class="pick-name">{{ c.name }}</span>
       </label>
       {% endfor %}
@@ -71,6 +73,7 @@ with each comp's tier. It reads the same tier list, so prepare your openers befo
           {%- for u in comp.units | selectattr('id', 'in', comp.final_board) | sort(attribute='cost') %}{{ unit(u, size='sm', carry=(u.id == carry_id), extra_class=('picked' if u.id in ticked else '')) }}{% endfor -%}
         </div>
         {{ early_holder(comp.early_holder) }}
+        {{ unlock_warning(comp.unlocks, compact=True, href='/comp/' ~ comp.id ~ '#unlocks') }}
       </div>
     </article>
     {% endfor %}

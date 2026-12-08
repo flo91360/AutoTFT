@@ -29,6 +29,14 @@ under the units that hold them, and each average placement comes with its margin
 for a champion, a trait or a comp. The badge at the top right tells how fresh the data is and
 leads to the Settings.
 
+Part of each set's champions start every game locked: a quest in the game adds them to the shop.
+AutoTFT marks them with a padlock, and a comp that needs some opens on an **ATTENTION** reminder
+listing the champions to unlock (its carry, its early item holder, the rest of its final board)
+and what to do for each. The Early game boards around 2-1 do without them; a later board may add
+one, after the boards as strong without it, and says what unlocks it. Riot's data does not list
+these quests, so the table is kept by hand for each set (`gamedata/unlocks.py`, Set 19: 32
+champions as of patch 19.1); the champion's tooltip in the game has the exact numbers.
+
 AutoTFT follows Riot's rules for TFT tools: everything it shows is computed before
 your games from public match data. It never reads the game client, never tracks
 opponents and never acts in the game.

@@ -34,7 +34,7 @@ def test_best_boards_activate_the_most_synergies(gamedata):
     assert names(best) == {"Akali", "Kai'Sa", "Evelynn", "Yorick"}
     assert traits_of(best) == {("K/DA", 3), ("Sniper", 2), ("Bruiser", 2)}
     yorick = next(u for u in best["units"] if u["name"] == "Yorick")
-    assert {"name": "Olaf", "cost": 2} in yorick["or"]
+    assert {"id": "TFT19_Olaf", "name": "Olaf", "cost": 2} in yorick["or"]  # ids mark the locked ones
 
 
 def test_board_rules(gamedata):
@@ -55,7 +55,7 @@ def test_board_rules(gamedata):
 def test_synergy_map_and_traits(gamedata):
     guide = early_guide(gamedata)
     akali = next(c for c in guide["champions"] if c["name"] == "Akali")
-    assert akali["partners"][0] == {"name": "Kai'Sa", "cost": 2, "shared": ["K/DA", "Sniper"]}
+    assert akali["partners"][0] == {"id": "TFT19_Kaisa", "name": "Kai'Sa", "cost": 2, "shared": ["K/DA", "Sniper"]}
     bruiser = next(t for t in guide["traits"] if t["name"] == "Bruiser")
     assert bruiser["carriers"] == {"1": ["Yorick"], "2": ["Olaf"], "3": ["Evelynn", "Mordekaiser"]}
     assert guide["hubs"] and all(0 < h["share"] <= 1 for h in guide["hubs"])

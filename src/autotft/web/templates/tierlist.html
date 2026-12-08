@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import five_cost_filter, champ, early_holder, explain, place, plan, planner, tier, unit %}
+{% from "_macros.html" import champ, early_holder, explain, five_cost_filter, place, plan, planner, tier, unit, unlock_warning %}
 {% block title %}AutoTFT · Comps{% endblock %}
 {% block content %}
 <header class="page-head">
@@ -19,6 +19,8 @@ a comp only reaches S or A once its games prove it. 7-cost units never define a 
 <p>On each board, the gold frame is the main carry, stars give the usual star level at the end of the game and the small
 icons under a unit are the three items built most often on it. The bar under the average shows it on the 1 to 8 scale,
 with its margin of error; the thin line is the average place, 4.5.</p>
+<p>A padlock marks a champion that starts the game locked: a quest in the game adds it to the shop. The comp's sheet
+opens on a reminder of what to do to unlock it.</p>
 {% endcall %}
 
 <div class="toolbar">
@@ -90,6 +92,7 @@ with its margin of error; the thin line is the average place, 4.5.</p>
           {%- for v in comp.variants %} <a href="/comp/{{ v.id }}" title="{{ v.name }}: {{ v.avg_placement | placement }} {{ v.margin | margin }}, {{ v.games }} games">{{ tier(v.tier) }}{{ v.name }} <small>{{ v.avg_placement | placement }}</small></a>{% endfor %}
         </span>
         {%- endif %}
+        {{ unlock_warning(comp.unlocks, compact=True, href='/comp/' ~ comp.id ~ '#unlocks') }}
         <span class="spacer"></span>
         {{ planner(comp.planner_code, compact=True) }}
       </div>

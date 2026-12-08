@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, early_holder, item, place, plan, planner, stars, tier, trait, unit %}
+{% from "_macros.html" import champ, early_holder, item, lock_icon, place, plan, planner, stars, tier, trait, unit, unlock_warning %}
 {% block title %}AutoTFT · {{ comp.name }}{% endblock %}
 {% block content %}
 <a class="back" href="/">&larr; All comps</a>
@@ -20,6 +20,8 @@
   </div>
   <div class="actions">{{ planner(comp.planner_code) }}</div>
 </header>
+
+{{ unlock_warning(comp.unlocks) }}
 
 <dl class="kpis">
   <div class="stat main"><dt>Avg place</dt><dd>{{ place(comp.avg_placement, comp.margin) }}</dd></div>
@@ -51,6 +53,7 @@
         <span>Icons under a unit: its usual items</span>
         <span>%: share of the boards with the unit</span>
         {% if flex %}<span><i class="flex"></i> Option outside the usual final board</span>{% endif %}
+        {% if comp.units | selectattr('unlock') | list %}<span class="lock-legend">{{ lock_icon() }} Starts the game locked: a quest unlocks it</span>{% endif %}
       </div>
     </section>
 
@@ -63,7 +66,7 @@
           <div class="who c{{ k.cost or 0 }}">
             <span class="face" data-initials="{{ k.name | initials }}">{% if k.icon %}<img src="{{ k.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span>
             <div>
-              <b>{{ k.name }}</b> {{ stars(k.stars) }}
+              <b>{{ k.name }}</b> {{ stars(k.stars) }}{% if k.unlock %} <span class="lock-tag" title="Locked: {{ k.unlock.text }}">{{ lock_icon() }}locked</span>{% endif %}
               <div class="muted">{{ k.cost }}-cost{% if k.id == carry_id %} · main carry{% endif %}{% if k.three_star_rate >= 0.25 and k.stars < 3 %} · 3★ in {{ '%d%%' | format(k.three_star_rate * 100) }}{% endif %}</div>
             </div>
           </div>
