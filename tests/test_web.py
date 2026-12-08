@@ -51,7 +51,11 @@ def test_tier_list(client):
     assert "Diamond and above, EUW1, KR" in page
     # Stars on every unit, and the key units with their items.
     assert 'class="stars s2"' in page and 'class="stars s3"' in page  # Kai'Sa ends 3-star
-    assert page.count('class="key-unit"') == 9  # three per comp
+    assert page.count("data-key-unit") == 9  # three per comp, marked on the board
+    comps = client.get("/api/stats").json()["comps"]
+    holding = sum(1 for c in comps for k in c["key_units"] if k["items"])
+    assert page.count('class="unit-items"') == holding == 7  # items under the key units that hold some
+    assert 'title="Rabadon\'s Deathcap"' in page
     # Margins of error, the meaning of each tier, and the comps to learn first.
     assert "Learn these first" in page and "± 0." in page
     assert "surely better than" in page or "probably" in page
@@ -148,6 +152,7 @@ def test_hide_five_cost_carries(settings, gamedata):
     page = text(client.get("/?hide_5cost=1"))
     assert "Hiding comps with a 5-cost carry" in page and "1 comp hidden" in page
     assert f'href="/comp/{five["id"]}"' not in page  # gone from the tiers and from "learn first"
+    assert f'href="#{five["id"]}"' not in page
     assert all(f'href="/comp/{c["id"]}"' in page for c in others)
     assert "Learn these first" in page
 

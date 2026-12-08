@@ -1,71 +1,102 @@
 {% extends "base.html" %}
-{% from "_macros.html" import five_cost_filter, champ, early_holder, item, key_unit, planner, portrait %}
-{% block title %}AutoTFT · Tier list{% endblock %}
+{% from "_macros.html" import five_cost_filter, champ, early_holder, explain, place, plan, planner, tier, unit %}
+{% block title %}AutoTFT · Comps{% endblock %}
 {% block content %}
-<h1>Comps by average placement</h1>
-<p class="muted lead">Lower is better. Each average comes with its 95% margin of error, and the ranking trusts
-the pessimistic end: a comp only reaches S or A once its games prove it. 7-cost units never define a comp,
-since they mostly show who survived.</p>
+<header class="page-head">
+  <div>
+    <h1>Comps</h1>
+    <p class="sub">Best average place first, from {{ stats.matches | number }} high-elo games. Each line shows the final board,
+    the items on the key units, and who holds them early.</p>
+  </div>
+</header>
 
-{{ five_cost_filter(hide_five, five_count, filter_path) }}
+{% call explain("How to read the tier list") %}
+<p>Lower is better. Each average comes with its 95% margin of error, and the ranking trusts the pessimistic end:
+a comp only reaches S or A once its games prove it. 7-cost units never define a comp, since they mostly show who survived.</p>
+<ul>
+  {% for t, meaning in tier_meaning.items() %}<li>{{ tier(t) }} {{ meaning }}</li>{% endfor %}
+</ul>
+<p>On each board, the gold frame is the main carry, stars give the usual star level at the end of the game and the small
+icons under a unit are the three items built most often on it. The bar under the average shows it on the 1 to 8 scale,
+with its margin of error; the thin line is the average place, 4.5.</p>
+{% endcall %}
+
+<div class="toolbar">
+  <label class="search">
+    <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6.8 1.5a5.3 5.3 0 0 1 4.2 8.5l3.5 3.5-1.1 1.1-3.5-3.5a5.3 5.3 0 1 1-3.1-9.6zm0 1.6a3.7 3.7 0 1 0 0 7.4 3.7 3.7 0 0 0 0-7.4z"/></svg>
+    <input type="search" placeholder="Find a champion, trait or comp" aria-label="Find a champion, trait or comp" data-filter="comps" autocomplete="off">
+  </label>
+  {{ five_cost_filter(hide_five, five_count, filter_path) }}
+</div>
 
 {% if learn_first %}
-<section class="learn-first">
+<section class="learn-first" data-filter-hide="comps">
   <h2>Learn these first</h2>
   <ol>
   {% for comp in learn_first %}
-    <li>
-      <span class="tier-chip tier-{{ comp.tier }}">{{ comp.tier }}</span>
-      <a href="/comp/{{ comp.id }}">{{ comp.name }}</a>
-      <span class="muted">{{ comp.avg_placement | placement }} {{ comp.margin | margin }} · {{ comp.plan.summary }}{% if comp.variants %} · {{ comp.variants | length }} variant{{ 's' if comp.variants | length > 1 }}{% endif %}</span>
-    </li>
+    <li><a href="#{{ comp.id }}" title="{{ comp.name }}: {{ comp.avg_placement | placement }} {{ comp.margin | margin }} · {{ comp.plan.summary }}{% if comp.variants %} · {{ comp.variants | length }} variant{{ 's' if comp.variants | length > 1 }}{% endif %}">
+      <span class="rank">{{ loop.index }}</span>
+      {{ tier(comp.tier) }}
+      {% if comp.carry %}<span class="champ c{{ comp.carry.cost or 0 }}"><span class="face" data-initials="{{ comp.carry.name | initials }}">{% if comp.carry.icon %}<img src="{{ comp.carry.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span></span>{% else %}<span></span>{% endif %}
+      <span class="lf-name">{{ comp.name }}</span>
+      <span class="lf-avg">{{ comp.avg_placement | placement }}</span>
+    </a></li>
   {% endfor %}
   </ol>
 </section>
 {% endif %}
 
-{% for tier, comps in tiers.items() if comps %}
-<section class="tier">
+{% for t, comps in tiers.items() if comps %}
+<section class="tier-section" data-filter-group="comps">
   <div class="tier-head">
-    <h2 class="tier-label tier-{{ tier }}">{{ tier }}</h2>
-    <span class="tier-meaning">{{ tier_meaning[tier] }}</span>
+    {{ tier(t, 'mid') }}
+    <span class="meaning">{{ tier_meaning[t] | capitalize }}</span>
+    <span class="count">{{ comps | length }} comp{{ 's' if comps | length != 1 }}</span>
   </div>
-  <div class="cards">
+  <div class="comp-rows">
   {% for comp in comps %}
-    <article class="card{{ ' low-sample' if comp.low_sample }}">
-      <header>
+    {%- set carry_id = comp.carry.id if comp.carry else None %}
+    {%- set held = {} %}
+    {%- for k in comp.key_units %}{% set _ = held.update({k.id: k['items']}) %}{% endfor %}
+    {%- if not comp.key_units and comp.carry %}{% set _ = held.update({comp.carry.id: comp.carry['items'][:3]}) %}{% endif %}
+    {%- set board = comp.units | selectattr('id', 'in', comp.final_board) | list %}
+    {%- set board = board + (comp.units | selectattr('id', 'in', held.keys() | list) | rejectattr('id', 'in', comp.final_board) | list) %}
+    {%- set search = [comp.name] + (comp.units | map(attribute='name') | list) + (comp.traits | map(attribute='name') | list) %}
+    {%- if comp.early_holder and comp.early_holder.name %}{% set search = search + [comp.early_holder.name] %}{% endif %}
+    {%- if comp.variants %}{% set search = search + (comp.variants | map(attribute='name') | list) %}{% endif %}
+    <article class="comp-row tier-{{ comp.tier }}" id="{{ comp.id }}" data-filter-item="comps" data-search="{{ search | join(' ') | lower }}">
+      <div class="cr-name">
         <a class="comp-name" href="/comp/{{ comp.id }}">{{ comp.name }}</a>
-        <span class="plan">{{ comp.plan.summary }}</span>
-      </header>
-      <dl class="numbers">
-        <div><dt>Avg place</dt><dd>{{ comp.avg_placement | placement }} <small class="margin">{{ comp.margin | margin }}</small></dd></div>
-        <div><dt>Top 4</dt><dd>{{ comp.top4_rate | percent }}</dd></div>
-        <div><dt>Win</dt><dd>{{ comp.win_rate | percent }}</dd></div>
-        <div><dt>Games</dt><dd>{{ comp.games }}{% if comp.low_sample %} <small class="few" title="Under 150 games: the margin of error is wide">few</small>{% endif %}</dd></div>
-      </dl>
-      <div class="units">
-        {% for unit in comp.units | selectattr('id', 'in', comp.final_board) | sort(attribute='cost') %}{{ portrait(unit) }}{% endfor %}
+        <div class="cr-meta">
+          {{ plan(comp.plan) }}
+          <span>{{ comp.games | number }} games</span>
+          {%- if comp.low_sample %}<span class="warn-chip" title="Under 150 games: the margin of error is still wide">few games</span>{% endif %}
+        </div>
       </div>
-      {% if comp.key_units %}
-      <div class="key-units">
-        {% for k in comp.key_units %}{{ key_unit(k) }}{% endfor %}
+      <div class="cr-place">{{ place(comp.avg_placement, comp.margin) }}</div>
+      <div class="cr-rates">
+        <span><b>{{ comp.top4_rate | percent }}</b>top 4</span>
+        <span><b>{{ comp.win_rate | percent }}</b>win</span>
       </div>
-      {% elif comp.carry %}
-      <div class="carry-line">
-        {{ champ(comp.carry) }}
-        <span class="items">{% for i in comp.carry['items'][:3] %}{{ item(i, show_name=False) }}{% endfor %}</span>
+      <div class="cr-board">
+        <div class="units">
+          {%- for u in board | sort(attribute='cost') %}{{ unit(u, items=held.get(u.id), carry=(u.id == carry_id), key=(u.id in held)) }}{% endfor -%}
+        </div>
       </div>
-      {% endif %}
-      {{ early_holder(comp.early_holder) }}
-      {% if comp.variants %}
-      <p class="variants">Variants:
-        {% for v in comp.variants %}<a href="/comp/{{ v.id }}">{{ v.name }}</a> <span class="muted">({{ v.tier }}, {{ v.avg_placement | placement }} {{ v.margin | margin }})</span>{{ ', ' if not loop.last }}{% endfor %}
-      </p>
-      {% endif %}
-      <footer>{{ planner(comp.planner_code) }}</footer>
+      <div class="cr-foot">
+        {{ early_holder(comp.early_holder) }}
+        {%- if comp.variants %}
+        <span class="variants"><span class="label">Variants:</span>
+          {%- for v in comp.variants %} <a href="/comp/{{ v.id }}" title="{{ v.name }}: {{ v.avg_placement | placement }} {{ v.margin | margin }}, {{ v.games }} games">{{ tier(v.tier) }}{{ v.name }} <small>{{ v.avg_placement | placement }}</small></a>{% endfor %}
+        </span>
+        {%- endif %}
+        <span class="spacer"></span>
+        {{ planner(comp.planner_code, compact=True) }}
+      </div>
     </article>
   {% endfor %}
   </div>
 </section>
 {% endfor %}
+<p class="no-match" data-filter-empty="comps">No comp matches this search. Try a champion's name, like Ahri, or a trait.</p>
 {% endblock %}

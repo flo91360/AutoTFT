@@ -96,4 +96,7 @@ def test_my_games_page(tmp_path, stats, gamedata):
     save_me(analyze_my_games(my_matches(), stats, gamedata), settings.me_path)
     page = html.unescape(client.get("/me").text)
     assert "Tester#EUW" in page and "By comp" in page and "Avg place" in page
+    gamedata.save(settings.gamedata_path)
+    page = html.unescape(client.get("/me").text)
+    assert 'class="champ ' in page and "tft_item_" in page  # each carry and its items, with their icons
     assert json.loads(settings.me_path.read_text())["summary"]["games"] == 6
