@@ -71,6 +71,15 @@ def _classify(api_name: str, composition: tuple[str, ...]) -> str:
     return "completed"
 
 
+def _plain_text(text: object) -> str | None:
+    """Data Dragon texts may hold markup (``<br>``, ``<b>``): keep the words only."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    text = re.sub(r"<br\s*/?>", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", "", text)
+    return re.sub(r"\s+", " ", text).strip() or None
+
+
 def parse_ddragon(
     files: dict[str, dict], *, version: str, cdragon_items: list[dict] | None = None
 ) -> GameData:
@@ -128,6 +137,7 @@ def parse_ddragon(
             api_name,
             str(raw.get("name") or api_name),
             image_url(version, "tft-augment", (raw.get("image") or {}).get("full")),
+            description=_plain_text(raw.get("description")),
         )
         for api_name, raw in augments_raw.items()
     }

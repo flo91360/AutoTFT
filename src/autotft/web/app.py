@@ -104,6 +104,17 @@ def _same_origin(request: Request) -> bool:
 
 
 OPENERS_SHOWN = 15  # comps listed with their level-4 board on the Early game page
+HERO_COMP_SHARE = 0.2  # a hero augment shows on a comp sheet when this share of its games end on the comp
+
+
+def heroes_of(stats: dict | None, comp_id: str) -> list[dict]:
+    """The hero augments (with enough games) whose carry boards often end on this comp; ``here`` is that share."""
+    found = []
+    for hero in (stats or {}).get("heroes", []):
+        share = next((c.get("share", 0) for c in hero.get("comps", []) if c.get("id") == comp_id), 0)
+        if hero.get("enough") and share >= HERO_COMP_SHARE:
+            found.append({**hero, "here": share})
+    return found
 
 
 def create_app(
@@ -201,13 +212,24 @@ def create_app(
             if request.query_params.get("elo"):  # not played in the elo just picked: show that elo's comps
                 return RedirectResponse("/", status_code=303)
             raise HTTPException(status_code=404, detail="Unknown comp")
-        return templates.TemplateResponse(request, "comp.html", {"stats": stats, "comp": comp, "page": "comps"})
+        return templates.TemplateResponse(
+            request,
+            "comp.html",
+            {"stats": stats, "comp": comp, "heroes": heroes_of(stats, comp_id), "page": "comps"},
+        )
 
     @app.get("/augments", response_class=HTMLResponse)
     def augments(request: Request) -> HTMLResponse:
         stats = stats_or_none(request)
         return templates.TemplateResponse(
-            request, "augments.html", {"stats": stats, "augments": (stats or {}).get("augments", []), "page": "augments"}
+            request,
+            "augments.html",
+            {
+                "stats": stats,
+                "heroes": (stats or {}).get("heroes", []),
+                "augments": (stats or {}).get("augments", []),
+                "page": "augments",
+            },
         )
 
     @app.get("/items", response_class=HTMLResponse)

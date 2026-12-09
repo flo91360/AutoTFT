@@ -18,12 +18,10 @@ from autotft.config import RANKED_TFT_QUEUE_ID
 from autotft.gamedata.models import GameData
 from autotft.coach import coach_strengths, coach_tips, participant_metrics
 from autotft.meta.boards import Board, parse_participant
-from autotft.meta.comps import core_units, find_carry, item_count, weighted_jaccard
+from autotft.meta.comps import find_carry, item_count, match_comp
 from autotft.riot.client import RiotClient
 from autotft.riot.routing import region_for
 
-ASSIGN_THRESHOLD = 0.35  # same as the clustering: below it, the board is off-meta
-CARRY_BONUS = 0.2
 MIN_COMP_GAMES = 2  # games on one comp before saying anything about it
 WEAK_GAP = 0.75  # places worse than the meta on a comp before calling it out
 
@@ -77,21 +75,6 @@ async def fetch_my_games(client: RiotClient, riot_id: str, platform: str, cache:
 
 
 # -- analysis ------------------------------------------------------------------
-def match_comp(board: Board, comps: Sequence[dict], gamedata: GameData | None) -> dict | None:
-    """The meta comp this board belongs to, the way the clustering assigns boards."""
-    units = [u.character_id for u in core_units(board, gamedata)]
-    carry = find_carry(board, gamedata)
-    best, best_score = None, ASSIGN_THRESHOLD
-    for comp in comps:
-        profile = {u["id"]: u["frequency"] for u in comp.get("units", [])}
-        score = weighted_jaccard(units, profile)
-        if carry and comp.get("carry") and comp["carry"]["id"] == carry:
-            score += CARRY_BONUS
-        if score >= best_score:
-            best, best_score = comp, score
-    return best
-
-
 def _carry_items(board: Board, comp: dict | None, gamedata: GameData | None) -> tuple[str | None, list[str]]:
     """The unit to judge items on (the comp's carry if fielded, else the board's) and its items."""
     wanted = comp["carry"]["id"] if comp and comp.get("carry") else None

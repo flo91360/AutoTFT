@@ -130,6 +130,27 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
 </span>
 {%- endmacro %}
 
+{#- "becomes an Attack Fighter": what a hero augment makes of its champion. -#}
+{% macro hero_role(role) -%}
+<span class="hero-role">becomes {{ 'an' if role[:1] in 'AEIOU' else 'a' }} <b>{{ role }}</b></span>
+{%- endmacro %}
+
+{#- On a comp sheet: a hero augment whose carry boards end on this comp. -#}
+{% macro hero_callout(h) -%}
+<aside class="hero-callout">
+  <span class="hero-icon small" data-initials="{{ h.name | initials }}">
+    {%- if h.icon %}<img src="{{ h.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+  </span>
+  <div>
+    <p><b>Hero augment: {{ h.name }}.</b> {{ champ(h.champion) }}{% if h.role %} {{ hero_role(h.role) }}{% endif %}
+    and carries this comp in {{ (h.here * h.games) | round | int }} of its {{ h.games }} games
+    {%- if h['items'] %}, with {% for i in h['items'][:3] %}{{ item(i, size='xs') }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}.
+    Over all its games: {{ h.avg_placement | placement }} average place, {{ h.tier }} tier.</p>
+    <a href="/augments#{{ h.id }}">All hero augments &rarr;</a>
+  </div>
+</aside>
+{%- endmacro %}
+
 {% macro explain(summary) -%}
 <details class="explain">
   <summary>{{ summary }}</summary>

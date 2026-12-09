@@ -82,4 +82,6 @@ def mark_unlocks(stats: dict | None) -> dict | None:
     mark(set_number, early.get("hubs", []))
     for champion in early.get("champions", []):
         mark(set_number, [champion, *champion.get("partners", [])])
+    for hero in stats.get("heroes") or []:
+        mark(set_number, [hero.get("champion"), *hero.get("units", [])])
     return stats

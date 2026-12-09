@@ -21,7 +21,15 @@ DDRAGON = {
         "DA_KDA19_Emblem": {"id": "DA_KDA19_Emblem", "name": "K/DA Emblem", "image": {}},
         "DA_Consumable_ItemRemover": {"id": "DA_Consumable_ItemRemover", "name": "Magnetic Remover", "image": {}},
     }},
-    "tft-augments": {"data": {"DA_19_AimHigh": {"id": "DA_19_AimHigh", "name": "Aim High", "image": {"full": "a.png"}}}},
+    "tft-augments": {"data": {
+        "DA_19_AimHigh": {"id": "DA_19_AimHigh", "name": "Aim High", "image": {"full": "a.png"}},
+        "DA_Mel19_HeroAugment": {
+            "id": "DA_Mel19_HeroAugment",
+            "name": "Mel Time",
+            "description": "Gain a <b>Mel</b>.<br>Your strongest Mel becomes a Magic Caster.",
+            "image": {"full": "m.png"},
+        },
+    }},
 }
 CDRAGON_ITEMS = [
     {"apiName": "DA_SpearOfShojin", "composition": ["DA_Component_TearOfTheGoddess", "DA_Component_BFSword"]},
@@ -45,6 +53,10 @@ def test_parse_ddragon_builds_a_set_without_traits():
     assert gd.item_kind("DA_KDA19_Emblem") == "emblem"
     assert gd.item_kind("DA_Consumable_ItemRemover") == "other"
     assert gd.augment_name("DA_19_AimHigh") == "Aim High"
+    assert gd.augments["DA_19_AimHigh"].description is None
+    assert gd.augments["DA_Mel19_HeroAugment"].description == "Gain a Mel. Your strongest Mel becomes a Magic Caster."
+    # Descriptions survive a save and load.
+    assert GameData.from_dict(gd.to_dict()).augments["DA_Mel19_HeroAugment"].description.startswith("Gain a Mel.")
 
 
 def random_boards(n: int = 1500, seed: int = 3):

@@ -21,7 +21,7 @@
     <a href="/picks" {% if page == 'picks' %}aria-current="page"{% endif %}>Early picks</a>
     <a href="/items" {% if page == 'items' %}aria-current="page"{% endif %}>Items</a>
     <a href="/me" {% if page == 'me' %}aria-current="page"{% endif %}>My games</a>
-    {%- if stats and stats.augments %}
+    {%- if stats and (stats.augments or stats.heroes) %}
     <a href="/augments" {% if page == 'augments' %}aria-current="page"{% endif %}>Augments</a>
     {%- endif %}
   </nav>
