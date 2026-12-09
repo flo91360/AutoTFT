@@ -21,7 +21,10 @@ from autotft import __version__
 from autotft.config import TIER_ORDER as RANKED_TIERS, Settings, save_dotenv
 from autotft.gamedata.models import GameData
 from autotft.me import RiotIdError, load_me, split_riot_id
-from autotft.meta.augments import METATFT_URL, augment_guide, comp_augments, language_name
+from autotft.meta.augment_tiers import MIN_GAMES as AUGMENT_MIN_GAMES
+from autotft.meta.augment_tiers import TIER_MEANING as AUGMENT_TIER_MEANING
+from autotft.meta.augment_tiers import augment_tier_list, load_augment_stats, measured_source
+from autotft.meta.augments import METATFT_URL, augment_guide, comp_augments, guide_entries, language_name
 from autotft.meta.items import item_guide
 from autotft.meta.openers import comps_for_picks, pickable
 from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
@@ -131,6 +134,7 @@ def create_app(
     templates.env.filters.update(FILTERS)
     templates.env.tests["fresh"] = fresh
     templates.env.globals["tier_meaning"] = TIER_MEANING
+    templates.env.globals["augment_tier_meaning"] = AUGMENT_TIER_MEANING
     templates.env.globals["version"] = __version__
     # Every page shows the background update's state (running, failed, next run).
     def current_status() -> dict:
@@ -150,6 +154,10 @@ def create_app(
 
     # The Augments page lists every augment of the game data, even when Riot's games list none.
     templates.env.globals["has_gamedata"] = lambda: settings.gamedata_path.is_file()
+
+    def augment_source(stats: dict | None) -> dict | None:
+        """The augment win rates of the tier list: the saved ones, or AutoTFT's own if Riot's games list augments."""
+        return load_augment_stats(settings.augment_stats_path) or measured_source(stats)
 
     def stats_or_none(request: Request) -> dict | None:
         """The stats of the elo band picked in the menu; the default band's without a pick or its file."""
@@ -220,7 +228,17 @@ def create_app(
                 return RedirectResponse("/", status_code=303)
             raise HTTPException(status_code=404, detail="Unknown comp")
         gamedata = gamedata_or_none()
-        fits = comp_augments(augment_guide(gamedata, stats["comps"]), comp) if gamedata and gamedata.augments else None
+        fits, fits_rated = None, False
+        if gamedata and gamedata.augments:
+            guide = augment_guide(gamedata)
+            fits = comp_augments(guide, comp)
+            source = augment_source(stats)
+            if source:  # each augment's tier, from the Augments page's tier list
+                table = augment_tier_list(source, guide_entries(guide))
+                tiers = {a["id"]: a["tier"] for group in table["tiers"].values() for a in group}
+                for group in fits["traits"]:
+                    group["augments"] = [{**a, "tier": tiers.get(a["id"])} for a in group["augments"]]
+                fits_rated = any(a["tier"] for group in fits["traits"] for a in group["augments"])
         return templates.TemplateResponse(
             request,
             "comp.html",
@@ -229,6 +247,7 @@ def create_app(
                 "comp": comp,
                 "heroes": heroes_of(stats, comp_id),
                 "fits": fits,
+                "fits_rated": fits_rated,
                 "language": language_name(settings.game_locale),
                 "metatft_url": METATFT_URL,
                 "page": "comps",
@@ -236,10 +255,12 @@ def create_app(
         )
 
     @app.get("/augments", response_class=HTMLResponse)
-    def augments(request: Request) -> HTMLResponse:
+    def augments(request: Request, stage: str | None = None, q: str = "") -> HTMLResponse:
         stats = stats_or_none(request)
         gamedata = gamedata_or_none()
-        guide = augment_guide(gamedata, (stats or {}).get("comps", [])) if gamedata and gamedata.augments else None
+        guide = augment_guide(gamedata) if gamedata and gamedata.augments else None
+        source = augment_source(stats)
+        table = augment_tier_list(source, guide_entries(guide), stage) if source or guide else None
         heroes = (stats or {}).get("heroes", [])
         if guide:  # the hero cards get the names seen in game, for the search
             listed = {h["id"]: h for h in guide["heroes"]}
@@ -251,8 +272,10 @@ def create_app(
             {
                 "stats": stats,
                 "heroes": heroes,
-                "augments": (stats or {}).get("augments", []),
-                "guide": guide,
+                "table": table,
+                "source": source,
+                "query": q,
+                "min_games": AUGMENT_MIN_GAMES,
                 "language": language_name(settings.game_locale),
                 "metatft_url": METATFT_URL,
                 "page": "augments",

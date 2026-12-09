@@ -1,25 +1,23 @@
-"""Augments guide: every augment of the set, what it gives and the tier list comps it goes in.
+"""Augment names, texts and kinds: every augment of the set, read from Data Dragon.
 
 Riot's match data stopped listing the augments players take in Set 13, so their win rates
-cannot be measured from it; the hero augments are the exception (``autotft.meta.heroes``).
-This guide is a static reference, like the items guide: Data Dragon's augment texts, sorted
-by what they give, with the comps of finished games that play the trait or the champions an
-augment gives. Nothing here looks at a game in progress.
+cannot be measured from it (the hero augments are the exception, ``autotft.meta.heroes``);
+the tier list takes them from another source (``autotft.meta.augment_tiers``). This module
+gives each augment its names in English and in the game's language, the trait it is for, the
+champions it gives and what it mostly gives, for the search and for the comp sheets. Nothing
+here looks at a game in progress.
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from autotft.gamedata.models import Augment, GameData
 from autotft.meta.heroes import hero_champion
-from autotft.meta.stats import TIER_ORDER
 
-FIT_SHARE = 0.5  # a comp plays a trait, or a champion, when this share of its boards has it
-COMPS_SHOWN = 3
+FIT_SHARE = 0.5  # a comp plays a trait when this share of its boards has it active
 METATFT_URL = "https://www.metatft.com/augments"
 
 LANGUAGES = {
@@ -33,34 +31,20 @@ LANGUAGES = {
 class Category:
     key: str
     title: str
-    hint: str
-    styles: tuple[str, ...] = ()  # plan styles of the comps it pays most in
-    comps_label: str = ""
+    styles: tuple[str, ...] = ()  # plan styles of the comps it helps most
 
 
 # Augments that are not tied to a trait, by what they mostly give. Order breaks ties.
 CATEGORIES = (
-    Category(
-        "economy", "Economy", "Gold now or over time. It pays most in comps that level up: fast 9 and level 8 roll-down comps.",
-        ("fast9", "standard"), "Best comps that level up",
-    ),
-    Category(
-        "levels", "Levels", "XP to reach level 8 or 9 sooner, where the 4- and 5-cost carries show up.",
-        ("fast9",), "Best fast 9 comps",
-    ),
-    Category(
-        "rolls", "Rerolls", "Free shop rolls: reroll comps find their 3-stars sooner, the others roll deeper at level 8.",
-        ("reroll",), "Best reroll comps",
-    ),
-    Category(
-        "champions", "Champions", "Champions, copies and duplicators. Copies help reroll comps reach 3 stars.",
-        ("reroll",), "Best reroll comps",
-    ),
-    Category("items", "Items", "Components, completed items and artifacts: good in any comp. Give them to the carry, or to the unit that holds its items early."),
-    Category("emblems", "Emblems", "An emblem adds a trait to the champion holding it: use it to reach your comp's next trait level."),
-    Category("combat", "Combat", "Stats and effects for your board, good in any comp. Read the condition: front row, back row, pairs..."),
-    Category("augments", "More augments", "A better or an extra augment later: a bet on what comes next."),
-    Category("other", "Other", "Quests, dice and special rules."),
+    Category("economy", "Economy", ("fast9", "standard")),  # gold: comps that level up
+    Category("levels", "Levels", ("fast9",)),  # XP: level 8 or 9 sooner
+    Category("rolls", "Rerolls", ("reroll",)),  # free shop rolls
+    Category("champions", "Champions", ("reroll",)),  # champions, copies and duplicators
+    Category("items", "Items"),
+    Category("emblems", "Emblems"),
+    Category("combat", "Combat"),
+    Category("augments", "More augments"),
+    Category("other", "Other"),  # quests, dice and special rules
 )
 CATEGORY_BY_KEY = {c.key: c for c in CATEGORIES}
 
@@ -86,25 +70,14 @@ def fold(text: str) -> str:
     return "".join(ch for ch in text if not unicodedata.combining(ch)).lower()
 
 
-def _key(text: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", fold(text))
+def name_key(text: str | None) -> str:
+    """Letters and digits only, for names written two ways: ``K/DA`` and ``KDA``, ``Aim High!`` and ``aim high``."""
+    return re.sub(r"[^a-z0-9]", "", fold(text or ""))
 
 
 def _squash(text: str) -> str:
     """Apostrophes out, so ``Tacticians Crown`` (item list) matches ``Tactician's Crown`` (text)."""
     return re.sub(r"['’‘]", "", text)
-
-
-def _tier_rank(comp: dict) -> tuple[int, float]:
-    tier = comp.get("tier")
-    return (TIER_ORDER.index(tier) if tier in TIER_ORDER else len(TIER_ORDER), comp.get("avg_placement") or 8.0)
-
-
-def _comp_ref(comp: dict, extra: str | None = None) -> dict:
-    ref = {"id": comp["id"], "name": comp["name"], "tier": comp.get("tier"), "avg_placement": comp.get("avg_placement")}
-    if extra:
-        ref["extra"] = extra
-    return ref
 
 
 class _Reader:
@@ -115,9 +88,9 @@ class _Reader:
         self.gamedata = gamedata
         self.traits: dict[str, str] = {}
         for trait in gamedata.traits.values():
-            keys = [_key(trait.name)]
+            keys = [name_key(trait.name)]
             if found := _TRAIT_API.match(trait.api_name):
-                keys.append(_key(found.group("core")))
+                keys.append(name_key(found.group("core")))
             for key in keys:
                 self.traits.setdefault(key, trait.api_name)
         group_traits = [t for t in gamedata.traits.values() if "Unique" not in t.api_name and len(t.name) > 2]
@@ -179,7 +152,7 @@ class _Reader:
             if trait in self.gamedata.traits:
                 return trait
         for pattern in _TRAIT_IN_ID:
-            if (found := pattern.match(augment.api_name)) and (trait := self.traits.get(_key(found.group("core")))):
+            if (found := pattern.match(augment.api_name)) and (trait := self.traits.get(name_key(found.group("core")))):
                 return trait
         if self.trait_text and augment.description and (found := self.trait_text.search(augment.description)):
             return self.trait_by_name.get(found.group(1) or found.group(2))
@@ -244,25 +217,11 @@ def _trait_order(api_name: str) -> int:
     return len(_ORDER_IN_TRAIT)
 
 
-def _plays(comp: dict, trait: str) -> dict | None:
-    """The comp's entry for this trait when most of its boards have it active."""
-    for entry in comp.get("traits", []):
-        if entry.get("id") == trait and entry.get("frequency", 0) >= FIT_SHARE:
-            return entry
-    main = comp.get("main_trait") or {}
-    return main if main.get("id") == trait else None
 
 
-def _fields(comp: dict, champions: Iterable[str]) -> bool:
-    wanted = set(champions)
-    return any(u.get("id") in wanted and u.get("frequency", 0) >= FIT_SHARE for u in comp.get("units", []))
-
-
-def augment_guide(gamedata: GameData, comps: Sequence[dict] = ()) -> dict:
-    """Every augment, sorted: trait augments by trait (with the comps that play it), hero
-    augments, then the others by what they give (with the comps whose plan they suit)."""
+def augment_guide(gamedata: GameData) -> dict:
+    """Every augment: trait augments by trait, hero augments, then the others by what they give."""
     reader = _Reader(gamedata)
-    ranked = sorted(comps, key=_tier_rank)
     by_trait: dict[str, list[dict]] = {}
     heroes: list[dict] = []
     by_category: dict[str, list[dict]] = {c.key: [] for c in CATEGORIES}
@@ -279,49 +238,18 @@ def augment_guide(gamedata: GameData, comps: Sequence[dict] = ()) -> dict:
     traits = []
     for trait, entries in by_trait.items():
         entries.sort(key=lambda e: (_trait_order(e["id"]), e["name"]))
-        name = gamedata.trait_name(trait)
-        playing = [(c, _plays(c, trait)) for c in ranked]
-        fits = [_comp_ref(c, f"{t['units']} {name}" if t.get("units") else None) for c, t in playing if t]
-        label = f"Comps that play {name}"
-        given = sorted({c["name"] for e in entries for c in e["champions"]})
-        if not fits and given:  # nobody plays the trait: the comps with the champions these augments give
-            ids = {c["id"] for e in entries for c in e["champions"]}
-            fits = [_comp_ref(c) for c in ranked if _fields(c, ids)]
-            label = "Comps with " + ", ".join(given)
-        if not fits:
-            label = f"No tier list comp plays {name}"
         icon = gamedata.traits[trait].icon if trait in gamedata.traits else None
-        traits.append(
-            {
-                "id": trait,
-                "name": name,
-                "icon": icon,
-                "label": label,
-                "comps": fits[:COMPS_SHOWN],
-                "more": max(0, len(fits) - COMPS_SHOWN),
-                "augments": entries,
-            }
-        )
-    best = {t["id"]: _tier_rank(t["comps"][0]) if t["comps"] else (len(TIER_ORDER) + 1, 8.0) for t in traits}
-    traits.sort(key=lambda t: (best[t["id"]], t["name"]))
-
-    categories = []
-    for category in CATEGORIES:
-        entries = sorted(by_category[category.key], key=lambda e: (fold(e["name"]), e["id"]))
-        if not entries:
-            continue
-        fits = [_comp_ref(c) for c in ranked if (c.get("plan") or {}).get("style") in category.styles]
-        categories.append(
-            {
-                "key": category.key,
-                "title": category.title,
-                "hint": category.hint,
-                "comps_label": category.comps_label,
-                "comps": fits[:COMPS_SHOWN],
-                "more": max(0, len(fits) - COMPS_SHOWN),
-                "augments": entries,
-            }
-        )
+        traits.append({"id": trait, "name": gamedata.trait_name(trait), "icon": icon, "augments": entries})
+    traits.sort(key=lambda t: fold(t["name"]))
+    categories = [
+        {
+            "key": category.key,
+            "title": category.title,
+            "augments": sorted(by_category[category.key], key=lambda e: (fold(e["name"]), e["id"])),
+        }
+        for category in CATEGORIES
+        if by_category[category.key]
+    ]
     heroes.sort(key=lambda e: fold(e["name"]))
     return {
         "traits": traits,
@@ -330,6 +258,15 @@ def augment_guide(gamedata: GameData, comps: Sequence[dict] = ()) -> dict:
         "count": len(gamedata.augments),
         "localized": any(a.local_name for a in gamedata.augments.values()),
     }
+
+
+def guide_entries(guide: dict | None) -> list[dict]:
+    """Every augment of the guide, once: trait augments, hero augments, then the others."""
+    if not guide:
+        return []
+    groups = [t["augments"] for t in guide.get("traits", [])] + [guide.get("heroes", [])]
+    groups += [c["augments"] for c in guide.get("categories", [])]
+    return [entry for group in groups for entry in group]
 
 
 def comp_augments(guide: dict, comp: dict) -> dict:

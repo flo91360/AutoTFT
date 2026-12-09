@@ -1,7 +1,6 @@
-"""The augments guide: kinds read from Data Dragon texts, fitting comps, names in the game's language."""
+"""The augments guide: kinds read from Data Dragon texts, trait augments on comp sheets, names in the game's language."""
 
 import json
-import re
 from dataclasses import replace
 
 import httpx
@@ -11,7 +10,7 @@ from autotft.cli import add_missing_local_names
 from autotft.config import Settings
 from autotft.gamedata.ddragon import add_local_augment_texts, localize_augments, same_language
 from autotft.gamedata.models import Augment, GameData
-from autotft.meta.augments import augment_guide, comp_augments, fold, language_name
+from autotft.meta.augments import augment_guide, comp_augments, fold, guide_entries, language_name, name_key
 
 # api name: (English name, French name, English text). Shaped like Data Dragon's Set 19 file.
 AUGMENTS = {
@@ -89,7 +88,7 @@ def with_augments(gamedata: GameData, *, local: bool = True) -> GameData:
 
 @pytest.fixture
 def guide(gamedata):
-    return augment_guide(with_augments(gamedata), COMPS)
+    return augment_guide(with_augments(gamedata))
 
 
 def entry(guide: dict, api: str) -> dict:
@@ -129,15 +128,9 @@ def test_kinds_from_the_texts(guide):
     assert guide["count"] == len(AUGMENTS) + 1 and guide["localized"]
 
 
-def test_trait_groups_list_the_comps_that_play_the_trait(guide):
+def test_trait_groups(guide):
+    assert [g["name"] for g in guide["traits"]] == ["K/DA", "Mystic", "Pentakill", "Sniper"]
     groups = {t["name"]: t for t in guide["traits"]}
-    assert set(groups) == {"K/DA", "Pentakill", "Sniper", "Mystic"}
-    kda = groups["K/DA"]
-    # Kai'Sa's comp plays 2 K/DA on 60% of its boards; Karthus's only on 40%: left out.
-    assert [(c["id"], c.get("extra")) for c in kda["comps"]] == [("kda-ahri", "5 K/DA"), ("sniper-kai-sa", "2 K/DA")]
-    assert kda["label"] == "Comps that play K/DA"
-    # Best comp first: Mystic is K/DA Ahri's second trait, Sniper's best comp is B tier.
-    assert [g["name"] for g in guide["traits"]] == ["Pentakill", "K/DA", "Mystic", "Sniper"]
     # Circlet, Crown, Prismatic Tour, Prismatic Tour+, then the others.
     assert [a["id"] for a in groups["Pentakill"]["augments"]] == [
         "DA_19_PentakillPrismaticTour", "DA_19_PentakillPrismaticTourPlus", "DA_Pentakill19_GatheringStorm",
@@ -147,19 +140,13 @@ def test_trait_groups_list_the_comps_that_play_the_trait(guide):
     assert [c["name"] for c in entry(guide, "DA_Pentakill19_GatheringStorm")["champions"]] == ["Olaf", "Yorick", "Karthus"]
 
 
-def test_traits_nobody_plays(gamedata):
-    guide = augment_guide(with_augments(gamedata), [c for c in COMPS if c["id"] != "kda-ahri"])
-    mystic = next(t for t in guide["traits"] if t["name"] == "Mystic")
-    assert mystic["comps"] == [] and mystic["label"] == "No tier list comp plays Mystic"
-
-
-def test_categories_name_the_comps_whose_plan_uses_them(guide):
+def test_categories_and_every_entry_once(guide):
     categories = {c["key"]: c for c in guide["categories"]}
-    assert [c["id"] for c in categories["economy"]["comps"]] == ["pentakill-karthus", "kda-ahri"]
-    assert [c["id"] for c in categories["levels"]["comps"]] == ["pentakill-karthus"]
-    assert [c["id"] for c in categories["rolls"]["comps"]] == ["sniper-kai-sa"]
-    assert categories["items"]["comps"] == []
     assert [a["name"] for a in categories["economy"]["augments"]] == ["Advanced Loan", "Hedge Fund"]
+    assert categories["rolls"]["title"] == "Rerolls"
+    ids = [e["id"] for e in guide_entries(guide)]
+    assert sorted(ids) == sorted([*AUGMENTS, "TFT9_Augment_OldMystic"])
+    assert guide_entries(None) == []
 
 
 def test_names_in_the_game_language_are_searchable(guide):
@@ -169,6 +156,7 @@ def test_names_in_the_game_language_are_searchable(guide):
     assert "kai'sa" in circlet["search"]  # the champion it gives
     assert entry(guide, "DA_19_PentakillPrismaticTour")["local_name"] is None  # same name in both
     assert fold("Tempête’s") == "tempete's"
+    assert name_key("K/DA Circlet!") == name_key("kda circlet") == "kdacirclet" and name_key(None) == ""
 
 
 def test_comp_sheet_augments(guide):
@@ -247,46 +235,3 @@ def test_names_added_at_start_when_missing(gamedata, tmp_path, monkeypatch):
     settings.game_locale = "en_us"
     assert not add_missing_local_names(settings)
     assert not list(tmp_path.glob("*.tmp"))
-
-
-def test_augments_page_and_comp_sheet(gamedata, tmp_path):
-    import html
-
-    from fastapi.testclient import TestClient
-
-    from autotft.meta.stats import build_stats, save_stats
-    from autotft.web.app import create_app
-    from conftest import synthetic_boards
-
-    def text(response) -> str:
-        assert response.status_code == 200, response.text
-        return html.unescape(response.text)
-
-    settings = Settings(data_dir=tmp_path)
-    stats = build_stats(synthetic_boards(60), gamedata, patches=["16.24"])
-    stats["augments"] = []  # Riot's games list no augments since Set 13
-    for comp in stats["comps"]:
-        comp["augments"] = []
-    save_stats(stats, settings.stats_path)
-    client = TestClient(create_app(settings))
-    assert 'href="/augments"' not in text(client.get("/"))  # nothing to show without game data
-    with_augments(gamedata).save(settings.gamedata_path)
-    assert 'href="/augments"' in text(client.get("/"))
-
-    page = text(client.get("/augments"))
-    assert f"All {len(AUGMENTS) + 1} augments of the set" in page
-    assert "K/DA Circlet" in page and "Diadème de K/DA" in page and "diademe de k/da" in page
-    assert "Texts in French" in page and 'data-lang="local" hidden>FR: Gain a K/DA Emblem' in page
-    assert 'href="https://www.metatft.com/augments"' in page
-    kda = page[page.index('id="trait-TFT19_KDA"'):]
-    assert 'href="/comp/k-da-ahri"' in kda[: kda.index("</header>")]  # the comp that plays K/DA
-    for section in ('id="economy"', 'id="levels"', 'id="rolls"', 'id="items"', 'id="combat"', 'data-filter-empty="aug"'):
-        assert section in page
-    assert "Augments by average placement" not in page
-
-    sheet = text(client.get("/comp/k-da-ahri"))
-    assert "Augments that fit" in sheet and 'href="/augments#aug-DA_19_KDACirclet"' in sheet
-    reroll = text(client.get("/comp/sniper-kai-sa"))
-    words = " ".join(re.sub(r"<[^>]+>", "", reroll).split())
-    assert "Reroll at level 6: the Rerolls and Champions augments help this plan most." in words
-    assert 'href="/augments#rolls"' in reroll

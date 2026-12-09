@@ -1,91 +1,121 @@
 {% extends "base.html" %}
-{% from "_macros.html" import augment_row, champ, comp_link, explain, hero_role, item, place, tier, trait, unit %}
+{% from "_macros.html" import augment_tile, champ, comp_link, explain, hero_role, item, place, tier, trait, unit %}
 {% block title %}AutoTFT · Augments{% endblock %}
 {% block content %}
-{%- set bilingual = guide and guide.localized and language %}
+{%- set bilingual = table and table.localized and language %}
+{%- set measured = table and table.measured %}
 <header class="page-head">
   <div>
-    {% if guide %}
     <h1>Augments</h1>
-    <p class="sub">All {{ guide.count }} augments of the set: what each one gives and the comps it goes in.
-    {%- if bilingual %} Search them by their English name or by the {{ language }} name the game shows.{% endif %}</p>
-    {% elif heroes %}
-    <h1>Hero augments</h1>
+    {% if measured %}
+    <p class="sub">How good each augment is, whatever your comp: its average place when players take it, against the
+    average augment's. Offered three augments? Type them in the search, with commas between them, to see them side by side.</p>
+    {% if source %}
+    <p class="aug-source">
+      Numbers from <b>{{ source.source }}</b>
+      {%- if source.rank %}, {{ source.rank }}{% endif %}
+      {%- if source.patch %}, patch {{ source.patch }}{% endif %}
+      {%- if source.games %}: {{ source.games | number }} games{% endif %}
+      {%- if source.fetched_at %}, updated <time datetime="{{ source.fetched_at }}" data-ago>{{ source.fetched_at | ago }}</time>{% endif %}.
+    </p>
+    {% endif %}
+    {% elif heroes and not table %}
     <p class="sub">Each hero augment turns a cheap champion into a carry. Here is how it does, the items it takes and the board
     around it, from the {{ stats.elo.label if stats.elo else 'ranked' }} games where that champion carries. Best first.</p>
     {% else %}
-    <h1>Augments by average placement</h1>
-    <p class="sub">Across all comps. By stage: 2-1 is the first pick, 3-2 the second, 4-2 the third. Click a column to sort.</p>
+    <p class="sub">The tier list of the augments needs their win rates, and Riot's games no longer say which augments
+    players take. Until AutoTFT has them, here are all the augments of the set, with their texts.</p>
     {% endif %}
   </div>
-  {% if guide %}
   <div class="actions">
-    <a class="btn ghost" href="{{ metatft_url }}" target="_blank" rel="noopener" title="Riot's games no longer say which augments players took; MetaTFT measures them with its own app">Augment win rates on MetaTFT &nearr;</a>
+    {% if source and source.url %}
+    <a class="btn ghost" href="{{ source.url }}" target="_blank" rel="noopener">Augment stats on {{ source.source }} &nearr;</a>
+    {% else %}
+    <a class="btn ghost" href="{{ metatft_url }}" target="_blank" rel="noopener">Augment stats on MetaTFT &nearr;</a>
+    {% endif %}
   </div>
-  {% endif %}
 </header>
 
-{% if guide %}
+{% if table %}
 <div class="toolbar">
   <label class="search aug-search">
     <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6.8 1.5a5.3 5.3 0 0 1 4.2 8.5l3.5 3.5-1.1 1.1-3.5-3.5a5.3 5.3 0 1 1-3.1-9.6zm0 1.6a3.7 3.7 0 1 0 0 7.4 3.7 3.7 0 0 0 0-7.4z"/></svg>
-    <input type="search" placeholder="{{ 'Find augments, in English or ' ~ language if bilingual else 'Find augments' }}" aria-label="Find augments" data-filter="aug" autocomplete="off">
+    <input type="search" value="{{ query }}" placeholder="{{ 'Augments, in ' ~ language ~ ' or English: a, b, c' if bilingual else 'Augments: a, b, c' }}" aria-label="Find augments" data-filter="aug" autocomplete="off">
   </label>
+  {% if table.stages %}
+  <nav class="tabs aug-stages" aria-label="Stage the augment is picked at">
+    <a href="/augments" data-keep-search="aug"{% if not table.stage %} aria-current="page"{% endif %}>All picks</a>
+    {% for s in table.stages %}<a href="/augments?stage={{ s }}" data-keep-search="aug"{% if table.stage == s %} aria-current="page"{% endif %}>At {{ s }}</a>{% endfor %}
+  </nav>
+  {% endif %}
   {% if bilingual %}
   <div class="tabs lang-pick" role="group" aria-label="Language of the augment texts">
     <button type="button" data-text-lang="en" aria-pressed="true">Texts in English</button>
     <button type="button" data-text-lang="local" aria-pressed="false">Texts in {{ language }}</button>
   </div>
   {% endif %}
-  <span class="muted small">Several at once: separate them with commas.</span>
 </div>
 
-<nav class="aug-jump" aria-label="Kinds of augments" data-filter-hide="aug">
-  {% if guide.traits %}<a href="#traits">Traits</a>{% endif %}
-  {% if heroes %}<a href="#heroes">Heroes</a>{% endif %}
-  {% for c in guide.categories %}<a href="#{{ c.key }}">{{ c.title }} <small>{{ c.augments | length }}</small></a>{% endfor %}
-</nav>
-
+{% if measured %}
 <div data-filter-hide="aug">
-{% call explain("Where this comes from") %}
-<p>Names and texts are Riot's (Data Dragon){% if bilingual %}, in English and in {{ language }}{% endif %}. Riot's match
-data stopped saying which augments players pick in Set 13, so AutoTFT cannot measure them from games, except the hero
-augments, read from the boards. For the win rate of each augment, see MetaTFT, which reads them with its own app.</p>
-<p>Trait augments come with the tier list comps that play the trait: active on at least half of their final boards,
-best first, with the number of units it usually has. The other augments are sorted by the first thing their text
-gives (gold, XP, rerolls, champions, items, emblems, stats, other augments), with the comps whose game plan uses it
-most. It is a static guide, prepared from finished games: nothing here reads your game.</p>
+{% call explain("How the tiers work") %}
+<p>Each player takes one augment of the three offered, so the bar to beat is the average augment: {{ table.baseline | placement }}
+on average{% if table.stage %} at {{ table.stage }}{% endif %}. An augment's tier is how far its own average place is from it:</p>
+<ul>
+  {% for t, meaning in augment_tier_meaning.items() %}<li>{{ tier(t) }} {{ meaning }}</li>{% endfor %}
+</ul>
+<p>Under {{ min_games }} games an augment is listed apart, without a tier: its average is still mostly luck. Hover an
+augment, or tab to it, for its text, its top 4 and win rates and its number of games.</p>
+<p>These averages mix every comp. An augment that only pays in one comp can rank lower than it plays in that comp, and
+trait augments look a bit better than they are, since players mostly take them when they already play the trait.
+{%- if table.stages %} By stage: 2-1 is the first pick, 3-2 the second, 4-2 the third; gold and XP are worth more at 2-1 than at 4-2.{% endif %}</p>
+<p>It is a static table, from finished games: nothing here reads your game.</p>
 {% endcall %}
 </div>
 
-{% if guide.traits %}
-<section class="aug-section" id="traits" data-filter-group="aug">
-  <h2 class="section-title">Trait augments</h2>
-  <p class="aug-hint">Circlets and Crowns give an emblem, an item and a champion of the trait; a Prismatic Tour gives a quest of the trait.
-  Take them when you play the trait, or to go into it.</p>
-  <div class="aug-traits">
-    {% for t in guide.traits %}
-    <article class="panel aug-group" id="trait-{{ t.id }}" data-filter-group="aug">
-      <header class="aug-group-head">
-        {{ trait(t, active=True) }}
-        <div class="aug-fits">
-          <span class="muted small">{{ t.label }}{% if t.comps %}:{% endif %}</span>
-          {% for c in t.comps %}{{ comp_link(c, extra=c.extra) }}{% endfor %}
-          {% if t.more %}<span class="muted small">and {{ t.more }} more</span>{% endif %}
-        </div>
-      </header>
-      <ul class="aug-list">{% for a in t.augments %}{{ augment_row(a) }}{% endfor %}</ul>
-    </article>
-    {% endfor %}
+{% for t, group in table.tiers.items() if group %}
+<section class="tier-section aug-tier" id="tier-{{ t }}" data-filter-group="aug">
+  <div class="tier-head">
+    {{ tier(t, 'mid') }}
+    <span class="meaning">{{ augment_tier_meaning[t] | capitalize }}</span>
+    <span class="count">{{ group | length }} augment{{ 's' if group | length != 1 }}</span>
   </div>
+  <ul class="aug-tiles">{% for a in group %}{{ augment_tile(a, table.baseline) }}{% endfor %}</ul>
+</section>
+{% endfor %}
+
+{% if table.few %}
+<section class="tier-section aug-tier" id="few-games" data-filter-group="aug">
+  <div class="tier-head">
+    <span class="meaning">Too few games to judge</span>
+    <span class="count">{{ table.few | length }} augment{{ 's' if table.few | length != 1 }}, under {{ min_games }} games each</span>
+  </div>
+  <ul class="aug-tiles">{% for a in table.few %}{{ augment_tile(a, table.baseline) }}{% endfor %}</ul>
 </section>
 {% endif %}
 {% endif %}
 
+{% if table.unseen %}
+<section class="tier-section aug-tier" id="no-numbers" data-filter-group="aug">
+  <div class="tier-head">
+    {% if measured %}
+    <span class="meaning">No numbers{{ ' from ' ~ source.source if source }}{{ ' at ' ~ table.stage if table.stage }}</span>
+    <span class="count">{{ table.unseen | length }} augment{{ 's' if table.unseen | length != 1 }}: new, or rarely taken</span>
+    {% else %}
+    <span class="meaning">All augments</span>
+    <span class="count">{{ table.unseen | length }}, by name</span>
+    {% endif %}
+  </div>
+  <ul class="aug-tiles">{% for a in table.unseen %}{{ augment_tile(a) }}{% endfor %}</ul>
+</section>
+{% endif %}
+<p class="no-match" data-filter-empty="aug">No augment matches this search.</p>
+{% endif %}
+
 {% if heroes %}
 <section class="aug-section" id="heroes" data-filter-group="aug">
-{% if guide %}
-<h2 class="section-title">Hero augments</h2>
+{% if table %}
+<h2 class="section-title">Hero augments, in detail</h2>
 <p class="aug-hint">Each hero augment turns a cheap champion into a carry. Here is how it does, the items it takes and the board
 around it, from the {{ stats.elo.label if stats.elo else 'ranked' }} games where that champion carries. Best first.</p>
 {% endif %}
@@ -168,52 +198,7 @@ shows what was seen without a verdict. "Closest comps" are the tier list comps t
 </section>
 {% endif %}
 
-{% if guide %}
-{% for c in guide.categories %}
-<section class="aug-section" id="{{ c.key }}" data-filter-group="aug">
-  <h2 class="section-title">{{ c.title }} <span class="muted">{{ c.augments | length }} augment{{ 's' if c.augments | length != 1 }}</span></h2>
-  <p class="aug-hint">{{ c.hint }}</p>
-  {% if c.comps %}
-  <div class="aug-fits">
-    <span class="muted small">{{ c.comps_label }}:</span>
-    {% for comp in c.comps %}{{ comp_link(comp) }}{% endfor %}
-    {% if c.more %}<span class="muted small">and {{ c.more }} more</span>{% endif %}
-  </div>
-  {% endif %}
-  <ul class="aug-list aug-grid">{% for a in c.augments %}{{ augment_row(a) }}{% endfor %}</ul>
-</section>
-{% endfor %}
-<p class="no-match" data-filter-empty="aug">No augment matches this search.</p>
-{% endif %}
-
-{% if augments %}
-{% if heroes or guide %}<h2 class="section-gap">All augments by average placement</h2>{% endif %}
-<div class="toolbar">
-  <label class="search">
-    <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6.8 1.5a5.3 5.3 0 0 1 4.2 8.5l3.5 3.5-1.1 1.1-3.5-3.5a5.3 5.3 0 1 1-3.1-9.6zm0 1.6a3.7 3.7 0 1 0 0 7.4 3.7 3.7 0 0 0 0-7.4z"/></svg>
-    <input type="search" placeholder="Find an augment" aria-label="Find an augment" data-filter="augments" autocomplete="off">
-  </label>
-</div>
-<div class="table-wrap">
-<table class="sortable">
-  <thead><tr><th>Augment</th><th>Games</th><th>Avg place</th><th>Top 4</th><th>At 2-1</th><th>At 3-2</th><th>At 4-2</th></tr></thead>
-  <tbody>
-  {% for a in augments %}
-    <tr data-filter-item="augments" data-search="{{ a.name | lower }}">
-      <td><b>{{ a.name }}</b></td>
-      <td>{{ a.games | number }}</td>
-      <td data-sort="{{ a.avg_placement }}"><span class="place-value {{ a.avg_placement | place_class }}" style="font-size: 15px">{{ a.avg_placement | placement }}</span></td>
-      <td>{{ a.top4_rate | percent }}</td>
-      {% for stage in ['2-1', '3-2', '4-2'] %}
-      <td>{% if a.by_stage[stage] %}{{ a.by_stage[stage].avg_placement | placement }}{% else %}<span class="muted">–</span>{% endif %}</td>
-      {% endfor %}
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
-<p class="no-match" data-filter-empty="augments">No augment matches this search.</p>
-{% elif not heroes and not guide %}
-<p class="notice">No augment data: Riot's match data for this set does not list the augments players picked.</p>
+{% if not table and not heroes %}
+<p class="notice">No augments yet: the game data comes with the first update.</p>
 {% endif %}
 {% endblock %}
