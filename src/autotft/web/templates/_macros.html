@@ -151,6 +151,31 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
 </aside>
 {%- endmacro %}
 
+{#- An augment in the guide: icon, English name, name in the game's language, and its text in
+    both (a switch on the page picks the language). -#}
+{% macro augment_row(a) -%}
+<li class="aug" id="aug-{{ a.id }}" data-filter-item="aug" data-search="{{ a.search }}">
+  <span class="aug-icon" data-initials="{{ a.name | initials }}">
+    {%- if a.icon %}<img src="{{ a.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+  </span>
+  <div class="aug-body" data-lang-group>
+    <p class="aug-name"><b>{{ a.name }}</b>{% if a.local_name %} <span class="aug-local">{{ a.local_name }}</span>{% endif %}</p>
+    {%- if a.description %}<p class="aug-desc" data-lang="en">{{ a.description }}</p>{% endif %}
+    {%- if a.local_description %}<p class="aug-desc" data-lang="local" hidden>{{ a.local_description }}</p>{% endif %}
+  </div>
+</li>
+{%- endmacro %}
+
+{#- An augment on a comp sheet: icon and name; the text shows on hover. -#}
+{% macro augment_chip(a) -%}
+<a class="aug-chip" href="/augments#aug-{{ a.id }}" title="{{ a.name }}{% if a.local_name %} · {{ a.local_name }}{% endif %}{% if a.description %}: {{ a.description }}{% endif %}">
+  <span class="aug-icon small" data-initials="{{ a.name | initials }}">
+    {%- if a.icon %}<img src="{{ a.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+  </span>
+  <span>{{ a.name }}{% if a.local_name %} <small>{{ a.local_name }}</small>{% endif %}</span>
+</a>
+{%- endmacro %}
+
 {% macro explain(summary) -%}
 <details class="explain">
   <summary>{{ summary }}</summary>

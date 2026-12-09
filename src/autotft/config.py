@@ -57,6 +57,8 @@ class Settings:
     # Lowest rank whose games are collected; the pages' elo menu goes from Challenger down to it.
     min_tier: str = "GOLD"
     locale: str = "en_us"
+    # Language of the game client: the augments guide shows and searches augment names in it too.
+    game_locale: str = "fr_fr"
     cdragon_channel: str = "latest"
     # Your own account, for the "My games" page: Name#TAG and the platform it plays on.
     riot_id: str | None = None
@@ -111,6 +113,8 @@ class Settings:
             settings.min_tier = min_tier.strip().upper()
         if locale := get("AUTOTFT_LOCALE"):
             settings.locale = locale.strip().lower()
+        if game_locale := get("AUTOTFT_GAME_LOCALE"):
+            settings.game_locale = game_locale.strip().lower()
         if channel := get("AUTOTFT_CDRAGON_CHANNEL"):
             settings.cdragon_channel = channel.strip()
         if riot_id := get("AUTOTFT_RIOT_ID"):

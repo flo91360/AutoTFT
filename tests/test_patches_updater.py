@@ -104,9 +104,14 @@ DDRAGON_19 = {
 }
 
 
-def mock_client(cdragon: dict, planner: dict, ddragon: dict, version: str = "16.23.1") -> httpx.Client:
+def mock_client(
+    cdragon: dict, planner: dict, ddragon: dict, version: str = "16.23.1", extra: dict | None = None
+) -> httpx.Client:
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
+        for suffix, payload in (extra or {}).items():
+            if url.endswith(suffix):
+                return httpx.Response(200, json=payload)
         if url.endswith("/cdragon/tft/en_us.json"):
             return httpx.Response(200, json=cdragon)
         if url.endswith("tftchampions-teamplanner.json"):
@@ -133,6 +138,19 @@ def test_same_set_keeps_cdragon_data_with_ddragon_fingerprint():
     changed["tft-augments"]["data"]["TFT19_Augment_X"]["description"] = "+2"  # a balance change
     with mock_client(cdragon_json(), planner_json(), changed) as client:
         assert fetch_gamedata(client=client).fingerprint != gd.fingerprint
+
+
+def test_augment_names_in_the_game_language():
+    french = {"data": {"TFT19_Augment_X": {"id": "TFT19_Augment_X", "name": "X en français", "description": "+1 <b>PO</b>"}}}
+    extra = {"/cdn/16.23.1/data/fr_FR/tft-augments.json": french}
+    with mock_client(cdragon_json(), planner_json(), DDRAGON_19, extra=extra) as client:
+        gd = fetch_gamedata(client=client, game_locale="fr_fr")
+    augment = gd.augments["TFT19_Augment_X"]
+    assert (augment.name, augment.local_name, augment.local_description) == ("X", "X en français", "+1 PO")
+    with mock_client(cdragon_json(), planner_json(), DDRAGON_19, extra=extra) as client:
+        assert fetch_gamedata(client=client).fingerprint == gd.fingerprint  # the language is not a patch
+    with mock_client(cdragon_json(), planner_json(), DDRAGON_19) as client:  # the file of another language
+        assert fetch_gamedata(client=client, game_locale="de_de").augments["TFT19_Augment_X"].local_name == "X"
 
 
 def test_newer_set_in_ddragon_uses_planner_file_when_it_has_the_set():

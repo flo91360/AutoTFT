@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -59,6 +61,9 @@ class Augment:
     icon: str | None = None
     associated_traits: tuple[str, ...] = ()
     description: str | None = None  # Data Dragon's text, e.g. what a hero augment does to its champion
+    # Name and text in the game client's language (``AUTOTFT_GAME_LOCALE``), when it is not English.
+    local_name: str | None = None
+    local_description: str | None = None
 
 
 @dataclass
@@ -158,7 +163,8 @@ class GameData:
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
+        # One temporary file per writer: the updater and the start-up step may save at the same time.
+        tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
         tmp.write_text(json.dumps(self.to_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(path)
 

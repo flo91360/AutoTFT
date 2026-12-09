@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, early_boards_panel, early_holder, hero_callout, item, lock_icon, place, plan, planner, stars, tier, trait, unit, unlock_warning %}
+{% from "_macros.html" import augment_chip, champ, early_boards_panel, early_holder, hero_callout, item, lock_icon, place, plan, planner, stars, tier, trait, unit, unlock_warning %}
 {% block title %}AutoTFT · {{ comp.name }}{% endblock %}
 {% block content %}
 <a class="back" href="/">&larr; All comps</a>
@@ -157,6 +157,23 @@
     <section class="panel">
       <h2>Traits <span class="muted">active on most final boards</span></h2>
       <div class="traits">{% for t in comp.traits %}{{ trait(t, count=t.units, active=True, title=('active in %d%% of the boards' | format(t.frequency * 100))) }}{% endfor %}</div>
+    </section>
+    {% endif %}
+
+    {% if fits and (fits.traits or fits.categories) %}
+    <section class="panel aug-fit">
+      <h2>Augments that fit <span class="muted">a guide from the texts, not measured</span></h2>
+      {% for t in fits.traits %}
+      <div class="aug-fit-row">
+        {{ trait(t, count=t.units, active=True) }}
+        <div class="aug-chips">{% for a in t.augments %}{{ augment_chip(a) }}{% endfor %}</div>
+      </div>
+      {% endfor %}
+      {% if fits.categories %}
+      <p class="small">{{ comp.plan.summary }}: the {% for c in fits.categories %}<a href="/augments#{{ c.key }}">{{ c.title }}</a>{{ ' and ' if loop.revindex == 2 else (', ' if not loop.last) }}{% endfor %} augments help this plan most.</p>
+      {% endif %}
+      <p class="muted small">{% if heroes %}Its hero augments are at the top of the sheet. {% endif %}<a href="/augments">All augments</a> ·
+      <a href="{{ metatft_url }}" target="_blank" rel="noopener">augment win rates on MetaTFT &nearr;</a></p>
     </section>
     {% endif %}
 

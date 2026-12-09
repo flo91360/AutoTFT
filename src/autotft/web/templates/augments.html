@@ -1,20 +1,95 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, comp_link, explain, hero_role, item, place, tier, trait, unit %}
+{% from "_macros.html" import augment_row, champ, comp_link, explain, hero_role, item, place, tier, trait, unit %}
 {% block title %}AutoTFT · Augments{% endblock %}
 {% block content %}
+{%- set bilingual = guide and guide.localized and language %}
 <header class="page-head">
   <div>
-    <h1>{% if heroes %}Hero augments{% else %}Augments by average placement{% endif %}</h1>
-    {% if heroes %}
+    {% if guide %}
+    <h1>Augments</h1>
+    <p class="sub">All {{ guide.count }} augments of the set: what each one gives and the comps it goes in.
+    {%- if bilingual %} Search them by their English name or by the {{ language }} name the game shows.{% endif %}</p>
+    {% elif heroes %}
+    <h1>Hero augments</h1>
     <p class="sub">Each hero augment turns a cheap champion into a carry. Here is how it does, the items it takes and the board
     around it, from the {{ stats.elo.label if stats.elo else 'ranked' }} games where that champion carries. Best first.</p>
     {% else %}
+    <h1>Augments by average placement</h1>
     <p class="sub">Across all comps. By stage: 2-1 is the first pick, 3-2 the second, 4-2 the third. Click a column to sort.</p>
     {% endif %}
   </div>
+  {% if guide %}
+  <div class="actions">
+    <a class="btn ghost" href="{{ metatft_url }}" target="_blank" rel="noopener" title="Riot's games no longer say which augments players took; MetaTFT measures them with its own app">Augment win rates on MetaTFT &nearr;</a>
+  </div>
+  {% endif %}
 </header>
 
+{% if guide %}
+<div class="toolbar">
+  <label class="search aug-search">
+    <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6.8 1.5a5.3 5.3 0 0 1 4.2 8.5l3.5 3.5-1.1 1.1-3.5-3.5a5.3 5.3 0 1 1-3.1-9.6zm0 1.6a3.7 3.7 0 1 0 0 7.4 3.7 3.7 0 0 0 0-7.4z"/></svg>
+    <input type="search" placeholder="{{ 'Find augments, in English or ' ~ language if bilingual else 'Find augments' }}" aria-label="Find augments" data-filter="aug" autocomplete="off">
+  </label>
+  {% if bilingual %}
+  <div class="tabs lang-pick" role="group" aria-label="Language of the augment texts">
+    <button type="button" data-text-lang="en" aria-pressed="true">Texts in English</button>
+    <button type="button" data-text-lang="local" aria-pressed="false">Texts in {{ language }}</button>
+  </div>
+  {% endif %}
+  <span class="muted small">Several at once: separate them with commas.</span>
+</div>
+
+<nav class="aug-jump" aria-label="Kinds of augments" data-filter-hide="aug">
+  {% if guide.traits %}<a href="#traits">Traits</a>{% endif %}
+  {% if heroes %}<a href="#heroes">Heroes</a>{% endif %}
+  {% for c in guide.categories %}<a href="#{{ c.key }}">{{ c.title }} <small>{{ c.augments | length }}</small></a>{% endfor %}
+</nav>
+
+<div data-filter-hide="aug">
+{% call explain("Where this comes from") %}
+<p>Names and texts are Riot's (Data Dragon){% if bilingual %}, in English and in {{ language }}{% endif %}. Riot's match
+data stopped saying which augments players pick in Set 13, so AutoTFT cannot measure them from games, except the hero
+augments, read from the boards. For the win rate of each augment, see MetaTFT, which reads them with its own app.</p>
+<p>Trait augments come with the tier list comps that play the trait: active on at least half of their final boards,
+best first, with the number of units it usually has. The other augments are sorted by the first thing their text
+gives (gold, XP, rerolls, champions, items, emblems, stats, other augments), with the comps whose game plan uses it
+most. It is a static guide, prepared from finished games: nothing here reads your game.</p>
+{% endcall %}
+</div>
+
+{% if guide.traits %}
+<section class="aug-section" id="traits" data-filter-group="aug">
+  <h2 class="section-title">Trait augments</h2>
+  <p class="aug-hint">Circlets and Crowns give an emblem, an item and a champion of the trait; a Prismatic Tour gives a quest of the trait.
+  Take them when you play the trait, or to go into it.</p>
+  <div class="aug-traits">
+    {% for t in guide.traits %}
+    <article class="panel aug-group" id="trait-{{ t.id }}" data-filter-group="aug">
+      <header class="aug-group-head">
+        {{ trait(t, active=True) }}
+        <div class="aug-fits">
+          <span class="muted small">{{ t.label }}{% if t.comps %}:{% endif %}</span>
+          {% for c in t.comps %}{{ comp_link(c, extra=c.extra) }}{% endfor %}
+          {% if t.more %}<span class="muted small">and {{ t.more }} more</span>{% endif %}
+        </div>
+      </header>
+      <ul class="aug-list">{% for a in t.augments %}{{ augment_row(a) }}{% endfor %}</ul>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endif %}
+
 {% if heroes %}
+<section class="aug-section" id="heroes" data-filter-group="aug">
+{% if guide %}
+<h2 class="section-title">Hero augments</h2>
+<p class="aug-hint">Each hero augment turns a cheap champion into a carry. Here is how it does, the items it takes and the board
+around it, from the {{ stats.elo.label if stats.elo else 'ranked' }} games where that champion carries. Best first.</p>
+{% endif %}
+<div data-filter-hide="aug">
 {% call explain("How these are measured") %}
 <p>Riot's match data does not say which augments a player took. These champions normally play as cheap tanks and only
 hold damage items (Infinity Edge, Jeweled Gauntlet, Guinsoo's Rageblade...) when they carry, which is what their hero
@@ -24,16 +99,17 @@ gloves are random.</p>
 <p>The average place comes with its 95% margin of error and the same tiers as the comps. Under 10 games, a card
 shows what was seen without a verdict. "Closest comps" are the tier list comps these boards match.</p>
 {% endcall %}
+</div>
 
 <div class="hero-grid">
   {% for h in heroes %}
-  <article class="panel hero-card{{ ' few' if not h.enough }}" id="{{ h.id }}">
+  <article class="panel hero-card{{ ' few' if not h.enough }}" id="{{ h.id }}" data-filter-item="aug" data-search="{{ h.search or (h.name | lower) }}">
     <header class="hero-head">
       <span class="hero-icon" data-initials="{{ h.name | initials }}">
         {%- if h.icon %}<img src="{{ h.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
       </span>
       <div class="hero-title">
-        <h2>{{ h.name }}</h2>
+        <h2>{{ h.name }}{% if h.local_name %} <span class="aug-local">{{ h.local_name }}</span>{% endif %}</h2>
         <p>{{ champ(h.champion) }}{% if h.role %} {{ hero_role(h.role) }}{% endif %}</p>
       </div>
       <div class="hero-score">
@@ -47,7 +123,12 @@ shows what was seen without a verdict. "Closest comps" are the tier list comps t
         {% endif %}
       </div>
     </header>
-    {% if h.description %}<p class="hero-desc">{{ h.description }}</p>{% endif %}
+    {% if h.description or h.local_description %}
+    <div data-lang-group>
+      {%- if h.description %}<p class="hero-desc" data-lang="en">{{ h.description }}</p>{% endif %}
+      {%- if h.local_description %}<p class="hero-desc" data-lang="local" hidden>{{ h.local_description }}</p>{% endif %}
+    </div>
+    {% endif %}
     {% if h.games %}
     <dl class="hero-facts">
       <div><dt>Games</dt><dd>{{ h.games | number }}</dd></div>
@@ -84,10 +165,29 @@ shows what was seen without a verdict. "Closest comps" are the tier list comps t
   </article>
   {% endfor %}
 </div>
+</section>
+{% endif %}
+
+{% if guide %}
+{% for c in guide.categories %}
+<section class="aug-section" id="{{ c.key }}" data-filter-group="aug">
+  <h2 class="section-title">{{ c.title }} <span class="muted">{{ c.augments | length }} augment{{ 's' if c.augments | length != 1 }}</span></h2>
+  <p class="aug-hint">{{ c.hint }}</p>
+  {% if c.comps %}
+  <div class="aug-fits">
+    <span class="muted small">{{ c.comps_label }}:</span>
+    {% for comp in c.comps %}{{ comp_link(comp) }}{% endfor %}
+    {% if c.more %}<span class="muted small">and {{ c.more }} more</span>{% endif %}
+  </div>
+  {% endif %}
+  <ul class="aug-list aug-grid">{% for a in c.augments %}{{ augment_row(a) }}{% endfor %}</ul>
+</section>
+{% endfor %}
+<p class="no-match" data-filter-empty="aug">No augment matches this search.</p>
 {% endif %}
 
 {% if augments %}
-{% if heroes %}<h2 class="section-gap">All augments by average placement</h2>{% endif %}
+{% if heroes or guide %}<h2 class="section-gap">All augments by average placement</h2>{% endif %}
 <div class="toolbar">
   <label class="search">
     <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6.8 1.5a5.3 5.3 0 0 1 4.2 8.5l3.5 3.5-1.1 1.1-3.5-3.5a5.3 5.3 0 1 1-3.1-9.6zm0 1.6a3.7 3.7 0 1 0 0 7.4 3.7 3.7 0 0 0 0-7.4z"/></svg>
@@ -113,7 +213,7 @@ shows what was seen without a verdict. "Closest comps" are the tier list comps t
 </table>
 </div>
 <p class="no-match" data-filter-empty="augments">No augment matches this search.</p>
-{% elif not heroes %}
+{% elif not heroes and not guide %}
 <p class="notice">No augment data: Riot's match data for this set does not list the augments players picked.</p>
 {% endif %}
 {% endblock %}
