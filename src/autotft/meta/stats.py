@@ -14,6 +14,7 @@ from pathlib import Path
 from autotft.gamedata.models import GameData
 from autotft.meta.boards import Board
 from autotft.meta.comps import ClusterOptions, Comp, cluster_boards, is_capstone, item_count, playable_units
+from autotft.meta.early_boards import attach_early_boards
 from autotft.meta.holders import early_holder, item_profiles
 from autotft.planner import PlannerCodeError, encode_team
 
@@ -509,6 +510,7 @@ def build_stats(
         comp["early_holder"] = early_holder(comp, profiles, gamedata)
     described.sort(key=lambda c: (safe_placement(c), -c["games"]))
     group_variants(described)
+    attach_early_boards(described, gamedata, profiles)
     learn_first = [c["id"] for c in described if not c.get("variant_of")][: options.learn_first]
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

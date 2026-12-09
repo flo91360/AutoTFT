@@ -666,3 +666,19 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
   .me-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .toolbar .search { flex: 1 1 100%; }
 }
+
+/* Early game of a comp, level by level */
+.early-plan { margin: 0 0 18px; }
+.level-boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(470px, 1fr)); gap: 12px; }
+.level-board { display: grid; gap: 8px; align-content: start; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.level-board .units { padding-top: 6px; gap: 10px 4px; flex-wrap: nowrap; }
+.level-board .unit-items .item.xs { --isize: 17px; }
+.level-board .traits .trait { height: 24px; }
+.lb-head { display: flex; gap: 8px; align-items: baseline; }
+.unit.kept:not(.carry) .face { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--good); }
+.legend i.kept { border-color: var(--good); }
+.legend i.trait-final { border-color: rgba(224, 179, 84, .45); background: var(--accent-bg); }
+.early-items { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.early-items li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
+.early-items .items { display: inline-flex; gap: 2px; }
+.openers-table .units { padding-top: 6px; gap: 8px 4px; flex-wrap: nowrap; }

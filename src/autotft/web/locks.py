@@ -62,6 +62,11 @@ def mark_unlocks(stats: dict | None) -> dict | None:
         mark(set_number, [comp.get("carry"), holder, *holder.get("alternatives", [])])
         mark(set_number, [*comp.get("units", []), *comp.get("key_units", []), *comp.get("item_holders", [])])
         comp["unlocks"] = comp_unlocks(comp)
+        boards = comp.get("early_boards") or {}
+        for level in boards.get("levels", []):
+            mark(set_number, level.get("units", []))
+        for group in boards.get("items", []):
+            mark(set_number, group.get("early", []))
     to_unlock = {c["id"]: [u["name"] for u in c["unlocks"]] for c in comps}
 
     early = stats.get("early") or {}

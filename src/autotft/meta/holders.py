@@ -98,6 +98,17 @@ def _cosine(a: Mapping[str, float], b: Mapping[str, float]) -> float:
     return dot / (na * nb) if na and nb else 0.0
 
 
+def item_fit(
+    profile: ItemProfile | None, items: Sequence[str], gamedata: GameData, confidence_games: float = 10.0
+) -> float:
+    """How well a champion's usual items match ``items``, from 0 to 1: the components it holds
+    against theirs, trusted less when it rarely holds items."""
+    target = _components(items, gamedata)
+    if profile is None or not target:
+        return 0.0
+    return _cosine(profile.components, target) * profile.games / (profile.games + confidence_games)
+
+
 def damage_kind(components: Mapping[str, float]) -> str | None:
     groups: Counter[str] = Counter()
     for component, n in components.items():

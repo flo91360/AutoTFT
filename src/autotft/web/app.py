@@ -91,6 +91,9 @@ def _same_origin(request: Request) -> bool:
     return urlparse(origin).netloc == request.headers.get("host")
 
 
+OPENERS_SHOWN = 15  # comps listed with their level-4 board on the Early game page
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -203,10 +206,21 @@ def create_app(
             shown = {c["id"] for c in visible_comps(stats, hide_five)}
             boards = [{**b, "leads_to": [c for c in b.get("leads_to") or [] if c["id"] in shown]} for b in guide["boards"]]
             guide = {**guide, "boards": boards}
+        openers = [
+            c
+            for c in visible_comps(stats, hide_five)
+            if not c.get("variant_of") and c.get("tier") in ("S", "A", "B") and (c.get("early_boards") or {}).get("levels")
+        ][:OPENERS_SHOWN]
         response = templates.TemplateResponse(
             request,
             "early.html",
-            {"stats": stats, "guide": guide, "page": "early", **filter_context(stats, hide_five, "/early")},
+            {
+                "stats": stats,
+                "guide": guide,
+                "openers": openers,
+                "page": "early",
+                **filter_context(stats, hide_five, "/early"),
+            },
         )
         return remember(response, hide_five)
 

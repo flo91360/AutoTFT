@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, early_holder, item, lock_icon, place, plan, planner, stars, tier, trait, unit, unlock_warning %}
+{% from "_macros.html" import champ, early_boards_panel, early_holder, item, lock_icon, place, plan, planner, stars, tier, trait, unit, unlock_warning %}
 {% block title %}AutoTFT · {{ comp.name }}{% endblock %}
 {% block content %}
 <a class="back" href="/">&larr; All comps</a>
@@ -31,6 +31,8 @@
   <div class="stat"><dt>Play rate</dt><dd>{{ comp.play_rate | percent }}</dd></div>
   <div class="stat"><dt>Final level</dt><dd>{{ '%.1f' | format(comp.avg_level) }}{% if comp.level_delta is defined %} <small title="Compared with the other boards that finished at the same place">{{ comp.level_delta | delta }} vs same place</small>{% endif %}</dd></div>
 </dl>
+
+{{ early_boards_panel(comp) }}
 
 {%- set carry_id = comp.carry.id if comp.carry else None %}
 {%- set held = {} %}

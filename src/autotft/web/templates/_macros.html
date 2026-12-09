@@ -161,3 +161,59 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
 {%- endif %}
 {%- endif %}
 {%- endmacro %}
+
+{#- Early game of a comp, level by level: one board per level (4 to 7) that leads to it, with the
+    items each holder takes early under it, and who holds which items. -#}
+{% macro early_boards_panel(comp) -%}
+{%- set eb = comp.early_boards %}
+{%- if eb and eb.levels %}
+{%- set carry_id = comp.carry.id if comp.carry else None %}
+<section class="panel early-plan" id="early">
+  <h2>Early game, level by level <span class="muted">boards that lead to this comp, and who holds the items early</span></h2>
+  <div class="level-boards">
+    {%- for lv in eb.levels %}
+    <div class="level-board">
+      <div class="lb-head"><b>Level {{ lv.level }}</b> <span class="muted">around {{ lv.stage }}</span></div>
+      <div class="units">
+        {%- for u in lv.units %}{{ unit(u, size='md', items=u['items'], carry=(u.id == carry_id), extra_class=('kept' if u.keep else '')) }}{% endfor -%}
+      </div>
+      <div class="traits">
+        {%- for t in lv.traits %}{{ trait(t, count=t.count, active=t.final, title=(t.count ~ ' units' ~ ('; also in the final comp' if t.final else ''))) }}{% endfor -%}
+      </div>
+    </div>
+    {%- endfor %}
+  </div>
+  <div class="legend">
+    <span><i class="kept"></i> Stays in the final comp</span>
+    <span>Icons under a unit: the items it holds early</span>
+    <span><i class="trait-final"></i> Synergy of the final comp</span>
+  </div>
+  {%- if eb['items'] %}
+  <ul class="early-items">
+    {%- for g in eb['items'] %}
+    <li>
+      <span class="items">{% for i in g['items'] %}{{ item(i, show_name=False, size="xs") }}{% endfor %}</span>
+      <span><b>{{ g.unit.name }}</b>'s items:</span>
+      {%- if not g.early %}
+      <span class="muted">no cheap champion uses them well, so hold the components until {{ g.unit.name }} comes.</span>
+      {%- elif g.self %}
+      <span>straight on {{ g.unit.name }}, who stays in the comp{% if g.early | length > 1 %}, or early on {{ g.early[1:] | map(attribute='name') | join(' or ') }}{% endif %}.</span>
+      {%- else %}
+      <span>early on</span> {% for e in g.early %}{{ champ(e) }}{{ ' or ' if not loop.last }}{% endfor %}<span>,
+        {%- if g.early[0].keep %} who stays in the comp: keep them or move them when {{ g.unit.name }} comes.{% else %} then sell it to give them to {{ g.unit.name }}.{% endif %}</span>
+      {%- endif %}
+    </li>
+    {%- endfor %}
+  </ul>
+  {%- endif %}
+  {% call explain("How these boards are built") %}
+  <p>Riot's data only has final boards, so these boards are built, not measured. Each one is scored on the synergies it
+  activates, the units it keeps into the final comp, the final comp's synergies already active and a unit that can hold
+  the items early, minus units in no synergy. The four levels are chosen together, so each level keeps most of the board
+  before it.</p>
+  <p>The carry's items go on the comp's early holder (see the game plan). The next unit's items go on the cheap champion
+  whose usual items match them best across all the games. Locked champions wait: none around 2-1, then one more per level.</p>
+  {% endcall %}
+</section>
+{%- endif %}
+{%- endmacro %}

@@ -111,7 +111,16 @@ builds a Team Planner code, `autotft planner-code --decode <code>` reads one.
 
 ### Early game
 
-The **Early game** page shows how to combine 1 and 2-cost champions (and a 3-cost from an orb or
+Each comp sheet opens with **Early game, level by level**, like the openers of comp sites: one
+board per level (4 at 2-1, 5 at 2-5, 6 at 3-2, 7 at 3-5) that leads to the comp, chosen together so
+each level keeps most of the one before. The boards mix the synergies of cheap champions with the
+comp's own units (ringed in green: they stay), and the items sit under the unit that holds them
+early: the carry's items on the comp's early holder (the one the game plan names), the next
+unit's items (often the tank's) on the cheap champion whose usual items match them best. Locked
+champions wait: none around 2-1, then one more per level. The Early game page opens on a "By comp"
+tab with the level-4 board of every good comp.
+
+The **Early game** page also shows how to combine 1 and 2-cost champions (and a 3-cost from an orb or
 a box) into strong stage 2 and 3 boards: the best boards of 4, 5 and 6 units by the synergies they
 activate, the units that can stand in for each other, the meta comps each board leads to, a
 synergy map of every cheap champion and the traits that are easiest to activate early, one tab

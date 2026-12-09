@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, comp_link, explain, five_cost_filter, lock_icon, trait, unit %}
+{% from "_macros.html" import champ, comp_link, early_holder, explain, five_cost_filter, item, lock_icon, trait, unit %}
 {% block title %}AutoTFT · Early game{% endblock %}
 {% block content %}
 <header class="page-head">
   <div>
     <h1>Early game</h1>
-    <p class="sub">Cheap champions that activate the most synergies in stages 2 and 3, and the comps each board leads to.</p>
+    <p class="sub">The level-4 board of each good comp, then the cheap champions that activate the most synergies in stages 2 and 3, and the comps each board leads to.</p>
   </div>
   <div class="actions">{{ five_cost_filter(hide_five, five_count, filter_path) }}</div>
 </header>
@@ -40,10 +40,38 @@ do without them; a later board may add one, after the boards as strong without i
 {% endif %}
 
 <nav class="tabs" data-tabs="early" aria-label="Board sizes">
+  {% if openers %}<a href="#by-comp">By comp <small>level 4</small></a>{% endif %}
   {% for size in guide.boards %}<a href="#size-{{ size.size }}">{{ size.size }} units <small>around {{ size.stage }}</small></a>{% endfor %}
   <a href="#map">Synergy map</a>
   <a href="#traits">Traits</a>
 </nav>
+
+{% if openers %}
+<section id="by-comp" class="tab-panel">
+  <div class="board-group">
+    <h3>The level-4 board (around 2-1) that leads to each good comp, and who holds its items early</h3>
+    <p class="muted small">Open a comp for its boards at levels 5, 6 and 7. Icons under a unit: the items it holds early.</p>
+    <table class="openers-table">
+      <thead><tr><th>Comp</th><th>Level 4</th><th>Items early</th></tr></thead>
+      <tbody>
+      {% for comp in openers %}
+        {%- set lv = comp.early_boards.levels[0] %}
+        <tr>
+          <td>{{ comp_link(comp) }} <a class="small" href="/comp/{{ comp.id }}#early">levels 5 to 7 &rarr;</a></td>
+          <td><div class="units">{% for u in lv.units %}{{ unit(u, size='md', items=u['items']) }}{% endfor %}</div></td>
+          <td class="small">
+            {%- for g in comp.early_boards['items'] if g.early %}
+            <div class="line"><span class="items">{% for i in g['items'][:2] %}{{ item(i, show_name=False, size="xs") }}{% endfor %}</span>
+              {{ g.unit.name }}: {% if g.self %}on {{ g.unit.name }} from the start{% else %}on {{ g.early[0].name }}{% if g.early | length > 1 %} or {{ g.early[1].name }}{% endif %}{% endif %}</div>
+            {%- endfor %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
 
 {% for size in guide.boards %}
 <section id="size-{{ size.size }}" class="tab-panel">
