@@ -9,12 +9,16 @@ breakpoints are filled in later from match boards (see ``autotft.meta.infer``).
 
 from __future__ import annotations
 
+import logging
 import re
 from collections import Counter
+from dataclasses import replace
 
 import httpx
 
 from autotft.gamedata.models import Augment, Champion, GameData, Item, Trait
+
+log = logging.getLogger(__name__)
 
 DDRAGON_BASE = "https://ddragon.leagueoflegends.com"
 FILES = ("tft-champion", "tft-trait", "tft-item", "tft-augments")
@@ -173,3 +177,50 @@ def fetch_ddragon_files(client: httpx.Client, locale: str = "en_us", version: st
         response.raise_for_status()
         files[name] = response.json()
     return version, files
+
+
+def same_language(locale: str | None, other: str | None) -> bool:
+    """``fr_fr`` and ``fr_FR`` are the same; an empty locale means the data's own language."""
+    return not locale or not other or _ddragon_locale(locale).lower() == _ddragon_locale(other).lower()
+
+
+def ddragon_version(gamedata: GameData) -> str | None:
+    """The Data Dragon version the game data came from, e.g. ``16.24.1``."""
+    found = re.search(r"ddragon:(\d[\w.]*)", gamedata.source or "")
+    return found.group(1) if found else None
+
+
+def fetch_augment_texts(client: httpx.Client, locale: str, version: str | None = None) -> dict[str, tuple[str, str | None]]:
+    """Augment names and texts in another language: ``{api_name: (name, text)}``."""
+    response = client.get(data_url(version or latest_version(client), "tft-augments", _ddragon_locale(locale)))
+    response.raise_for_status()
+    data = response.json().get("data") or {}
+    return {
+        api_name: (str(raw.get("name") or api_name), _plain_text(raw.get("description")))
+        for api_name, raw in data.items()
+        if isinstance(raw, dict)
+    }
+
+
+def localize_augments(gamedata: GameData, texts: dict[str, tuple[str, str | None]]) -> GameData:
+    """A copy whose augments carry their name and text in the game client's language."""
+    augments = {
+        api: replace(augment, local_name=texts[api][0], local_description=texts[api][1]) if api in texts else augment
+        for api, augment in gamedata.augments.items()
+    }
+    return replace(gamedata, augments=augments)
+
+
+def add_local_augment_texts(
+    gamedata: GameData, client: httpx.Client, game_locale: str | None, data_locale: str = "en_us"
+) -> GameData:
+    """Augment names as the game client shows them (French by default), so a search by the name
+    seen in game finds them. On any failure the game data stays as it is."""
+    if same_language(game_locale, data_locale) or not gamedata.augments:
+        return gamedata
+    try:
+        texts = fetch_augment_texts(client, game_locale, ddragon_version(gamedata))
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        log.warning("Augment names in %s unavailable (%s); they stay in English", game_locale, exc)
+        return gamedata
+    return localize_augments(gamedata, texts)

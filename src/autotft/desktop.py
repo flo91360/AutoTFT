@@ -109,6 +109,9 @@ def main(argv: list[str] | None = None) -> int:
         if selfupdate.offer_update(sys.argv[1:] if argv is None else argv):
             return 0  # the new version is starting in its own window
 
+    from autotft.cli import start_local_names
+
+    start_local_names(settings)  # augment names as the game shows them, if an older version saved none
     if settings.api_key:
         updater.start()  # without a key, saving it on the Settings page starts the updates
     if not args.no_browser:

@@ -1,4 +1,4 @@
-"""Local web app: tier list, comp sheets and augment table, in English.
+"""Local web app: tier list, comp sheets, items and augments guides, in English.
 
 Open it in a browser on the second screen. The page reads ``stats.json`` on every
 request, so a fresh ``autotft update`` shows up on the next refresh.
@@ -21,6 +21,7 @@ from autotft import __version__
 from autotft.config import TIER_ORDER as RANKED_TIERS, Settings, save_dotenv
 from autotft.gamedata.models import GameData
 from autotft.me import RiotIdError, load_me, split_riot_id
+from autotft.meta.augments import METATFT_URL, augment_guide, comp_augments, language_name
 from autotft.meta.items import item_guide
 from autotft.meta.openers import comps_for_picks, pickable
 from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
@@ -144,6 +145,12 @@ def create_app(
 
     templates.env.globals["build"] = (BUILD_COMMIT or "source")[:7]
 
+    def gamedata_or_none() -> GameData | None:
+        return GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
+
+    # The Augments page lists every augment of the game data, even when Riot's games list none.
+    templates.env.globals["has_gamedata"] = lambda: settings.gamedata_path.is_file()
+
     def stats_or_none(request: Request) -> dict | None:
         """The stats of the elo band picked in the menu; the default band's without a pick or its file."""
         tier = elo_choice(request)
@@ -212,22 +219,42 @@ def create_app(
             if request.query_params.get("elo"):  # not played in the elo just picked: show that elo's comps
                 return RedirectResponse("/", status_code=303)
             raise HTTPException(status_code=404, detail="Unknown comp")
+        gamedata = gamedata_or_none()
+        fits = comp_augments(augment_guide(gamedata, stats["comps"]), comp) if gamedata and gamedata.augments else None
         return templates.TemplateResponse(
             request,
             "comp.html",
-            {"stats": stats, "comp": comp, "heroes": heroes_of(stats, comp_id), "page": "comps"},
+            {
+                "stats": stats,
+                "comp": comp,
+                "heroes": heroes_of(stats, comp_id),
+                "fits": fits,
+                "language": language_name(settings.game_locale),
+                "metatft_url": METATFT_URL,
+                "page": "comps",
+            },
         )
 
     @app.get("/augments", response_class=HTMLResponse)
     def augments(request: Request) -> HTMLResponse:
         stats = stats_or_none(request)
+        gamedata = gamedata_or_none()
+        guide = augment_guide(gamedata, (stats or {}).get("comps", [])) if gamedata and gamedata.augments else None
+        heroes = (stats or {}).get("heroes", [])
+        if guide:  # the hero cards get the names seen in game, for the search
+            listed = {h["id"]: h for h in guide["heroes"]}
+            keys = ("local_name", "local_description", "search")
+            heroes = [{**h, **{k: listed[h["id"]][k] for k in keys}} if h["id"] in listed else h for h in heroes]
         return templates.TemplateResponse(
             request,
             "augments.html",
             {
                 "stats": stats,
-                "heroes": (stats or {}).get("heroes", []),
+                "heroes": heroes,
                 "augments": (stats or {}).get("augments", []),
+                "guide": guide,
+                "language": language_name(settings.game_locale),
+                "metatft_url": METATFT_URL,
                 "page": "augments",
             },
         )
@@ -236,7 +263,7 @@ def create_app(
     def items(request: Request, hide_5cost: str | None = None) -> HTMLResponse:
         stats = stats_or_none(request)
         hide_five = hide_five_choice(request, hide_5cost)
-        gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
+        gamedata = gamedata_or_none()
         shown = {**stats, "comps": visible_comps(stats, hide_five)} if stats else None
         guide = item_guide(shown, gamedata) if shown else {"items": [], "components": []}
         response = templates.TemplateResponse(
@@ -278,7 +305,7 @@ def create_app(
         stats = stats_or_none(request)
         hide_five = hide_five_choice(request, hide_5cost)
         comps = visible_comps(stats, hide_five)
-        gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
+        gamedata = gamedata_or_none()
         choices = pickable((stats or {}).get("comps", []), gamedata)
         for group in choices.values():
             mark((stats or {}).get("set_number") or (gamedata.set_number if gamedata else None), group)
@@ -301,7 +328,7 @@ def create_app(
     @app.get("/me", response_class=HTMLResponse)
     def my_games(request: Request) -> HTMLResponse:
         stats = stats_or_none(request)
-        gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
+        gamedata = gamedata_or_none()
         item_icons, champion_icons = icon_index(stats, gamedata)
         return templates.TemplateResponse(
             request,

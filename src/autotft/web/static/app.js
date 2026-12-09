@@ -54,26 +54,30 @@ document.querySelectorAll("table.sortable").forEach((table) => {
 
 // Search boxes: <input data-filter="name"> keeps the [data-filter-item="name"] whose
 // data-search contains every word typed, hides the groups left empty, and the
-// [data-filter-hide="name"] blocks while a search is on.
+// [data-filter-hide="name"] blocks while a search is on. Accents do not matter, and
+// commas separate several searches: "star power, couronne" shows both.
+const fold = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\u2018\u2019]/g, "'").toLowerCase();
 document.querySelectorAll("input[data-filter]").forEach((input) => {
   const name = input.dataset.filter;
-  const items = document.querySelectorAll(`[data-filter-item="${name}"]`);
+  const items = Array.from(document.querySelectorAll(`[data-filter-item="${name}"]`));
+  const texts = items.map((item) => fold(item.dataset.search || item.textContent));
   const groups = document.querySelectorAll(`[data-filter-group="${name}"]`);
   const extras = document.querySelectorAll(`[data-filter-hide="${name}"]`);
   const empty = document.querySelector(`[data-filter-empty="${name}"]`);
   const apply = () => {
-    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const searches = fold(input.value).split(",")
+      .map((part) => part.split(/\s+/).filter(Boolean))
+      .filter((words) => words.length);
     let shown = 0;
-    items.forEach((item) => {
-      const text = item.dataset.search || item.textContent.toLowerCase();
-      const match = words.every((word) => text.includes(word));
+    items.forEach((item, index) => {
+      const match = !searches.length || searches.some((words) => words.every((word) => texts[index].includes(word)));
       item.hidden = !match;
       if (match) shown += 1;
     });
     groups.forEach((group) => {
       group.hidden = !group.querySelector(`[data-filter-item="${name}"]:not([hidden])`);
     });
-    extras.forEach((extra) => { extra.hidden = words.length > 0; });
+    extras.forEach((extra) => { extra.hidden = searches.length > 0; });
     if (empty) empty.classList.toggle("shown", shown === 0);
   };
   input.addEventListener("input", apply);
@@ -230,3 +234,26 @@ document.querySelectorAll("[data-progress]").forEach((line) => {
   };
   setTimeout(poll, 4000);
 });
+
+// Augment texts in English or in the game's language: [data-lang-group] holds a
+// [data-lang="en"] text and maybe a [data-lang="local"] one. The choice is remembered.
+const langButtons = document.querySelectorAll("[data-text-lang]");
+if (langButtons.length) {
+  const showTexts = (lang, remember) => {
+    document.querySelectorAll("[data-lang-group]").forEach((group) => {
+      const local = group.querySelector('[data-lang="local"]');
+      const english = group.querySelector('[data-lang="en"]');
+      const useLocal = lang === "local" && local !== null;
+      if (local) local.hidden = !useLocal;
+      if (english) english.hidden = useLocal;
+    });
+    langButtons.forEach((button) => button.setAttribute("aria-pressed", button.dataset.textLang === lang ? "true" : "false"));
+    if (remember) {
+      try { localStorage.setItem("autotft-text-lang", lang); } catch { /* private mode */ }
+    }
+  };
+  langButtons.forEach((button) => button.addEventListener("click", () => showTexts(button.dataset.textLang, true)));
+  let saved = null;
+  try { saved = localStorage.getItem("autotft-text-lang"); } catch { /* private mode */ }
+  if (saved === "local") showTexts("local", false);
+}

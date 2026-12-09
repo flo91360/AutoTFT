@@ -11,8 +11,11 @@ import webbrowser
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import httpx
+
 from autotft.config import RANKED_TFT_QUEUE_ID, Settings
 from autotft.gamedata.cdragon import fetch_gamedata
+from autotft.gamedata.ddragon import add_local_augment_texts, same_language
 from autotft.gamedata.models import GameData
 from autotft.meta.infer import carry_inferred, enrich_gamedata
 from autotft.coach import COACH_TIER, baselines_from_store
@@ -34,7 +37,7 @@ def _load_or_fetch_gamedata(settings: Settings, *, refresh: bool) -> GameData:
     path = settings.gamedata_path
     if refresh or not path.is_file():
         try:
-            gamedata = fetch_gamedata(settings.cdragon_channel, settings.locale)
+            gamedata = fetch_gamedata(settings.cdragon_channel, settings.locale, game_locale=settings.game_locale)
             if path.is_file():
                 # Keep the traits read from match data until the next stats run reads them again.
                 gamedata = carry_inferred(gamedata, GameData.load(path))
@@ -54,6 +57,35 @@ def _load_or_fetch_gamedata(settings: Settings, *, refresh: bool) -> GameData:
                 raise
             log.warning("Could not refresh game data (%s); using the saved copy", exc)
     return GameData.load(path)
+
+
+def add_missing_local_names(settings: Settings) -> bool:
+    """Give the saved augments their names in the game client's language when they have none
+    (saved by an older AutoTFT). The next update does it anyway; this makes the search by the
+    names seen in game work at once. Returns whether the saved game data changed."""
+    path = settings.gamedata_path
+    if same_language(settings.game_locale, settings.locale) or not path.is_file():
+        return False
+    try:
+        gamedata = GameData.load(path)
+        if not gamedata.augments or any(a.local_name for a in gamedata.augments.values()):
+            return False
+        with httpx.Client(timeout=20.0, follow_redirects=True) as client:
+            localized = add_local_augment_texts(gamedata, client, settings.game_locale, settings.locale)
+        if localized is gamedata:
+            return False
+        localized.save(path)
+        return True
+    except Exception as exc:  # never stops the app from starting
+        log.warning("Augment names in %s not added (%s)", settings.game_locale, exc)
+        return False
+
+
+def start_local_names(settings: Settings) -> threading.Thread:
+    """Run :func:`add_missing_local_names` in the background, so the page opens at once."""
+    thread = threading.Thread(target=add_missing_local_names, args=(settings,), name="autotft-names", daemon=True)
+    thread.start()
+    return thread
 
 
 def _record_patch(settings: Settings, gamedata: GameData) -> None:
@@ -325,6 +357,7 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
 
     from autotft.web.app import create_app
 
+    start_local_names(settings)
     updater = None
     if args.update_every > 0:
         updater = make_updater(settings, args.update_every)
