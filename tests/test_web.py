@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from autotft.config import Settings
+from autotft.meta.elo import band_index, elo_bands
 from autotft.meta.stats import build_stats, save_stats
 from autotft.web.app import create_app
 
@@ -166,3 +167,48 @@ def test_hide_five_cost_carries(settings, gamedata):
     page = text(client.get("/?hide_5cost=0"))
     assert f'href="/comp/{five["id"]}"' in page
     assert client.cookies.get("hide_5cost") == "0"
+
+
+def test_elo_menu(settings, gamedata):
+    # Diamond+ in stats.json (the default band), Gold+ in its own file with one comp only.
+    bands = elo_bands({"a": "DIAMOND", "b": "GOLD"}, {"a", "b"}, "GOLD", min_matches=1)
+    for tier, boards in (("DIAMOND", 60), ("GOLD", 40)):
+        stats = build_stats(
+            synthetic_boards(boards),
+            gamedata,
+            patches=["16.24"],
+            sources={"platforms": ["euw1"], "min_tier": tier, "queue_id": 1100},
+        )
+        stats["elo"] = band_index(bands, tier, "DIAMOND")
+        if tier == "GOLD":
+            stats["comps"] = stats["comps"][:1]
+        save_stats(stats, settings.stats_path if tier == "DIAMOND" else settings.band_stats_path(tier))
+    client = TestClient(create_app(settings))
+
+    page = text(client.get("/"))
+    assert 'name="elo"' in page and '<option value="diamond" title="1 games" selected>Diamond+</option>' in page
+    assert ">Challenger (no games yet)</option>" in page
+    assert '<option value="emerald" title="1 games" disabled>Emerald+ (same games as Diamond+)</option>' in page
+    assert "from 60 Diamond+ games" in page and "Diamond and above" in page
+
+    response = client.get("/?elo=gold")
+    assert "from 40 Gold+ games" in text(response) and "Gold and above" in response.text
+    assert response.cookies.get("elo") == "gold"
+    assert "from 40 Gold+ games" in text(client.get("/"))  # remembered
+    assert client.get("/api/stats").json()["elo"]["tier"] == "GOLD"
+    assert "final boards of Gold+ games" in text(client.get("/items"))
+    # The menu keeps the page's other choices.
+    assert '<input type="hidden" name="u" value="TFT19_Ahri">' in text(client.get("/picks?u=TFT19_Ahri"))
+
+    # A comp nobody plays in the band just picked: that band's tier list.
+    gold_comp = client.get("/api/stats").json()["comps"][0]["id"]
+    default_comps = client.get("/api/stats?elo=diamond").json()["comps"]  # back to Diamond+
+    missing = next(c["id"] for c in default_comps if c["id"] != gold_comp)
+    assert client.get(f"/comp/{missing}").status_code == 200
+    response = client.get(f"/comp/{missing}?elo=gold", follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/"
+    assert client.get(f"/comp/{missing}").status_code == 404  # Gold+ is remembered now
+
+    # An unknown choice changes nothing; a band without its file shows the default band.
+    assert "from 40 Gold+ games" in text(client.get("/?elo=bronze-ish"))
+    assert "from 60 Diamond+ games" in text(client.get("/?elo=platinum"))

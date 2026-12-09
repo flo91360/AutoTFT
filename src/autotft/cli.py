@@ -15,9 +15,10 @@ from autotft.config import RANKED_TFT_QUEUE_ID, Settings
 from autotft.gamedata.cdragon import fetch_gamedata
 from autotft.gamedata.models import GameData
 from autotft.meta.infer import carry_inferred, enrich_gamedata
-from autotft.coach import baselines_from_store
+from autotft.coach import COACH_TIER, baselines_from_store
 from autotft.me import RiotIdError, analyze_my_games, fetch_my_games, load_cache, save_json, save_me
-from autotft.meta.early import early_guide
+from autotft.meta.early import early_guide, relink
+from autotft.meta.elo import at_or_above, band_index, band_label, default_band, elo_bands, in_band, lobby_tiers
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
 from autotft.planner import decode_team, encode_team
 from autotft.riot.client import RiotApiError, RiotClient
@@ -131,7 +132,15 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         patches = select_patches(patch_counts, options.min_patch_matches)
         boards = list(store.iter_boards(gamedata.set_number, patches=patches))
         regions = store.region_counts(gamedata.set_number, patches)
-        coach_baseline = baselines_from_store(store.conn, gamedata.set_number, RANKED_TFT_QUEUE_ID, gamedata, patches)
+        # The rank of each game, from the players AutoTFT knows in it: one set of stats per elo band.
+        lobbies = lobby_tiers(store.player_tiers(gamedata.set_number, patches=patches))
+        match_ids = {b.match_id for b in boards}
+        bands = elo_bands(lobbies, match_ids, settings.min_tier)
+        # The coach measures your games against Diamond+ games, whatever band the pages show.
+        coach_ids = {m for m in match_ids if at_or_above(lobbies.get(m), COACH_TIER)}
+        coach_baseline = baselines_from_store(
+            store.conn, gamedata.set_number, RANKED_TFT_QUEUE_ID, gamedata, patches, coach_ids or None
+        )
         current = store.current_patch(gamedata.set_number)
         # Data Dragon never lists traits: the ones it has were read from games, so read them again.
         inferred_only = gamedata.source.startswith("ddragon")
@@ -158,29 +167,40 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
             else None
         ),
     }
-    stats = build_stats(
-        boards,
-        gamedata,
-        patches=patches,
-        options=options,
-        sources={
-            "platforms": list(settings.platforms),
-            "regions": sorted(regions),
-            "min_tier": settings.min_tier,
-            "queue_id": RANKED_TFT_QUEUE_ID,
-        },
-    )
-    stats["patch_info"] = patch_info
-    stats["coach_baseline"] = coach_baseline
-    stats["early"] = early_guide(gamedata, stats["comps"])
-    save_stats(stats, settings.stats_path)
-    log.info(
-        "Stats: %d comps from %d boards (%d matches, patch %s)",
-        len(stats["comps"]),
-        stats["boards"],
-        stats["matches"],
-        ", ".join(patches),
-    )
+    sources = {
+        "platforms": list(settings.platforms),
+        "regions": sorted(regions),
+        "queue_id": RANKED_TFT_QUEUE_ID,
+    }
+    widest = bands[-1]["tier"]
+    default = default_band(bands) or widest
+    shown = [default, *(b["tier"] for b in bands if b["available"] and b["tier"] != default)]
+    early: dict | None = None
+    written: set[Path] = set()
+    for tier in shown:
+        band_boards = boards if tier == widest else [b for b in boards if in_band(lobbies.get(b.match_id), tier, widest)]
+        stats = build_stats(band_boards, gamedata, patches=patches, options=options, sources={**sources, "min_tier": tier})
+        stats["patch_info"] = patch_info
+        stats["coach_baseline"] = coach_baseline
+        stats["elo"] = band_index(bands, tier, default)
+        # The early boards only depend on the game data: search them once, link them to each band's comps.
+        if early is None:
+            early = early_guide(gamedata, stats["comps"])
+        stats["early"] = early if tier == default else relink(early, stats["comps"])
+        path = settings.stats_path if tier == default else settings.band_stats_path(tier)
+        save_stats(stats, path)
+        written.add(path)
+        log.info(
+            "Stats, %s games: %d comps from %d boards (%d matches, patch %s)",
+            band_label(tier),
+            len(stats["comps"]),
+            stats["boards"],
+            stats["matches"],
+            ", ".join(patches),
+        )
+    for old in settings.data_dir.glob("stats-*.json"):  # bands without enough games any more
+        if old not in written:
+            old.unlink(missing_ok=True)
     return 0
 
 
@@ -328,7 +348,7 @@ def build_parser() -> argparse.ArgumentParser:
     def crawl_args(p: argparse.ArgumentParser) -> None:
         p.add_argument("--platforms", type=lambda s: [x.strip().lower() for x in s.split(",") if x.strip()],
                        help="Comma-separated platforms, e.g. euw1,kr,na1")
-        p.add_argument("--min-tier", help="Lowest ranked tier to include (default: DIAMOND)")
+        p.add_argument("--min-tier", help="Lowest ranked tier to collect games from (default: GOLD)")
         p.add_argument("--players", type=int, default=200, help="Players per platform (default: 200)")
         p.add_argument("--per-player", type=int, default=10, help="Recent matches per player (default: 10)")
         p.add_argument("--max-matches", type=int, default=1000, help="New matches per platform (default: 1000)")
@@ -340,10 +360,10 @@ def build_parser() -> argparse.ArgumentParser:
         )
 
     sub.add_parser("gamedata", help="Download champions, traits, items and augments").set_defaults(func=cmd_gamedata)
-    crawl_parser = sub.add_parser("crawl", help="Fetch recent high-elo ranked matches")
+    crawl_parser = sub.add_parser("crawl", help="Fetch recent ranked matches, from --min-tier up to Challenger")
     crawl_args(crawl_parser)
     crawl_parser.set_defaults(func=cmd_crawl)
-    sub.add_parser("stats", help="Recompute comps and the tier list").set_defaults(func=cmd_stats)
+    sub.add_parser("stats", help="Recompute comps and the tier list of each elo band").set_defaults(func=cmd_stats)
     update_parser = sub.add_parser("update", help="gamedata + crawl + stats")
     crawl_args(update_parser)
     update_parser.set_defaults(func=cmd_update)

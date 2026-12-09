@@ -12,12 +12,13 @@ import json
 import statistics
 import zlib
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 
 from autotft.gamedata.models import GameData
 
 METRICS = ("gold_left", "last_round", "empty_slots", "items", "components", "upgraded")
 MIN_GAMES = 5  # your games before any tip
+COACH_TIER = "DIAMOND"  # your games are measured against the games of this rank and above
 MAX_TIPS = 6
 
 
@@ -66,17 +67,26 @@ def baselines(participants: Iterable[dict]) -> dict:
     return out
 
 
-def baselines_from_store(conn, set_number: int, queue_id: int, gamedata: GameData | None, patches: Sequence[str]) -> dict:
-    """Baselines over the raw matches kept for these patches."""
+def baselines_from_store(
+    conn,
+    set_number: int,
+    queue_id: int,
+    gamedata: GameData | None,
+    patches: Sequence[str],
+    match_ids: Collection[str] | None = None,
+) -> dict:
+    """Baselines over the raw matches kept for these patches (only ``match_ids`` when given)."""
     marks = ",".join("?" * len(patches)) or "''"
     rows = conn.execute(
-        "SELECT r.data FROM raw_matches r JOIN matches m ON m.match_id = r.match_id "
+        "SELECT r.match_id, r.data FROM raw_matches r JOIN matches m ON m.match_id = r.match_id "
         f"WHERE m.kept = 1 AND m.set_number = ? AND m.queue_id = ? AND m.patch IN ({marks})",
         [set_number, queue_id, *patches],
     )
 
     def participants():
-        for (blob,) in rows:
+        for match_id, blob in rows:
+            if match_ids is not None and match_id not in match_ids:
+                continue
             match = json.loads(zlib.decompress(blob))
             for raw in (match.get("info") or {}).get("participants") or []:
                 yield participant_metrics(raw, gamedata)

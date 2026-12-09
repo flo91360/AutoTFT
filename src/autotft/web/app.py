@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from autotft import __version__
-from autotft.config import Settings, save_dotenv
+from autotft.config import TIER_ORDER as RANKED_TIERS, Settings, save_dotenv
 from autotft.gamedata.models import GameData
 from autotft.me import RiotIdError, load_me, split_riot_id
 from autotft.meta.items import item_guide
@@ -35,6 +35,18 @@ HERE = Path(__file__).parent
 # "Hide 5-cost carries": a comp built on a 5-cost carry depends on hitting that unit, so
 # the player can hide those comps. The choice is kept in a cookie.
 HIDE_FIVE_COOKIE = "hide_5cost"
+# The elo menu: ``?elo=master`` shows the stats of Master+ games, and a cookie remembers it.
+ELO_COOKIE = "elo"
+COOKIE_AGE = 10 * 365 * 24 * 3600
+
+
+def elo_choice(request: Request) -> str | None:
+    """The tier picked in the elo menu (``?elo=`` first, then the cookie), or ``None``."""
+    for choice in (request.query_params.get("elo"), request.cookies.get(ELO_COOKIE)):
+        tier = (choice or "").strip().upper()
+        if tier in RANKED_TIERS:
+            return tier
+    return None
 
 
 def five_cost_carry(comp: dict) -> bool:
@@ -121,8 +133,21 @@ def create_app(
 
     templates.env.globals["build"] = (BUILD_COMMIT or "source")[:7]
 
-    def stats_or_none() -> dict | None:
-        return mark_unlocks(load_stats(settings.stats_path))
+    def stats_or_none(request: Request) -> dict | None:
+        """The stats of the elo band picked in the menu; the default band's without a pick or its file."""
+        tier = elo_choice(request)
+        path = settings.band_stats_path(tier) if tier else None
+        if path is None or not path.is_file():
+            path = settings.stats_path
+        return mark_unlocks(load_stats(path))
+
+    @app.middleware("http")
+    async def remember_elo(request: Request, call_next):
+        response = await call_next(request)
+        choice = (request.query_params.get("elo") or "").strip().upper()
+        if choice in RANKED_TIERS:
+            response.set_cookie(ELO_COOKIE, choice.lower(), max_age=COOKIE_AGE, samesite="lax")
+        return response
 
     def hide_five_choice(request: Request, choice: str | None) -> bool:
         """``?hide_5cost=1`` or ``0`` sets the filter; otherwise the cookie remembers it."""
@@ -135,12 +160,12 @@ def create_app(
         return {"hide_five": hide_five, "five_count": len(lead_five), "filter_path": path}
 
     def remember(response, hide_five: bool):
-        response.set_cookie(HIDE_FIVE_COOKIE, "1" if hide_five else "0", max_age=10 * 365 * 24 * 3600, samesite="lax")
+        response.set_cookie(HIDE_FIVE_COOKIE, "1" if hide_five else "0", max_age=COOKIE_AGE, samesite="lax")
         return response
 
     @app.get("/", response_class=HTMLResponse)
     def tier_list(request: Request, hide_5cost: str | None = None) -> HTMLResponse:
-        stats = stats_or_none()
+        stats = stats_or_none(request)
         hide_five = hide_five_choice(request, hide_5cost)
         comps = visible_comps(stats, hide_five)
         tiers: dict[str, list[dict]] = {t: [] for t in TIER_ORDER}
@@ -170,22 +195,24 @@ def create_app(
 
     @app.get("/comp/{comp_id}", response_class=HTMLResponse)
     def comp_sheet(request: Request, comp_id: str) -> HTMLResponse:
-        stats = stats_or_none()
+        stats = stats_or_none(request)
         comp = next((c for c in (stats or {}).get("comps", []) if c["id"] == comp_id), None)
         if comp is None:
+            if request.query_params.get("elo"):  # not played in the elo just picked: show that elo's comps
+                return RedirectResponse("/", status_code=303)
             raise HTTPException(status_code=404, detail="Unknown comp")
         return templates.TemplateResponse(request, "comp.html", {"stats": stats, "comp": comp, "page": "comps"})
 
     @app.get("/augments", response_class=HTMLResponse)
     def augments(request: Request) -> HTMLResponse:
-        stats = stats_or_none()
+        stats = stats_or_none(request)
         return templates.TemplateResponse(
             request, "augments.html", {"stats": stats, "augments": (stats or {}).get("augments", []), "page": "augments"}
         )
 
     @app.get("/items", response_class=HTMLResponse)
     def items(request: Request, hide_5cost: str | None = None) -> HTMLResponse:
-        stats = stats_or_none()
+        stats = stats_or_none(request)
         hide_five = hide_five_choice(request, hide_5cost)
         gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
         shown = {**stats, "comps": visible_comps(stats, hide_five)} if stats else None
@@ -199,7 +226,7 @@ def create_app(
 
     @app.get("/early", response_class=HTMLResponse)
     def early_game(request: Request, hide_5cost: str | None = None) -> HTMLResponse:
-        stats = stats_or_none()
+        stats = stats_or_none(request)
         hide_five = hide_five_choice(request, hide_5cost)
         guide = (stats or {}).get("early") or {}
         if hide_five and guide.get("boards"):
@@ -226,7 +253,7 @@ def create_app(
 
     @app.get("/picks", response_class=HTMLResponse)
     def early_picks(request: Request, u: list[str] | None = Query(default=None), hide_5cost: str | None = None) -> HTMLResponse:
-        stats = stats_or_none()
+        stats = stats_or_none(request)
         hide_five = hide_five_choice(request, hide_5cost)
         comps = visible_comps(stats, hide_five)
         gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
@@ -251,7 +278,7 @@ def create_app(
 
     @app.get("/me", response_class=HTMLResponse)
     def my_games(request: Request) -> HTMLResponse:
-        stats = stats_or_none()
+        stats = stats_or_none(request)
         gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
         item_icons, champion_icons = icon_index(stats, gamedata)
         return templates.TemplateResponse(
@@ -273,7 +300,7 @@ def create_app(
             request,
             "settings.html",
             {
-                "stats": stats_or_none(),
+                "stats": stats_or_none(request),
                 "settings": settings,
                 "platforms": sorted(PLATFORM_TO_REGION),
                 "saved": saved,
@@ -304,7 +331,7 @@ def create_app(
                 request,
                 "settings.html",
                 {
-                    "stats": stats_or_none(),
+                    "stats": stats_or_none(request),
                     "settings": settings,
                     "platforms": sorted(PLATFORM_TO_REGION),
                     "saved": None,
@@ -339,8 +366,8 @@ def create_app(
         return JSONResponse({"triggered": True})
 
     @app.get("/api/stats")
-    def api_stats() -> JSONResponse:
-        stats = stats_or_none()
+    def api_stats(request: Request) -> JSONResponse:
+        stats = stats_or_none(request)
         if stats is None:
             raise HTTPException(status_code=404, detail="No stats yet: run `autotft update`")
         return JSONResponse(stats)

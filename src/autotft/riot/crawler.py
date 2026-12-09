@@ -1,4 +1,4 @@
-"""Collect recent ranked matches of high-elo players into the local store."""
+"""Collect recent ranked matches of players of every rank, from a minimum tier up, into the local store."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ DIVISIONS = ("I", "II", "III", "IV")
 @dataclass
 class CrawlOptions:
     platforms: Sequence[str] = DEFAULT_PLATFORMS
-    min_tier: str = "DIAMOND"
+    min_tier: str = "GOLD"
     players_per_platform: int = 200
     matches_per_player: int = 10
     max_new_matches_per_platform: int = 1000
@@ -44,27 +44,61 @@ class PlatformReport:
     errors: list[str] = field(default_factory=list)
 
 
-async def collect_players(client: RiotClient, platform: str, min_tier: str, limit: int) -> list[dict]:
-    """Highest-ranked players first: Challenger, Grandmaster, Master, then Diamond I to IV..."""
+def _interleave(groups: Sequence[Sequence[dict]], limit: int) -> list[dict]:
+    """One entry of each group in turn: equal shares, and a short group leaves its share to the others."""
+    out: list[dict] = []
+    queues = [list(g) for g in groups if g]
+    position = 0
+    while queues and len(out) < limit:
+        for queue in list(queues):
+            if position < len(queue):
+                out.append(queue[position])
+                if len(out) >= limit:
+                    break
+            else:
+                queues.remove(queue)
+        position += 1
+    return out
+
+
+async def _apex_players(client: RiotClient, platform: str, tiers: Sequence[str], limit: int) -> list[dict]:
+    """Master and above together, best LP first: Challenger, then Grandmaster, then Master."""
     players: list[dict] = []
-    for tier in tiers_at_or_above(min_tier):
+    for tier in tiers:
         if len(players) >= limit:
             break
-        if tier in APEX_TIERS:
-            entries = await client.league_apex(platform, tier)
-            players.extend(sorted(entries, key=lambda e: e.get("leaguePoints", 0), reverse=True))
-            continue
-        for division in DIVISIONS:
-            page = 1
-            while len(players) < limit:
-                entries = await client.league_entries(platform, tier, division, page)
-                if not entries:
-                    break
-                players.extend(sorted(entries, key=lambda e: e.get("leaguePoints", 0), reverse=True))
-                page += 1
-            if len(players) >= limit:
-                break
-    players = players[:limit]
+        entries = await client.league_apex(platform, tier)
+        players.extend(sorted(entries, key=lambda e: e.get("leaguePoints", 0), reverse=True))
+    return players
+
+
+async def _tier_players(client: RiotClient, platform: str, tier: str) -> list[dict]:
+    """A tier's players across its divisions (I, II, III, IV in turn), from each division's first page."""
+    divisions = []
+    for division in DIVISIONS:
+        entries = await client.league_entries(platform, tier, division, 1)
+        for entry in entries:
+            entry.setdefault("tier", tier)
+        divisions.append(sorted(entries, key=lambda e: e.get("leaguePoints", 0), reverse=True))
+    return _interleave(divisions, sum(len(d) for d in divisions))
+
+
+async def collect_players(client: RiotClient, platform: str, min_tier: str, limit: int) -> list[dict]:
+    """Players of every rank from ``min_tier`` up, so each elo band gets its own games.
+
+    Master and above count as one group (their lobbies mix), each tier below is a group
+    of its own. The groups share ``limit`` equally and the list takes one player of each
+    group in turn, so a cap on new matches still covers every rank.
+    """
+    tiers = tiers_at_or_above(min_tier)
+    apex = [t for t in tiers if t in APEX_TIERS]
+    groups: list[list[dict]] = []
+    if apex:
+        groups.append(await _apex_players(client, platform, apex, limit))
+    for tier in tiers:
+        if tier not in APEX_TIERS:
+            groups.append(await _tier_players(client, platform, tier))
+    players = _interleave(groups, limit)
     for entry in players:
         if not entry.get("puuid") and entry.get("summonerId"):
             summoner = await client.summoner_by_id(platform, entry["summonerId"])

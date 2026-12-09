@@ -169,6 +169,27 @@ def _leads_to(board: Sequence[str], reached: dict[str, int], comps: Sequence[dic
     ]
 
 
+def relink(guide: dict, comps: Sequence[dict]) -> dict:
+    """The same early guide with its boards pointing to these comps (another elo band's)."""
+    boards = []
+    for group in guide.get("boards") or []:
+        relinked = dict(group)
+        for kind in ("cheap", "with_three"):
+            relinked[kind] = [
+                {
+                    **board,
+                    "leads_to": _leads_to(
+                        [u["id"] for u in board.get("units", [])],
+                        {t["id"]: t.get("breakpoint") for t in board.get("traits", [])},
+                        comps,
+                    ),
+                }
+                for board in group.get(kind) or []
+            ]
+        boards.append(relinked)
+    return {**guide, "boards": boards}
+
+
 def _holder_line(holder: dict | None) -> dict | None:
     """Who holds the comp's carry items early, for the "leads to" line."""
     if not holder or holder.get("self"):

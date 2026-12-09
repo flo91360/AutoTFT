@@ -30,6 +30,12 @@ def fake_riot(matches: dict[str, dict], *, euw_players: int = 3):
                     200, json=[{"puuid": f"dia-{i}", "leaguePoints": 50 + i} for i in range(euw_players)]
                 )
             return httpx.Response(200, json=[])
+        if "/entries/EMERALD/" in path:
+            if path.endswith("/I"):
+                return httpx.Response(200, json=[{"puuid": "eme-0", "leaguePoints": 10}, {"puuid": "eme-1", "leaguePoints": 20}])
+            if path.endswith("/II"):
+                return httpx.Response(200, json=[{"puuid": "eme-ii-0", "leaguePoints": 5}])
+            return httpx.Response(200, json=[])
         match = re.search(r"/by-puuid/([^/]+)/ids$", path)
         if match:
             assert host == "europe.api.riotgames.com"
@@ -44,13 +50,21 @@ def fake_riot(matches: dict[str, dict], *, euw_players: int = 3):
     return handler
 
 
-def test_collect_players_goes_down_the_ladder():
-    async def main():
+def test_collect_players_shares_the_ladder_between_tiers():
+    async def main(min_tier: str, limit: int):
         async with fake_riot_client(fake_riot({})) as client:
-            return await collect_players(client, "euw1", "DIAMOND", limit=4)
+            return await collect_players(client, "euw1", min_tier, limit=limit)
 
-    players = asyncio.run(main())
-    assert [p["puuid"] for p in players] == ["chall-1", "master-1", "dia-2", "dia-1"]
+    # One player of each group in turn: Master and above (best LP first), Diamond, Emerald.
+    # Each tier takes its divisions in turn too (Emerald I, then II).
+    players = asyncio.run(main("EMERALD", 7))
+    assert [p["puuid"] for p in players] == ["chall-1", "dia-2", "eme-1", "master-1", "dia-1", "eme-ii-0", "dia-0"]
+    assert {p["puuid"]: p["tier"] for p in players}["eme-ii-0"] == "EMERALD"
+    assert {p["puuid"]: p["tier"] for p in players}["master-1"] == "MASTER"
+
+    # A group without enough players leaves its share to the others.
+    players = asyncio.run(main("DIAMOND", 5))
+    assert [p["puuid"] for p in players] == ["chall-1", "dia-2", "master-1", "dia-1", "dia-0"]
 
 
 def test_crawl_stores_ranked_games_of_the_current_set():

@@ -26,6 +26,23 @@
     {%- endif %}
   </nav>
   <div class="topbar-end">
+    {% if stats and stats.elo and stats.elo.bands | length > 1 %}
+    <form class="elo-pick" method="get" action="{{ request.url.path }}" data-autosubmit title="Rank of the games behind every page: that rank and above">
+      {%- for key, value in request.query_params.multi_items() if key != 'elo' %}
+      <input type="hidden" name="{{ key }}" value="{{ value }}">
+      {%- endfor %}
+      <label>
+        <span class="elo-label">Games</span>
+        <select name="elo" aria-label="Show the games of this rank and above">
+          {%- for band in stats.elo.bands %}
+          <option value="{{ band.tier | lower }}" title="{{ band.matches | number }} games"{% if band.tier == stats.elo.tier %} selected{% endif %}{% if not band.available and band.tier != stats.elo.tier %} disabled{% endif %}>
+            {{- band.label }}{% if band.note %} ({{ band.note }}){% endif %}</option>
+          {%- endfor %}
+        </select>
+      </label>
+      <button class="btn ghost small" type="submit" data-js-hide>Show</button>
+    </form>
+    {% endif %}
     {% if stats %}
     {% set state = 'running' if upd.state == 'running' else ('error' if upd.state == 'error' else ('fresh' if stats.generated_at is fresh else 'stale')) %}
     <a class="data-status {{ state }}" href="/settings#data"
@@ -40,7 +57,7 @@
       <span class="ds-when">{% if upd.state == 'running' %}updating…{% else %}updated <time datetime="{{ stats.generated_at }}" data-ago>{{ stats.generated_at | ago }}</time>{% endif %}</span>
     </a>
     {%- if upd.auto and upd.state != 'running' %}
-    <button class="btn ghost small update-now" type="button" data-update-now title="Fetch the latest high-elo games now">
+    <button class="btn ghost small update-now" type="button" data-update-now title="Fetch the latest ranked games now">
       <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M13.6 2.4v3.8H9.8l1.5-1.5A4.6 4.6 0 1 0 12.6 9h1.6a6.2 6.2 0 1 1-1.8-5.4z"/></svg>
       <span>Update now</span>
     </button>
@@ -74,7 +91,7 @@
     {% if upd.state == 'error' %}
     <p class="bad">The update failed (see the red banner above). Fix it on the <a href="/settings">Settings</a> page; AutoTFT tries again by itself.</p>
     {% else %}
-    <p>The first update is running: it downloads the game data and a first batch of high-elo games.
+    <p>The first update is running: it downloads the game data and a first batch of ranked games, from Gold to Challenger.
     With a development key (100 requests every 2 minutes) this takes about 10 minutes. Leave AutoTFT open:
     this page refreshes by itself when the tier list is ready.</p>
     <p class="progress"><span class="spinner" aria-hidden="true"></span><span data-progress>{{ upd.progress or 'Starting…' }}</span></p>

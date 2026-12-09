@@ -54,7 +54,8 @@ class Settings:
     # Optional: in a cloud session the key can be injected by a network proxy instead.
     api_key: str | None = None
     platforms: tuple[str, ...] = DEFAULT_PLATFORMS
-    min_tier: str = "DIAMOND"
+    # Lowest rank whose games are collected; the pages' elo menu goes from Challenger down to it.
+    min_tier: str = "GOLD"
     locale: str = "en_us"
     cdragon_channel: str = "latest"
     # Your own account, for the "My games" page: Name#TAG and the platform it plays on.
@@ -73,7 +74,12 @@ class Settings:
 
     @property
     def stats_path(self) -> Path:
+        """Stats of the default elo band (Diamond+ when it has enough games)."""
         return self.data_dir / "stats.json"
+
+    def band_stats_path(self, tier: str) -> Path:
+        """Stats of another elo band: ``stats-master.json`` holds the Master+ games."""
+        return self.data_dir / f"stats-{tier.lower()}.json"
 
     @property
     def status_path(self) -> Path:
