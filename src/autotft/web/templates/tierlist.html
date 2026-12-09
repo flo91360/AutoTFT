@@ -5,7 +5,7 @@
 <header class="page-head">
   <div>
     <h1>Comps</h1>
-    <p class="sub">Best average place first, from {{ stats.matches | number }} high-elo games. Each line shows the final board,
+    <p class="sub">Best average place first, from {{ stats.matches | number }} {{ stats.elo.label if stats.elo else 'high-elo' }} games. Each line shows the final board,
     the items on the key units, and who holds them early.</p>
   </div>
 </header>

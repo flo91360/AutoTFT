@@ -285,6 +285,24 @@ class Store:
         ).fetchall()
         return {region: n for region, n in rows}
 
+    def player_tiers(
+        self, set_number: int, *, queue_id: int = RANKED_TFT_QUEUE_ID, patches: Iterable[str] | None = None
+    ) -> Iterator[tuple[str, str]]:
+        """``(match_id, tier)`` for each player of a kept game whose rank AutoTFT knows."""
+        query = (
+            "SELECT b.match_id, p.tier FROM boards b JOIN matches m ON m.match_id = b.match_id "
+            "JOIN players p ON p.puuid = b.puuid "
+            "WHERE m.kept = 1 AND m.set_number = ? AND m.queue_id = ? AND p.tier IS NOT NULL"
+        )
+        params: list = [set_number, queue_id]
+        if patches is not None:
+            patch_list = list(patches)
+            if not patch_list:
+                return
+            query += f" AND m.patch IN ({','.join('?' * len(patch_list))})"
+            params.extend(patch_list)
+        yield from self.conn.execute(query, params)
+
     def iter_boards(
         self, set_number: int, *, queue_id: int = RANKED_TFT_QUEUE_ID, patches: Iterable[str] | None = None
     ) -> Iterator[Board]:

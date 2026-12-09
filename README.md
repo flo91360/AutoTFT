@@ -1,8 +1,14 @@
 # AutoTFT
 
 A personal Teamfight Tactics coach. AutoTFT builds its own meta statistics from the
-official Riot API, groups the final boards of high-elo ranked games into comps, and
+official Riot API, groups the final boards of ranked games into comps, and
 shows a tier list and comp sheets on a local web page you keep open on a second screen.
+
+The **Games** menu at the top of every page picks the rank of the games behind the stats:
+Challenger, Grandmaster+, Master+, Diamond+ (the default), Emerald+, Platinum+ or Gold+.
+"Master+" keeps the games played at Master, Grandmaster and Challenger. AutoTFT remembers
+the choice. A rank with fewer than 100 games, or with no games of its own yet, is listed
+but greyed out.
 
 The tier list opens with the **10 comps to learn first**, then shows each comp's average
 placement with its **95% margin of error**, its units with their usual star level and its
@@ -17,7 +23,7 @@ in-game Team Planner (the game accepts it even mid-game).
 
 Every comp also names the **early item holder**: the cheap champion that should hold the main
 carry's items until you find the carry, so the items win rounds in stages 2 and 3. It is picked
-from the finished high-elo games (a cheap unit seen with the same kind of items as the carry, not
+from the finished games (a cheap unit seen with the same kind of items as the carry, not
 tank items), the synergies it shares with the carry and the comp, and how often it stays on the
 final board. The tier list shows it on each card, the comp sheet explains why, and the Early game
 page adds it to the comps each board leads to. A 1 or 2-cost carry simply holds its own items.
@@ -99,8 +105,8 @@ Useful options for `update` and `crawl`:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--platforms` | `euw1,kr,na1` | Servers to collect from; each has its own rate limit |
-| `--min-tier` | `DIAMOND` | Lowest ranked tier included |
-| `--players` | `200` | Players per server, highest-ranked first |
+| `--min-tier` | `GOLD` | Lowest ranked tier whose games are collected (and the last entry of the Games menu) |
+| `--players` | `200` | Players per server, shared equally between Master+ and each tier below |
 | `--per-player` | `10` | Recent games per player |
 | `--max-matches` | `1000` | New matches per server and per run |
 | `--days` | `10` | Ignore games older than this |
@@ -167,8 +173,14 @@ are over.
    a new patch starts at that moment, games are dated against it, and later updates only
    collect games of that patch. The more often AutoTFT updates, the closer the patch start.
    If Riot puts the TFT patch number back in its data, AutoTFT uses it as the label.
-3. **Matches** (`autotft crawl`): Challenger to Diamond players from TFT-LEAGUE-V1, their
-   recent ranked games from TFT-MATCH-V1, stored in `data/autotft.sqlite`.
+3. **Matches** (`autotft crawl`): players from TFT-LEAGUE-V1, from Challenger down to
+   `--min-tier` (Gold by default), and their recent ranked games from TFT-MATCH-V1, stored
+   in `data/autotft.sqlite`. Master and above count as one group (best LP first), each tier
+   below as another (its four divisions in turn); the groups share the players equally and
+   take turns, so every rank gets its games even when `--max-matches` cuts the run short.
+   Riot's match data has no rank: a game's rank is the middle rank of the collected players
+   who played in it (the lower one when two are in the middle), as matchmaking puts
+   players of the same level together.
 4. **Stats** (`autotft stats`): the newest patch is used alone once it has 300 games;
    before that the previous patch fills in, and the page says so. Each final board is
    tagged with its main carry (most items) and main trait, frequent pairs become comps,
@@ -179,8 +191,12 @@ are over.
    S is surely better than 4.0, A surely better than average, B and C the unsure middle,
    D surely worse. The leveling plan compares each comp's final level with the other
    boards at the same placement, since winners end higher just by living longer.
-   Results go to `data/stats.json`.
-5. **Web app** (`autotft serve`): reads `stats.json` on every page load.
+   This runs once for each rank of the Games menu that has enough games: the default
+   (Diamond+) goes to `data/stats.json`, the others to `data/stats-<rank>.json`
+   (`stats-master.json` holds the Master+ games). My games and its coach always compare
+   your games with the Diamond+ games.
+5. **Web app** (`autotft serve`): reads the stats of the rank picked in the Games menu
+   on every page load.
 
 ### Set 19 (Prismatic Tour) notes
 
