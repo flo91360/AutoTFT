@@ -95,6 +95,11 @@ class Settings:
     def me_path(self) -> Path:
         return self.data_dir / "me.json"
 
+    @property
+    def augment_stats_path(self) -> Path:
+        """Augment win rates from outside Riot's match data: the Augments page's tier list."""
+        return self.data_dir / "augment_stats.json"
+
     @classmethod
     def from_env(cls, env_file: Path | None = Path(".env")) -> "Settings":
         file_values = load_dotenv(env_file) if env_file else {}

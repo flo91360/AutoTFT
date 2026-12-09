@@ -86,6 +86,16 @@ document.querySelectorAll("input[data-filter]").forEach((input) => {
   });
   if (input.value) apply();
 });
+// Links to another view of the same list (the augments at another stage) keep the search typed.
+document.querySelectorAll("a[data-keep-search]").forEach((link) => {
+  link.addEventListener("click", () => {
+    const box = document.querySelector(`input[data-filter="${link.dataset.keepSearch}"]`);
+    const url = new URL(link.href, location.href);
+    if (box && box.value.trim()) url.searchParams.set("q", box.value.trim());
+    else url.searchParams.delete("q");
+    link.href = url.toString();
+  });
+});
 // "/" jumps to the search box, as on most sites.
 document.addEventListener("keydown", (event) => {
   if (event.key !== "/" || event.target.closest("input, textarea, select")) return;

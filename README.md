@@ -17,8 +17,8 @@ and the three items built most often on them. Comps sharing a carry are grouped 
 **variants** under the best one. The **Hide comps with a 5-cost carry** button
 hides the comps that depend on hitting a 5-cost unit, on the tier list, the Items page and the Early
 game page; AutoTFT remembers the choice. Each comp sheet adds the core and flex units, the
-carry's full item table, the components to hold early, a leveling plan, the augments
-that fit the comp, and a **Team Planner code** you copy and paste into the
+carry's full item table, the components to hold early, a leveling plan, the trait augments
+of the comp with their tier, and a **Team Planner code** you copy and paste into the
 in-game Team Planner (the game accepts it even mid-game).
 
 Every comp also names the **early item holder**: the cheap champion that should hold the main
@@ -28,30 +28,44 @@ tank items), the synergies it shares with the carry and the comp, and how often 
 final board. The tier list shows it on each card, the comp sheet explains why, and the Early game
 page adds it to the comps each board leads to. A 1 or 2-cost carry simply holds its own items.
 
-The **Augments** page is a guide to **every augment of the set** (345 in Set 19), with a search
-by the English name or by the name the game shows (French by default, see `AUTOTFT_GAME_LOCALE`;
-accents optional, commas to look up several at once) and each text in either language:
+The **Augments** page is a **tier list of the augments**, whatever the comp: each augment
+gets a tier from S to D from its average place when players take it, against the average
+augment's (a third of a place better or more is S, within a tenth of a place is B, a third
+worse or more is D). Each tile gives the augment's icon, its name as the game shows it
+(French by default, see `AUTOTFT_GAME_LOCALE`) with the English one under it, and its average
+place; hovering it shows its text in either language, its top 4 and win rates and its
+number of games. Offered three augments? Type them in the search, commas between them, in
+French or in English, accents optional: only those three stay, in their tiers. Tabs give the
+tiers at each pick (2-1, 3-2, 4-2) when the source has them, since gold and XP are worth more
+at 2-1. Augments under 30 games are listed apart without a tier, and a small sample is pulled
+toward the average before it gets one.
 
-- **Trait augments** (Circlets, Crowns, Prismatic Tours and the trait's own augments) come
-  grouped by trait, with the tier list comps that play the trait (active on at least half of
-  their final boards), best first, and the number of units they usually field.
-- **Hero augments**, the ones that turn a cheap champion into a carry ("Your strongest Sett
-  becomes an Attack Fighter..."), are measured. Riot's match data does not list augments, but
-  these champions only hold damage items when they carry: the final boards where the champion
-  holds at least two damage items (Thief's Gloves left out, its items are random) are almost
-  always games with the augment. Each card gives the augment's text, its average place with
-  margin and tier, the items that go on the hero, the board and traits around it, and the
-  closest comps of the tier list. A comp sheet whose comp often hosts a hero augment says so at
-  the top.
-- **The others** are sorted by the first thing their text gives: Economy, Levels, Rerolls,
-  Champions, Items, Emblems, Combat, More augments, Other. Economy and Levels name the best
-  comps that level up, Rerolls and Champions the best reroll comps.
+Riot's match data stopped saying which augments players take in Set 13, so the numbers come
+from another source, saved as `augment_stats.json` in the data folder:
 
-Since Riot's games no longer say which augments players took, the page links to MetaTFT for
-the win rate of each augment. Each comp sheet lists the augments that fit it: the trait
-augments of the traits it plays and the kinds of augments its game plan uses most. It is a
-static guide, prepared from Data Dragon's texts and finished games: nothing reads a game in
-progress.
+```json
+{"source": "MetaTFT", "url": "https://www.metatft.com/augments", "fetched_at": "2026-12-09T15:00:00+00:00",
+ "rank": "Emerald+", "patch": "16.24", "games": 812345,
+ "augments": [{"id": "DA_19_AimHigh", "name": "Aim High", "avg_placement": 4.31, "games": 51234,
+               "top4_rate": 0.55, "win_rate": 0.14,
+               "by_stage": {"2-1": {"avg_placement": 4.28, "games": 20111}}}]}
+```
+
+Only `augments`, each with a name (English or in the game's language) or a Data Dragon id
+and an average place, is required. Without that file the page lists every augment of the set
+with its text, without tiers. Each comp sheet shows the tier of the trait augments of the
+traits it plays, and links each kind of augment its game plan likes (Economy, Levels,
+Rerolls...) to the tier list, filtered.
+
+**Hero augments**, the ones that turn a cheap champion into a carry ("Your strongest Sett
+becomes an Attack Fighter..."), are also measured from AutoTFT's own games: Riot's match data
+does not list augments, but these champions only hold damage items when they carry, so the
+final boards where the champion holds at least two damage items (Thief's Gloves left out, its
+items are random) are almost always games with the augment. Their cards, under the tier list,
+give the augment's average place with margin and tier, the items that go on the hero, the
+board and traits around it, and the closest comps of the tier list. A comp sheet whose comp
+often hosts a hero augment says so at the top. Augment win rates are static data, available
+before the game, which Riot's TFT policy allows: nothing reads a game in progress.
 
 Every page reads the same way, so the useful part shows at a glance: each champion is a portrait
 framed in its cost color with its usual stars, the main carry has a gold frame, item icons sit
@@ -229,8 +243,8 @@ are over.
 - CommunityDragon has no Set 19 game data (its TFT section only has the Unreal client's
   images), so names come from Data Dragon and traits from match boards (see above).
 - Match payloads carry neither a patch number (`game_version` is
-  `TFT Unreal Version ?.?.?.?`) nor the augments players picked: the Augments page is a
-  guide built from Data Dragon's texts, with measured results for the hero augments only.
+  `TFT Unreal Version ?.?.?.?`) nor the augments players picked: the augment tier list takes
+  its numbers from `augment_stats.json`, and only the hero augments are measured from games.
 - Two 5-cost champions are both named Akali: the pages call them "Akali (K/DA)" and
   "Akali (True Damage)".
 - Team Planner codes use the v2 format since Set 18 (`02` + ten 3-digit hex indexes + set).
@@ -247,4 +261,4 @@ uv run pytest
 Settings can also come from environment variables: `AUTOTFT_DATA_DIR`,
 `AUTOTFT_PLATFORMS`, `AUTOTFT_MIN_TIER`, `AUTOTFT_LOCALE`, `AUTOTFT_CDRAGON_CHANNEL`, `AUTOTFT_RIOT_ID`, `AUTOTFT_MY_PLATFORM`,
 and `AUTOTFT_GAME_LOCALE`: the language of your game client (`fr_fr` by default, `en_us` for none),
-in which the Augments page also shows and searches the augment names and texts.
+in which the Augments page shows the augment names first and searches them.

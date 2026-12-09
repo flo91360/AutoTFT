@@ -162,7 +162,7 @@
 
     {% if fits and (fits.traits or fits.categories) %}
     <section class="panel aug-fit">
-      <h2>Augments that fit <span class="muted">a guide from the texts, not measured</span></h2>
+      <h2>Augments that fit <span class="muted">{{ 'with their tier in the augment tier list' if fits_rated else 'a guide from the texts' }}</span></h2>
       {% for t in fits.traits %}
       <div class="aug-fit-row">
         {{ trait(t, count=t.units, active=True) }}
@@ -170,9 +170,9 @@
       </div>
       {% endfor %}
       {% if fits.categories %}
-      <p class="small">{{ comp.plan.summary }}: the {% for c in fits.categories %}<a href="/augments#{{ c.key }}">{{ c.title }}</a>{{ ' and ' if loop.revindex == 2 else (', ' if not loop.last) }}{% endfor %} augments help this plan most.</p>
+      <p class="small">{{ comp.plan.summary }}: the {% for c in fits.categories %}<a href="/augments?q={{ c.title | urlencode }}">{{ c.title }}</a>{{ ' and ' if loop.revindex == 2 else (', ' if not loop.last) }}{% endfor %} augments help this plan most.</p>
       {% endif %}
-      <p class="muted small">{% if heroes %}Its hero augments are at the top of the sheet. {% endif %}<a href="/augments">All augments</a> ·
+      <p class="muted small">{% if heroes %}Its hero augments are at the top of the sheet. {% endif %}<a href="/augments">Augment tier list</a> ·
       <a href="{{ metatft_url }}" target="_blank" rel="noopener">augment win rates on MetaTFT &nearr;</a></p>
     </section>
     {% endif %}
