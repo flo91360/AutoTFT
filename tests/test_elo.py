@@ -104,6 +104,7 @@ def test_stats_for_each_elo_band(data_dir):
     assert default["matches"] == 60 and default["sources"]["min_tier"] == "DIAMOND"
     assert gold["elo"]["tier"] == "GOLD" and gold["matches"] == 120 and gold["sources"]["min_tier"] == "GOLD"
     assert gold["elo"]["bands"] == default["elo"]["bands"]
+    assert default["heroes"] == gold["heroes"] == []  # no hero augment in the test set
     assert [b["tier"] for b in default["elo"]["bands"] if b["available"]] == ["DIAMOND", "GOLD"]
     # The coach always compares with the Diamond+ games.
     assert default["coach_baseline"]["1"]["boards"] == gold["coach_baseline"]["1"]["boards"] == 60

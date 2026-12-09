@@ -114,6 +114,24 @@ def weighted_jaccard(units: Iterable[str], freq: dict[str, float]) -> float:
     return inside / denominator if denominator else 0.0
 
 
+def match_comp(
+    board: Board, comps: Sequence[dict], gamedata: GameData | None, options: ClusterOptions = ClusterOptions()
+) -> dict | None:
+    """The described comp (a stats ``comps`` entry) this board belongs to, the way the clustering
+    assigns boards: the closest unit profile, with a bonus for the same carry; ``None`` when off-meta."""
+    units = [u.character_id for u in core_units(board, gamedata)]
+    carry = find_carry(board, gamedata)
+    best, best_score = None, options.assign_threshold
+    for comp in comps:
+        profile = {u["id"]: u["frequency"] for u in comp.get("units", [])}
+        score = weighted_jaccard(units, profile)
+        if carry and comp.get("carry") and comp["carry"]["id"] == carry:
+            score += options.carry_bonus
+        if score >= best_score:
+            best, best_score = comp, score
+    return best
+
+
 def profile_similarity(a: dict[str, float], b: dict[str, float]) -> float:
     keys = set(a) | set(b)
     upper = sum(max(a.get(k, 0.0), b.get(k, 0.0)) for k in keys)

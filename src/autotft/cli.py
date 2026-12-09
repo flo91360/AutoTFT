@@ -19,6 +19,7 @@ from autotft.coach import COACH_TIER, baselines_from_store
 from autotft.me import RiotIdError, analyze_my_games, fetch_my_games, load_cache, save_json, save_me
 from autotft.meta.early import early_guide, relink
 from autotft.meta.elo import at_or_above, band_index, band_label, default_band, elo_bands, in_band, lobby_tiers
+from autotft.meta.heroes import hero_augments
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
 from autotft.planner import decode_team, encode_team
 from autotft.riot.client import RiotApiError, RiotClient
@@ -187,6 +188,7 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         if early is None:
             early = early_guide(gamedata, stats["comps"])
         stats["early"] = early if tier == default else relink(early, stats["comps"])
+        stats["heroes"] = hero_augments(band_boards, gamedata, stats["comps"])
         path = settings.stats_path if tier == default else settings.band_stats_path(tier)
         save_stats(stats, path)
         written.add(path)

@@ -58,6 +58,7 @@ class Augment:
     name: str
     icon: str | None = None
     associated_traits: tuple[str, ...] = ()
+    description: str | None = None  # Data Dragon's text, e.g. what a hero augment does to its champion
 
 
 @dataclass

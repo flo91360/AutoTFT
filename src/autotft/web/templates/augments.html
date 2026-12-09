@@ -1,16 +1,93 @@
 {% extends "base.html" %}
-{% from "_macros.html" import place %}
+{% from "_macros.html" import champ, comp_link, explain, hero_role, item, place, tier, trait, unit %}
 {% block title %}AutoTFT · Augments{% endblock %}
 {% block content %}
 <header class="page-head">
   <div>
-    <h1>Augments by average placement</h1>
+    <h1>{% if heroes %}Hero augments{% else %}Augments by average placement{% endif %}</h1>
+    {% if heroes %}
+    <p class="sub">Each hero augment turns a cheap champion into a carry. Here is how it does, the items it takes and the board
+    around it, from the {{ stats.elo.label if stats.elo else 'ranked' }} games where that champion carries. Best first.</p>
+    {% else %}
     <p class="sub">Across all comps. By stage: 2-1 is the first pick, 3-2 the second, 4-2 the third. Click a column to sort.</p>
+    {% endif %}
   </div>
 </header>
-{% if not augments %}
-<p class="notice">No augment data: Riot's match data for this set does not list the augments players picked.</p>
-{% else %}
+
+{% if heroes %}
+{% call explain("How these are measured") %}
+<p>Riot's match data does not say which augments a player took. These champions normally play as cheap tanks and only
+hold damage items (Infinity Edge, Jeweled Gauntlet, Guinsoo's Rageblade...) when they carry, which is what their hero
+augment makes them do. So each card counts the final boards where the champion holds at least two damage items: almost
+always a game with the augment. A champion holding Thief's Gloves is left out, since the items that come with the
+gloves are random.</p>
+<p>The average place comes with its 95% margin of error and the same tiers as the comps. Under 10 games, a card
+shows what was seen without a verdict. "Closest comps" are the tier list comps these boards match.</p>
+{% endcall %}
+
+<div class="hero-grid">
+  {% for h in heroes %}
+  <article class="panel hero-card{{ ' few' if not h.enough }}" id="{{ h.id }}">
+    <header class="hero-head">
+      <span class="hero-icon" data-initials="{{ h.name | initials }}">
+        {%- if h.icon %}<img src="{{ h.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
+      </span>
+      <div class="hero-title">
+        <h2>{{ h.name }}</h2>
+        <p>{{ champ(h.champion) }}{% if h.role %} {{ hero_role(h.role) }}{% endif %}</p>
+      </div>
+      <div class="hero-score">
+        {% if h.enough %}
+        {{ tier(h.tier, meaning=tier_meaning[h.tier]) }}
+        {{ place(h.avg_placement, h.margin) }}
+        {% elif h.games %}
+        <span class="muted">{{ h.games }} game{{ 's' if h.games != 1 }}: too few to judge</span>
+        {% else %}
+        <span class="muted">Not seen yet</span>
+        {% endif %}
+      </div>
+    </header>
+    {% if h.description %}<p class="hero-desc">{{ h.description }}</p>{% endif %}
+    {% if h.games %}
+    <dl class="hero-facts">
+      <div><dt>Games</dt><dd>{{ h.games | number }}</dd></div>
+      <div><dt>Top 4</dt><dd>{{ h.top4_rate | percent }}</dd></div>
+      <div><dt>Win</dt><dd>{{ h.win_rate | percent }}</dd></div>
+      {% if h.stars %}<div><dt>{{ h.champion.name }}</dt><dd>{{ h.stars }}-star{% if h.three_star_rate and h.stars != 3 %} ({{ h.three_star_rate | percent }} 3-star){% endif %}</dd></div>{% endif %}
+    </dl>
+    <div class="hero-row">
+      <h3>Items on {{ h.champion.name }}</h3>
+      <div class="hero-items">
+        {% for i in h['items'] %}<span class="hero-item">{{ item(i) }}<small>{{ i.share | percent }}</small></span>{% endfor %}
+      </div>
+    </div>
+    <div class="hero-row">
+      <h3>Board around it</h3>
+      <div class="units">
+        {{ unit(h.champion, stars_n=h.stars, items=h['items'][:3], carry=True, note='hero') }}
+        {%- for u in h.units %}{{ unit(u, note=u.share | percent) }}{% endfor %}
+      </div>
+    </div>
+    {% if h.traits %}
+    <div class="hero-row">
+      <h3>Traits</h3>
+      <div class="traits">{% for t in h.traits %}{{ trait(t, t.count, active=True, title=(t.share | percent) ~ ' of these games') }}{% endfor %}</div>
+    </div>
+    {% endif %}
+    {% if h.comps %}
+    <div class="hero-row">
+      <h3>Closest comps</h3>
+      <div class="hero-comps">{% for c in h.comps %}{{ comp_link(c, extra=(c.share | percent) ~ ' of these games') }}{% endfor %}</div>
+    </div>
+    {% endif %}
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if augments %}
+{% if heroes %}<h2 class="section-gap">All augments by average placement</h2>{% endif %}
 <div class="toolbar">
   <label class="search">
     <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6.8 1.5a5.3 5.3 0 0 1 4.2 8.5l3.5 3.5-1.1 1.1-3.5-3.5a5.3 5.3 0 1 1-3.1-9.6zm0 1.6a3.7 3.7 0 1 0 0 7.4 3.7 3.7 0 0 0 0-7.4z"/></svg>
@@ -36,5 +113,7 @@
 </table>
 </div>
 <p class="no-match" data-filter-empty="augments">No augment matches this search.</p>
+{% elif not heroes %}
+<p class="notice">No augment data: Riot's match data for this set does not list the augments players picked.</p>
 {% endif %}
 {% endblock %}

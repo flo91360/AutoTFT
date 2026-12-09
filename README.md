@@ -28,6 +28,15 @@ tank items), the synergies it shares with the carry and the comp, and how often 
 final board. The tier list shows it on each card, the comp sheet explains why, and the Early game
 page adds it to the comps each board leads to. A 1 or 2-cost carry simply holds its own items.
 
+The **Augments** page covers the set's **hero augments**, the ones that turn a cheap champion
+into a carry ("Your strongest Sett becomes an Attack Fighter..."). Riot's match data does not
+list augments, but these champions only hold damage items when they carry: the final boards
+where the champion holds at least two damage items (Thief's Gloves left out, its items are
+random) are almost always games with the augment. Each card gives the augment's text, its
+average place with margin and tier, the items that go on the hero, the board and traits around
+it, and the closest comps of the tier list. A comp sheet whose comp often hosts a hero augment
+says so at the top.
+
 Every page reads the same way, so the useful part shows at a glance: each champion is a portrait
 framed in its cost color with its usual stars, the main carry has a gold frame, item icons sit
 under the units that hold them, and each average placement comes with its margin of error on a
