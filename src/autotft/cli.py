@@ -23,6 +23,7 @@ from autotft.me import RiotIdError, analyze_my_games, fetch_my_games, load_cache
 from autotft.meta.early import early_guide, relink
 from autotft.meta.elo import at_or_above, band_index, band_label, default_band, elo_bands, in_band, lobby_tiers
 from autotft.meta.heroes import hero_augments
+from autotft.meta.metatft import REFRESH_AFTER, refresh_augment_tiers
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
 from autotft.planner import decode_team, encode_team
 from autotft.riot.client import RiotApiError, RiotClient
@@ -81,9 +82,16 @@ def add_missing_local_names(settings: Settings) -> bool:
         return False
 
 
-def start_local_names(settings: Settings) -> threading.Thread:
-    """Run :func:`add_missing_local_names` in the background, so the page opens at once."""
-    thread = threading.Thread(target=add_missing_local_names, args=(settings,), name="autotft-names", daemon=True)
+def refresh_augments_at_start(settings: Settings) -> None:
+    """At start: the augment names seen in game if an older AutoTFT saved none, and MetaTFT's
+    augment tier list if none was read in the last hours (an update reads it anyway)."""
+    add_missing_local_names(settings)
+    refresh_augment_tiers(settings.augment_stats_path, max_age=REFRESH_AFTER, language=settings.game_locale)
+
+
+def start_augments_refresh(settings: Settings) -> threading.Thread:
+    """Run :func:`refresh_augments_at_start` in the background, so the page opens at once."""
+    thread = threading.Thread(target=refresh_augments_at_start, args=(settings,), name="autotft-augments", daemon=True)
     thread.start()
     return thread
 
@@ -240,6 +248,8 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
 
 def run_update(settings: Settings, args: argparse.Namespace) -> int:
     gamedata = _load_or_fetch_gamedata(settings, refresh=True)
+    # MetaTFT's augment tier list; a failure never stops the update.
+    refresh_augment_tiers(settings.augment_stats_path, language=settings.game_locale)
     asyncio.run(_crawl(settings, args, gamedata))
     code = cmd_stats(settings, args)
     if code == 0 and settings.riot_id:
@@ -357,7 +367,7 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
 
     from autotft.web.app import create_app
 
-    start_local_names(settings)
+    start_augments_refresh(settings)
     updater = None
     if args.update_every > 0:
         updater = make_updater(settings, args.update_every)

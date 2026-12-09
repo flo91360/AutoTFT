@@ -1,23 +1,31 @@
 """The augment tier list: how good each augment is, whatever the comp.
 
-Riot's match data stopped listing the augments players take in Set 13, so the numbers
-come from another source, saved in ``augment_stats.json``::
+Riot's match data stopped listing the augments players take in Set 13, so the tiers come
+from another source, saved in ``augment_stats.json``. Either the source gives the tiers
+(MetaTFT's tier list, ``autotft.meta.metatft``)::
 
-    {"source": "MetaTFT", "url": "https://...", "fetched_at": "2026-12-09T15:00:00+00:00",
-     "rank": "Emerald+", "patch": "16.24", "games": 812345,
-     "augments": [{"id": "DA_19_AimHigh", "name": "Aim High", "avg_placement": 4.31,
-                   "games": 51234, "top4_rate": 0.55, "win_rate": 0.14,
-                   "by_stage": {"2-1": {"avg_placement": 4.28, "games": 20111}}}]}
+    {"source": "MetaTFT", "kind": "tier list", "by": "MetaTFT's esports team",
+     "url": "https://...", "fetched_at": "2026-12-09T15:00:00+00:00", "updated_at": "...",
+     "augments": [{"id": "DA_TheDrop", "tier": "S", "rarity": "Silver",
+                   "tags": ["combat"], "rounds": ["2-1"]}]}
 
-Only ``augments``, with a name (or id) and an average place each, is needed. A tier
-compares the augment's average place with the average augment's at the same stage:
-the choice in game is always between augments offered together.
+or it gives numbers, and the tier compares the augment's average place with the average
+augment's at the same stage, since the choice in game is always between augments offered
+together::
+
+    {"source": "...", "augments": [{"id": "DA_19_AimHigh", "name": "Aim High",
+     "avg_placement": 4.31, "games": 51234, "top4_rate": 0.55, "win_rate": 0.14,
+     "by_stage": {"2-1": {"avg_placement": 4.28, "games": 20111}}}]}
+
+Each augment needs a Data Dragon id or a name (English or in the game's language), and a
+tier or an average place.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 from collections.abc import Iterable
 from pathlib import Path
@@ -35,8 +43,11 @@ TIER_MEANING = {
     "C": "a tenth to a third of a place worse than the average augment",
     "D": "a third of a place worse than the average augment, or more",
 }
+# The same letters when the source gives the tiers (a tier list kept by players, not numbers).
+LIST_MEANING = {"S": "the best augments", "A": "strong", "B": "fine", "C": "weak", "D": "avoid them"}
 PRIOR_GAMES = 50.0  # a small sample is pulled toward the average augment
 MIN_GAMES = 30  # fewer games: listed apart, without a tier
+RARITY_ORDER = {"Silver": 0, "Gold": 1, "Prismatic": 2}  # in a tier without numbers: as in game, then by name
 
 
 def load_augment_stats(path: Path) -> dict | None:
@@ -115,24 +126,45 @@ def _baseline(found: list[tuple[float, int | None]]) -> float:
     return sum(avg for avg, _ in found) / len(found)
 
 
+def _name_from_id(augment_id: str) -> str:
+    """``Hundred Percent Chance Of Slay`` from ``DA_19_HundredPercentChanceOfSlay``."""
+    words = re.sub(r"^(?:TFT\d*_)?(?:DA_)?(?:\d+_)?", "", augment_id)
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|_", " ", words).strip() or augment_id
+
+
 def _bare_entry(row: dict) -> dict:
-    """An augment the game data does not know: what the source says about it."""
-    name = str(row.get("name") or row.get("id"))
+    """An augment the game data does not know (yet): what the source says about it."""
+    text = {key: row.get(key) if isinstance(row.get(key), str) else None
+            for key in ("local_name", "description", "local_description")}
+    name = str(row.get("name") or _name_from_id(str(row.get("id"))))
     return {
         "id": str(row.get("id") or name_key(name)),
         "name": name,
-        "local_name": None,
         "icon": row.get("icon"),
-        "description": row.get("description"),
-        "local_description": None,
-        "search": fold(name),
+        **text,
+        "search": fold(" ".join(n for n in (name, text["local_name"]) if n)),
     }
+
+
+def _given_tier(row: dict) -> str | None:
+    tier = row.get("tier")
+    return tier if tier in TIER_ORDER else None
+
+
+def _offered_at(row: dict, stage: str) -> bool:
+    """Whether the game offers the augment at ``stage``; ``True`` when the source does not say."""
+    rounds = row.get("rounds")
+    return not isinstance(rounds, list) or not rounds or stage in rounds
+
+
+def _strings(value: object) -> list[str]:
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
 
 
 def augment_tier_list(source: dict | None, entries: Iterable[dict], stage: str | None = None) -> dict:
     """The augments of ``source`` by tier, best first (``entries`` are the augment guide's: names
     in both languages, icons, texts); then those with too few games, and the game data's
-    augments that the source has no numbers for."""
+    augments that the source does not rate. At a ``stage``, only the augments offered then."""
     entries = list(entries)
     by_id = {e["id"]: e for e in entries}
     by_name: dict[str, dict] = {}
@@ -143,51 +175,77 @@ def augment_tier_list(source: dict | None, entries: Iterable[dict], stage: str |
     rows = [r for r in (source or {}).get("augments") or [] if isinstance(r, dict)]
     stage = stage if stage in STAGES else None
 
-    found: list[tuple[dict, dict]] = []
+    found: list[tuple[dict, dict, str | None, dict | None]] = []
     seen: set[str] = set()
     for row in rows:
-        numbers = _numbers(row, stage)
-        if numbers is None or not (row.get("id") or row.get("name")):
+        given, numbers = _given_tier(row), _numbers(row, stage)
+        if (given is None and numbers is None) or not (row.get("id") or row.get("name")):
             continue
         entry = by_id.get(row.get("id")) or by_name.get(name_key(row.get("name"))) or _bare_entry(row)
         if entry["id"] in seen:  # listed twice: the first one counts
             continue
         seen.add(entry["id"])
-        found.append((entry, numbers))
+        if stage and given and numbers is None and not _offered_at(row, stage):
+            continue  # rated, but the game does not offer it at this stage
+        found.append((entry, row, given, numbers))
 
-    baseline = _baseline([(float(n["avg_placement"]), _games(n)) for _, n in found])
+    baseline = _baseline([(float(n["avg_placement"]), _games(n)) for *_, n in found if n is not None])
     tiers: dict[str, list[dict]] = {t: [] for t in TIER_ORDER}
     few: list[dict] = []
-    for entry, numbers in found:
-        avg, games = float(numbers["avg_placement"]), _games(numbers)
-        score = shrunk_mean(avg * games, games, baseline, PRIOR_GAMES) if games else avg
+    for entry, row, given, numbers in found:
+        tags = _strings(row.get("tags"))
         rated = {
             **entry,
-            "avg_placement": avg,
-            "delta": score - baseline,
-            "games": games,
-            "top4_rate": _rate(numbers, "top4_rate"),
-            "win_rate": _rate(numbers, "win_rate"),
-            "tier": None,
+            "search": " ".join([entry["search"], *tags]),
+            "rarity": row.get("rarity") if row.get("rarity") in RARITY_ORDER else None,
+            "tags": tags,
+            "rounds": [r for r in _strings(row.get("rounds")) if r in STAGES],
+            "avg_placement": None,
+            "delta": None,
+            "games": None,
+            "top4_rate": None,
+            "win_rate": None,
+            "tier": given,
         }
-        if games is not None and games < MIN_GAMES:
-            few.append(rated)
-            continue
-        rated["tier"] = tier_of(rated["delta"])
+        if numbers is not None:
+            avg, games = float(numbers["avg_placement"]), _games(numbers)
+            score = shrunk_mean(avg * games, games, baseline, PRIOR_GAMES) if games else avg
+            rated.update(
+                avg_placement=avg,
+                delta=score - baseline,
+                games=games,
+                top4_rate=_rate(numbers, "top4_rate"),
+                win_rate=_rate(numbers, "win_rate"),
+            )
+            if given is None and games is not None and games < MIN_GAMES:
+                few.append(rated)
+                continue
+            rated["tier"] = given or tier_of(rated["delta"])
         tiers[rated["tier"]].append(rated)
-    for group in tiers.values():  # in a tier, by the average place shown
-        group.sort(key=lambda r: (r["avg_placement"], r["delta"], fold(r["name"])))
+    for group in tiers.values():  # in a tier: by the average place shown, or as in game
+        group.sort(key=_tier_order)
     few.sort(key=lambda r: fold(r["name"]))
     unseen = sorted((e for e in entries if e["id"] not in seen), key=lambda e: fold(e["name"]))
-    rated = sum(len(group) for group in tiers.values())
+    rated_count = sum(len(group) for group in tiers.values())
     return {
         "tiers": tiers,
         "few": few,
         "unseen": unseen,
-        "rated": rated,
-        "measured": rated + len(few),
+        "rated": rated_count,
+        "measured": rated_count + len(few),
+        "kind": "tier list" if any(given for _, _, given, _ in found) else "stats",
         "baseline": baseline,
         "stage": stage,
-        "stages": [s for s in STAGES if any(_numbers(r, s) for r in rows)],
+        "stages": [s for s in STAGES if any(_numbers(r, s) or s in _strings(r.get("rounds")) for r in rows)],
         "localized": any(e.get("local_name") for e in entries),
     }
+
+
+def _tier_order(rated: dict) -> tuple:
+    avg = rated["avg_placement"]
+    return (
+        avg if avg is not None else 9.0,
+        rated["delta"] if rated["delta"] is not None else 0.0,
+        RARITY_ORDER.get(rated["rarity"], len(RARITY_ORDER)),
+        fold(rated["name"]),
+    )

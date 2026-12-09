@@ -156,7 +156,7 @@ def test_page_without_numbers(settings, gamedata):
     with_augments(gamedata).save(settings.gamedata_path)
     assert 'href="/augments"' in text(client.get("/"))
     page = text(client.get("/augments"))
-    assert "Until AutoTFT has them, here are all the augments of the set" in page
+    assert "AutoTFT could not read it yet. Until then, here are all the augments of the set" in " ".join(page.split())
     every = section(page, "no-numbers")
     assert "All augments" in every and every.count('<li class="aug-tile') == len(AUGMENTS) + 1
     assert 'id="tier-S"' not in page and "How the tiers work" not in page

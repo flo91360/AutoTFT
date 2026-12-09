@@ -151,21 +151,28 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
 </aside>
 {%- endmacro %}
 
-{#- An augment of the tier list: icon, its name in the game's language first, its average place;
-    its text and numbers show on hover or focus. -#}
+{#- An augment of the tier list: icon (framed by rarity), its name in the game's language first, its
+    average place when the source has numbers; its text and facts show on hover or focus. -#}
 {% macro augment_tile(a, baseline=None) -%}
 <li class="aug-tile{{ ' tier-' ~ a.tier if a.tier }}" id="aug-{{ a.id }}" data-filter-item="aug" data-search="{{ a.search }}" tabindex="0">
-  <span class="aug-icon" data-initials="{{ a.name | initials }}">
+  <span class="aug-icon{{ ' rar-' ~ (a.rarity | lower) if a.rarity }}" data-initials="{{ a.name | initials }}">
     {%- if a.icon %}<img src="{{ a.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
   </span>
   <span class="aug-tile-name"><b>{{ a.local_name or a.name }}</b>{% if a.local_name %}<small>{{ a.name }}</small>{% endif %}</span>
   {%- if a.avg_placement %}<span class="aug-tile-place">{{ a.avg_placement | placement }}</span>{% endif %}
-  {%- if a.description or a.local_description or a.avg_placement %}
+  {%- if a.description or a.local_description or a.avg_placement or a.rarity or a.tags %}
   <span class="aug-pop" role="tooltip">
     {%- if a.description or a.local_description %}
     <span class="aug-pop-text" data-lang-group>
       {%- if a.description %}<span data-lang="en">{{ a.description }}</span>{% endif %}
       {%- if a.local_description %}<span data-lang="local" hidden>{{ a.local_description }}</span>{% endif %}
+    </span>
+    {%- endif %}
+    {%- if a.rarity or a.rounds or a.tags %}
+    <span class="aug-pop-stats">
+      {%- if a.rarity %}<span><b>{{ a.rarity }}</b></span>{% endif %}
+      {%- if a.rounds %}<span>Offered at {{ a.rounds | join(', ') }}</span>{% endif %}
+      {%- if a.tags %}<span>{{ a.tags | map('capitalize') | join(' · ') }}</span>{% endif %}
     </span>
     {%- endif %}
     {%- if a.avg_placement %}
@@ -185,7 +192,7 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
 {#- An augment on a comp sheet: icon and name; the text shows on hover. -#}
 {% macro augment_chip(a) -%}
 <a class="aug-chip" href="/augments#aug-{{ a.id }}" title="{{ a.name }}{% if a.local_name %} · {{ a.local_name }}{% endif %}{% if a.description %}: {{ a.description }}{% endif %}">
-  {%- if a.tier %}{{ tier(a.tier, meaning=augment_tier_meaning[a.tier]) }}{% endif %}
+  {%- if a.tier %}{{ tier(a.tier, meaning='its tier in the augment tier list') }}{% endif %}
   <span class="aug-icon small" data-initials="{{ a.name | initials }}">
     {%- if a.icon %}<img src="{{ a.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
   </span>
