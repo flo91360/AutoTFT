@@ -14,6 +14,7 @@ from pathlib import Path
 from autotft.gamedata.models import GameData
 from autotft.meta.boards import Board
 from autotft.meta.comps import ClusterOptions, Comp, cluster_boards, is_capstone, item_count, playable_units
+from autotft.meta.openers import attach_openers
 from autotft.planner import PlannerCodeError, encode_team
 
 AVERAGE_PLACEMENT = 4.5
@@ -505,6 +506,7 @@ def build_stats(
     described = [describe_comp(c, len(boards), gamedata, options, names, baseline) for c in comps]
     described.sort(key=lambda c: (safe_placement(c), -c["games"]))
     group_variants(described)
+    attach_openers(described, boards, gamedata)
     learn_first = [c["id"] for c in described if not c.get("variant_of")][: options.learn_first]
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

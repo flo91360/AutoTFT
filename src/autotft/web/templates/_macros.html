@@ -46,3 +46,30 @@
 <span class="muted">No Team Planner code</span>
 {% endif %}
 {%- endmacro %}
+
+{% macro opener_unit(u, groups) -%}
+<span class="opener-unit{{ ' kept' if u.keep }}">
+  {{- portrait(u) -}}
+  {%- if u.holds %}{% set g = groups[0 if u.holds == 'carry' else 1] if groups | length > (0 if u.holds == 'carry' else 1) else none %}
+  {%- if g and g['items'] %}<span class="holds" title="Holds {{ g.unit.name }}'s items early">{{ item(g['items'][0], show_name=False) }}</span>{% endif %}
+  {%- endif -%}
+</span>
+{%- endmacro %}
+
+{% macro early_items(groups) -%}
+<ul class="early-items">
+{% for g in groups %}
+  <li>
+    Items for {{ champ(g.unit) }} {% for i in g['items'] %}{{ item(i, show_name=False) }}{% endfor %} &rarr;
+    {% if not g.early %}
+    <span class="muted">no cheap champion uses them well, so hold the components until {{ g.unit.name }} comes.</span>
+    {% elif g.early[0].id == g.unit.id %}
+    straight on {{ g.unit.name }}, who stays in the comp{% if g.early | length > 1 %} (or early on {{ g.early[1:] | map(attribute='name') | join(' or ') }}){% endif %}.
+    {% else %}
+    early on {% for e in g.early %}{{ champ(e) }}{% if e.keep %}<small class="muted"> (stays)</small>{% endif %}{{ ' or ' if not loop.last }}{% endfor %},
+    {% if g.early[0].keep %}then keep it or move them when {{ g.unit.name }} comes.{% else %}then sell it to give them to {{ g.unit.name }}.{% endif %}
+    {% endif %}
+  </li>
+{% endfor %}
+</ul>
+{%- endmacro %}

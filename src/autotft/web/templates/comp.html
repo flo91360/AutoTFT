@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, item, key_unit, planner %}
+{% from "_macros.html" import champ, item, key_unit, planner, opener_unit, early_items %}
 {% block title %}AutoTFT · {{ comp.name }}{% endblock %}
 {% block content %}
 <p><a href="/">&larr; All comps</a></p>
@@ -37,6 +37,28 @@
   </p>
   {% endif %}
 </section>
+
+{% if comp.openers and comp.openers.levels %}
+<section id="early" class="openers">
+  <h2>Early game</h2>
+  <p class="muted">Boards that lead to this comp, level by level. Outlined units stay in the final comp; an item
+  badge shows who holds the items early. Riot's data only has final boards, so these boards are built from the
+  synergies, this comp's units and the items each champion usually holds, not measured.</p>
+  <div class="opener-levels">
+  {% for lv in comp.openers.levels %}
+    <div class="opener-level">
+      <div class="opener-head"><strong>Level {{ lv.level }}</strong> <span class="muted">around {{ lv.stage }}</span></div>
+      <div class="opener-units">{% for u in lv.units %}{{ opener_unit(u, comp.openers['items']) }}{% endfor %}</div>
+      <p class="early-traits">{% for t in lv.traits %}<span class="trait{{ ' active-trait' if t.final }}"{% if t.final %} title="Also in the final comp"{% endif %}>{{ t.count }} {{ t.name }}</span>{% endfor %}</p>
+    </div>
+  {% endfor %}
+  </div>
+  {% if comp.openers['items'] %}
+  <h3>Who holds the items early</h3>
+  {{ early_items(comp.openers['items']) }}
+  {% endif %}
+</section>
+{% endif %}
 
 {% if comp.key_units %}
 <section>

@@ -225,3 +225,20 @@ td { font-variant-numeric: tabular-nums; }
 .early-board .small { margin: 0; }
 .synergy-map td { vertical-align: middle; }
 .partner { display: inline-block; background: var(--panel-2); border-left: 3px solid var(--cost-1); border-radius: 6px; padding: 2px 8px; margin: 2px 6px 2px 0; font-size: 13px; }
+
+/* Openers: early boards of a comp, level by level */
+.opener-levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 12px; }
+.opener-level { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.opener-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
+.opener-units { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.opener-unit { position: relative; display: inline-flex; }
+.opener-unit.kept .portrait img { outline: 2px solid var(--good); outline-offset: 1px; }
+.opener-unit .holds { position: absolute; top: -6px; right: -6px; }
+.opener-unit .holds .item { padding: 0; background: none; }
+.opener-unit .holds img { width: 20px; height: 20px; border: 1px solid var(--accent); border-radius: 4px; }
+.early-items { padding-left: 18px; }
+.early-items li { margin: 8px 0; line-height: 2; }
+.openers-table { width: 100%; max-width: none; }
+.openers-table td { vertical-align: middle; }
+.openers-table .holder-line { white-space: nowrap; line-height: 2; }
+.openers-table .champ { margin-right: 4px; }

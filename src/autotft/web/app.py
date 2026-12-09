@@ -79,6 +79,9 @@ def _same_origin(request: Request) -> bool:
     return urlparse(origin).netloc == request.headers.get("host")
 
 
+OPENERS_SHOWN = 15  # comps listed with their opener on the Early game page
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -151,7 +154,14 @@ def create_app(
     def early_game(request: Request) -> HTMLResponse:
         stats = stats_or_none()
         guide = (stats or {}).get("early") or {}
-        return templates.TemplateResponse(request, "early.html", {"stats": stats, "guide": guide, "page": "early"})
+        openers = [
+            c
+            for c in (stats or {}).get("comps", [])
+            if not c.get("variant_of") and c.get("tier") in ("S", "A", "B") and (c.get("openers") or {}).get("levels")
+        ][:OPENERS_SHOWN]
+        return templates.TemplateResponse(
+            request, "early.html", {"stats": stats, "guide": guide, "openers": openers, "page": "early"}
+        )
 
     @app.get("/me", response_class=HTMLResponse)
     def my_games(request: Request) -> HTMLResponse:

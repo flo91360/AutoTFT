@@ -1,11 +1,33 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ %}
+{% from "_macros.html" import champ, item, early_items %}
 {% block title %}AutoTFT · Early game{% endblock %}
 {% block content %}
-<h1>Early game: synergies of cheap champions</h1>
-<p class="muted lead">How to combine 1 and 2-cost champions (and a 3-cost from an orb or a box) into boards that
-activate the most synergies with the fewest units. Riot's data only has final boards, so these boards are ranked by
-the synergies they activate, not by measured win rates. Prepare them before the game, then follow your shop and items.</p>
+<h1>Early game</h1>
+<p class="muted lead">What to play at stages 2 and 3: the opener of each good comp, then how to combine 1 and 2-cost
+champions (and a 3-cost from an orb or a box) into boards that activate the most synergies with the fewest units.
+Riot's data only has final boards, so these boards are built from the synergies, not measured win rates. Prepare them
+before the game, then follow your shop and items.</p>
+{% if openers %}
+<section id="openers">
+  <h2>Opener of each comp</h2>
+  <p class="muted">The level-4 board (around 2-1) that leads to each good comp, and who holds its items early. Open a comp
+  for its boards at levels 5, 6 and 7.</p>
+  <table class="openers-table">
+    <thead><tr><th>Comp</th><th>Level 4</th><th>Items early</th></tr></thead>
+    <tbody>
+    {% for comp in openers %}
+      <tr>
+        <td class="nowrap"><span class="tier-chip tier-{{ comp.tier }}">{{ comp.tier }}</span> <a href="/comp/{{ comp.id }}#early">{{ comp.name }}</a></td>
+        <td>{% for u in comp.openers.levels[0].units %}{{ champ(u) }}{% endfor %}</td>
+        <td class="small">{% for g in comp.openers['items'] if g.early %}<div class="holder-line">{% for i in g['items'][:2] %}{{ item(i, show_name=False) }}{% endfor %} {{ g.unit.name }}:
+          {% if g.early[0].id == g.unit.id %}on {{ g.unit.name }} from the start{% else %}on {{ g.early[0].name }}{% if g.early | length > 1 %} or {{ g.early[1].name }}{% endif %}{% endif %}</div>{% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
 {% if not guide.boards %}
 <p class="muted">No early game guide yet: it is built with the next update (<code>autotft update</code>, or <strong>Update now</strong> at the top).</p>
 {% else %}
@@ -26,6 +48,8 @@ the synergies they activate, not by measured win rates. Prepare them before the 
   <a href="#map">Synergy map</a>
   <a href="#traits">Traits</a>
 </nav>
+
+
 
 {% for size in guide.boards %}
 <section id="size-{{ size.size }}">

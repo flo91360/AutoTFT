@@ -81,7 +81,15 @@ builds a Team Planner code, `autotft planner-code --decode <code>` reads one.
 
 ### Early game
 
-The **Early game** page shows how to combine 1 and 2-cost champions (and a 3-cost from an orb or
+Each comp sheet has an **Early game** section, like the openers of comp sites: one board per level
+(4 at 2-1, 5 at 2-5, 6 at 3-2, 7 at 3-5) that leads to the comp, chosen together so each level
+keeps most of the one before, and who holds the items early. The boards mix the synergies of cheap
+champions with the comp's own units (outlined: they stay). The item holders come from the items
+each champion holds across all the games: a cheap champion that usually wears the carry's items
+(weighted by how much each item says about a role, so Thief's Gloves counts little) takes them
+until the carry shows up. The Early game page lists the level-4 opener of every good comp.
+
+The **Early game** page also shows how to combine 1 and 2-cost champions (and a 3-cost from an orb or
 a box) into strong stage 2 and 3 boards: the best boards of 4, 5 and 6 units by the synergies they
 activate, the units that can stand in for each other, the meta comps each board leads to, a
 synergy map of every cheap champion and the traits that are easiest to activate early. Riot's
