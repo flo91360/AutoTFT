@@ -75,7 +75,7 @@ def _classify(api_name: str, composition: tuple[str, ...]) -> str:
     return "completed"
 
 
-def _plain_text(text: object) -> str | None:
+def plain_text(text: object) -> str | None:
     """Data Dragon texts may hold markup (``<br>``, ``<b>``): keep the words only."""
     if not isinstance(text, str) or not text.strip():
         return None
@@ -141,7 +141,7 @@ def parse_ddragon(
             api_name,
             str(raw.get("name") or api_name),
             image_url(version, "tft-augment", (raw.get("image") or {}).get("full")),
-            description=_plain_text(raw.get("description")),
+            description=plain_text(raw.get("description")),
         )
         for api_name, raw in augments_raw.items()
     }
@@ -196,7 +196,7 @@ def fetch_augment_texts(client: httpx.Client, locale: str, version: str | None =
     response.raise_for_status()
     data = response.json().get("data") or {}
     return {
-        api_name: (str(raw.get("name") or api_name), _plain_text(raw.get("description")))
+        api_name: (str(raw.get("name") or api_name), plain_text(raw.get("description")))
         for api_name, raw in data.items()
         if isinstance(raw, dict)
     }

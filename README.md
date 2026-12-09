@@ -28,34 +28,44 @@ tank items), the synergies it shares with the carry and the comp, and how often 
 final board. The tier list shows it on each card, the comp sheet explains why, and the Early game
 page adds it to the comps each board leads to. A 1 or 2-cost carry simply holds its own items.
 
-The **Augments** page is a **tier list of the augments**, whatever the comp: each augment
-gets a tier from S to D from its average place when players take it, against the average
-augment's (a third of a place better or more is S, within a tenth of a place is B, a third
-worse or more is D). Each tile gives the augment's icon, its name as the game shows it
-(French by default, see `AUTOTFT_GAME_LOCALE`) with the English one under it, and its average
-place; hovering it shows its text in either language, its top 4 and win rates and its
-number of games. Offered three augments? Type them in the search, commas between them, in
-French or in English, accents optional: only those three stay, in their tiers. Tabs give the
-tiers at each pick (2-1, 3-2, 4-2) when the source has them, since gold and XP are worth more
-at 2-1. Augments under 30 games are listed apart without a tier, and a small sample is pulled
-toward the average before it gets one.
+The **Augments** page is a **tier list of the augments**, whatever the comp, from S (the best
+augments) to D (avoid them). Each tile gives the augment's icon, framed by its rarity (silver,
+gold, prismatic), and its name as the game shows it (French by default, see
+`AUTOTFT_GAME_LOCALE`) with the English one under it; hovering it shows its text in either
+language, the picks it is offered at and its kind (economy, items, combat...). Offered three
+augments? Type them in the search, commas between them, in French or in English, accents
+optional: only those three stay, in their tiers. Tabs (2-1, 3-2, 4-2) keep the augments the
+game offers at that pick.
 
-Riot's match data stopped saying which augments players take in Set 13, so the numbers come
-from another source, saved as `augment_stats.json` in the data folder:
+The tiers are [MetaTFT](https://www.metatft.com/augments)'s augment tier list, kept by its
+esports team. Riot's match data stopped saying which augments players take in Set 13, and
+MetaTFT no longer publishes augment win rates, only this list. AutoTFT reads it at each
+update, and when the app starts with a copy over 12 hours old. MetaTFT has no public API:
+AutoTFT reads the addresses its own pages read (`api-hc.metatft.com` for the tier list,
+`data.metatft.com` for each augment's rarity, picks, names and text), for personal use, and
+the list stays MetaTFT's work. If they change, the update goes on and the last copy stays.
+The copy is `augment_stats.json` in the data folder:
 
 ```json
-{"source": "MetaTFT", "url": "https://www.metatft.com/augments", "fetched_at": "2026-12-09T15:00:00+00:00",
- "rank": "Emerald+", "patch": "16.24", "games": 812345,
- "augments": [{"id": "DA_19_AimHigh", "name": "Aim High", "avg_placement": 4.31, "games": 51234,
-               "top4_rate": 0.55, "win_rate": 0.14,
-               "by_stage": {"2-1": {"avg_placement": 4.28, "games": 20111}}}]}
+{"source": "MetaTFT", "url": "https://www.metatft.com/augments", "kind": "tier list",
+ "by": "MetaTFT's esports team", "set": "TFTSet19", "updated_at": "2026-12-09T01:32:13.205Z",
+ "fetched_at": "2026-12-09T15:48:01+00:00",
+ "augments": [{"id": "DA_CalculatedLoss", "tier": "S", "name": "Calculated Loss",
+               "local_name": "Défaite planifiée", "rarity": "Gold", "tags": ["econ"], "rounds": ["2-1"],
+               "description": "After losing your combat, gain 2 gold and a free Shop reroll."}]}
 ```
 
-Only `augments`, each with a name (English or in the game's language) or a Data Dragon id
-and an average place, is required. Without that file the page lists every augment of the set
-with its text, without tiers. Each comp sheet shows the tier of the trait augments of the
-traits it plays, and links each kind of augment its game plan likes (Economy, Levels,
-Rerolls...) to the tier list, filtered.
+Only `augments`, each with a Data Dragon id or a name and a `tier`, is required; the names
+and texts fill in the augments Data Dragon does not list yet. A list kept for another set is
+not shown. The file may also hold numbers instead of tiers (each augment's `avg_placement`
+and `games`, optionally `top4_rate`, `win_rate` and `by_stage` for each pick): the page then
+gives the tiers itself, from the average place against the average augment's (a third of a
+place better or more is S, within a tenth of a place is B), lists augments under 30 games
+apart, and pulls a small sample toward the average first. Without the file, the page lists
+every augment of the set with its text, without tiers. Each comp sheet shows the tier of the
+trait augments of the traits it plays, and links each kind of augment its game plan likes
+(Economy, Levels, Rerolls...) to the tier list, filtered. A tier list is static data,
+published before any game, which Riot's TFT policy allows.
 
 **Hero augments**, the ones that turn a cheap champion into a carry ("Your strongest Sett
 becomes an Attack Fighter..."), are also measured from AutoTFT's own games: Riot's match data
@@ -235,7 +245,9 @@ are over.
    (Diamond+) goes to `data/stats.json`, the others to `data/stats-<rank>.json`
    (`stats-master.json` holds the Master+ games). My games and its coach always compare
    your games with the Diamond+ games.
-5. **Web app** (`autotft serve`): reads the stats of the rank picked in the Games menu
+5. **Augment tiers** (`autotft update`, and at start when the copy is over 12 hours old):
+   MetaTFT's augment tier list, saved to `data/augment_stats.json` (see Augments above).
+6. **Web app** (`autotft serve`): reads the stats of the rank picked in the Games menu
    on every page load.
 
 ### Set 19 (Prismatic Tour) notes
@@ -243,8 +255,8 @@ are over.
 - CommunityDragon has no Set 19 game data (its TFT section only has the Unreal client's
   images), so names come from Data Dragon and traits from match boards (see above).
 - Match payloads carry neither a patch number (`game_version` is
-  `TFT Unreal Version ?.?.?.?`) nor the augments players picked: the augment tier list takes
-  its numbers from `augment_stats.json`, and only the hero augments are measured from games.
+  `TFT Unreal Version ?.?.?.?`) nor the augments players picked: the augment tier list is
+  MetaTFT's (see above), and only the hero augments are measured from games.
 - Two 5-cost champions are both named Akali: the pages call them "Akali (K/DA)" and
   "Akali (True Damage)".
 - Team Planner codes use the v2 format since Set 18 (`02` + ten 3-digit hex indexes + set).

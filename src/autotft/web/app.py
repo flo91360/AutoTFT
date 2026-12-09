@@ -21,6 +21,7 @@ from autotft import __version__
 from autotft.config import TIER_ORDER as RANKED_TIERS, Settings, save_dotenv
 from autotft.gamedata.models import GameData
 from autotft.me import RiotIdError, load_me, split_riot_id
+from autotft.meta.augment_tiers import LIST_MEANING as AUGMENT_LIST_MEANING
 from autotft.meta.augment_tiers import MIN_GAMES as AUGMENT_MIN_GAMES
 from autotft.meta.augment_tiers import TIER_MEANING as AUGMENT_TIER_MEANING
 from autotft.meta.augment_tiers import augment_tier_list, load_augment_stats, measured_source
@@ -135,6 +136,7 @@ def create_app(
     templates.env.tests["fresh"] = fresh
     templates.env.globals["tier_meaning"] = TIER_MEANING
     templates.env.globals["augment_tier_meaning"] = AUGMENT_TIER_MEANING
+    templates.env.globals["list_meaning"] = AUGMENT_LIST_MEANING
     templates.env.globals["version"] = __version__
     # Every page shows the background update's state (running, failed, next run).
     def current_status() -> dict:
@@ -155,9 +157,13 @@ def create_app(
     # The Augments page lists every augment of the game data, even when Riot's games list none.
     templates.env.globals["has_gamedata"] = lambda: settings.gamedata_path.is_file()
 
-    def augment_source(stats: dict | None) -> dict | None:
-        """The augment win rates of the tier list: the saved ones, or AutoTFT's own if Riot's games list augments."""
-        return load_augment_stats(settings.augment_stats_path) or measured_source(stats)
+    def augment_source(stats: dict | None, gamedata: GameData | None) -> dict | None:
+        """The augment tiers or win rates of the tier list: the saved ones (for the set being played),
+        or AutoTFT's own if Riot's games list augments."""
+        saved = load_augment_stats(settings.augment_stats_path)
+        if saved and gamedata and saved.get("set") and saved["set"] != gamedata.set_mutator:
+            saved = None  # read for another set: its augments are not this set's
+        return saved or measured_source(stats)
 
     def stats_or_none(request: Request) -> dict | None:
         """The stats of the elo band picked in the menu; the default band's without a pick or its file."""
@@ -232,7 +238,7 @@ def create_app(
         if gamedata and gamedata.augments:
             guide = augment_guide(gamedata)
             fits = comp_augments(guide, comp)
-            source = augment_source(stats)
+            source = augment_source(stats, gamedata)
             if source:  # each augment's tier, from the Augments page's tier list
                 table = augment_tier_list(source, guide_entries(guide))
                 tiers = {a["id"]: a["tier"] for group in table["tiers"].values() for a in group}
@@ -259,7 +265,7 @@ def create_app(
         stats = stats_or_none(request)
         gamedata = gamedata_or_none()
         guide = augment_guide(gamedata) if gamedata and gamedata.augments else None
-        source = augment_source(stats)
+        source = augment_source(stats, gamedata)
         table = augment_tier_list(source, guide_entries(guide), stage) if source or guide else None
         heroes = (stats or {}).get("heroes", [])
         if guide:  # the hero cards get the names seen in game, for the search

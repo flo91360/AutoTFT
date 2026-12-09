@@ -4,10 +4,19 @@
 {% block content %}
 {%- set bilingual = table and table.localized and language %}
 {%- set measured = table and table.measured %}
+{%- set listed = measured and table.kind == 'tier list' %}
 <header class="page-head">
   <div>
     <h1>Augments</h1>
-    {% if measured %}
+    {% if listed %}
+    <p class="sub">How good each augment is, whatever your comp, in {{ source.source }}'s augment tier list. Offered three
+    augments? Type them in the search, with commas between them, to see them side by side.</p>
+    <p class="aug-source">
+      Tier list kept by <b>{{ source.by or source.source }}</b>
+      {%- if source.updated_at %}, edited <time datetime="{{ source.updated_at }}" data-ago>{{ source.updated_at | ago }}</time>{% endif %}
+      {%- if source.fetched_at %}; AutoTFT read it <time datetime="{{ source.fetched_at }}" data-ago>{{ source.fetched_at | ago }}</time>{% endif %}.
+    </p>
+    {% elif measured %}
     <p class="sub">How good each augment is, whatever your comp: its average place when players take it, against the
     average augment's. Offered three augments? Type them in the search, with commas between them, to see them side by side.</p>
     {% if source %}
@@ -23,16 +32,13 @@
     <p class="sub">Each hero augment turns a cheap champion into a carry. Here is how it does, the items it takes and the board
     around it, from the {{ stats.elo.label if stats.elo else 'ranked' }} games where that champion carries. Best first.</p>
     {% else %}
-    <p class="sub">The tier list of the augments needs their win rates, and Riot's games no longer say which augments
-    players take. Until AutoTFT has them, here are all the augments of the set, with their texts.</p>
+    <p class="sub">The augment tier list comes from MetaTFT at each update, and AutoTFT could not read it yet. Until then,
+    here are all the augments of the set, with their texts.</p>
     {% endif %}
   </div>
   <div class="actions">
-    {% if source and source.url %}
-    <a class="btn ghost" href="{{ source.url }}" target="_blank" rel="noopener">Augment stats on {{ source.source }} &nearr;</a>
-    {% else %}
-    <a class="btn ghost" href="{{ metatft_url }}" target="_blank" rel="noopener">Augment stats on MetaTFT &nearr;</a>
-    {% endif %}
+    <a class="btn ghost" href="{{ (source.url if source and source.url) or metatft_url }}" target="_blank" rel="noopener">
+      {{- 'Tier list on ' if listed else 'Augment stats on ' }}{{ source.source if source and source.url else 'MetaTFT' }} &nearr;</a>
   </div>
 </header>
 
@@ -58,6 +64,17 @@
 
 {% if measured %}
 <div data-filter-hide="aug">
+{% if listed %}
+{% call explain("Where the tiers come from") %}
+<p>These tiers are {{ source.source }}'s augment tier list, kept by {{ source.by or 'its authors' }}. Riot's games no longer
+say which augments players take, and MetaTFT's augments page now shows this tier list rather than win rates. AutoTFT reads
+it again at each update.</p>
+<p>A tier says how good the augment is in most games, whatever your comp. Within a tier, augments come in the game's order
+of rarity (silver, gold, prismatic, as the frame of each icon shows), then by name. Hover an augment, or tab to it, for its
+text and what it gives.{% if table.stages %} At 2-1, 3-2 or 4-2, only the augments the game offers at that pick are listed.{% endif %}</p>
+<p>It is a static table, published before your games: nothing here reads your game.</p>
+{% endcall %}
+{% else %}
 {% call explain("How the tiers work") %}
 <p>Each player takes one augment of the three offered, so the bar to beat is the average augment: {{ table.baseline | placement }}
 on average{% if table.stage %} at {{ table.stage }}{% endif %}. An augment's tier is how far its own average place is from it:</p>
@@ -71,13 +88,14 @@ trait augments look a bit better than they are, since players mostly take them w
 {%- if table.stages %} By stage: 2-1 is the first pick, 3-2 the second, 4-2 the third; gold and XP are worth more at 2-1 than at 4-2.{% endif %}</p>
 <p>It is a static table, from finished games: nothing here reads your game.</p>
 {% endcall %}
+{% endif %}
 </div>
 
 {% for t, group in table.tiers.items() if group %}
 <section class="tier-section aug-tier" id="tier-{{ t }}" data-filter-group="aug">
   <div class="tier-head">
     {{ tier(t, 'mid') }}
-    <span class="meaning">{{ augment_tier_meaning[t] | capitalize }}</span>
+    <span class="meaning">{{ (list_meaning if listed else augment_tier_meaning)[t] | capitalize }}</span>
     <span class="count">{{ group | length }} augment{{ 's' if group | length != 1 }}</span>
   </div>
   <ul class="aug-tiles">{% for a in group %}{{ augment_tile(a, table.baseline) }}{% endfor %}</ul>
@@ -98,7 +116,10 @@ trait augments look a bit better than they are, since players mostly take them w
 {% if table.unseen %}
 <section class="tier-section aug-tier" id="no-numbers" data-filter-group="aug">
   <div class="tier-head">
-    {% if measured %}
+    {% if listed %}
+    <span class="meaning">Not in {{ source.source }}'s tier list</span>
+    <span class="count">{{ table.unseen | length }} augment{{ 's' if table.unseen | length != 1 }}: new, or not rated yet</span>
+    {% elif measured %}
     <span class="meaning">No numbers{{ ' from ' ~ source.source if source }}{{ ' at ' ~ table.stage if table.stage }}</span>
     <span class="count">{{ table.unseen | length }} augment{{ 's' if table.unseen | length != 1 }}: new, or rarely taken</span>
     {% else %}
