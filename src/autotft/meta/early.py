@@ -5,6 +5,10 @@ This guide works from the champions' traits instead: it searches the 1 and 2-cos
 champions (and boards with a 3-cost you might get from an orb or a box) for the boards
 that activate the most synergies with the fewest units, then shows which meta comps each
 board leads to. It is the same static reference for everyone, prepared before the game.
+
+Locked champions (see ``autotft.gamedata.unlocks``) are not in the shop at the start: the
+boards around 2-1 do without them, and later boards may add one (each one more at most),
+ranked after a board as strong without it.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ from dataclasses import dataclass
 from itertools import combinations
 
 from autotft.gamedata.models import GameData
+from autotft.gamedata.unlocks import unlocks_for
 
 # Board size -> most 3-costs allowed: a 3-cost early usually comes from an orb or a box.
 SIZES = {4: 1, 5: 1, 6: 2}
@@ -35,6 +40,7 @@ class _Unit:
     cost: int
     traits: tuple[str, ...]
     icon: str | None
+    locked: bool = False  # starts the game locked: a quest adds it to the shop
 
 
 class _Scorer:
@@ -68,14 +74,15 @@ class _Scorer:
         return value - 0.5 * dead, reached
 
     def rank(self, board: tuple[str, ...]) -> tuple:
-        """Sort key: more synergy, then more room to grow (synergies one unit from their next
-        breakpoint), then cheaper, then by name."""
+        """Sort key: more synergy, then fewer champions to unlock, then more room to grow
+        (synergies one unit from their next breakpoint), then cheaper, then by name."""
         counts = self.counts(board)
         reached = self.active(counts)
         value = sum(0.5 * b for b in reached.values())
         value -= 0.5 * sum(1 for u in board if not any(t in reached for t in self.units[u].traits))
         near = sum(1 for t, n in counts.items() if t in self.breakpoints and (n + 1) in self.breakpoints[t])
-        return (-value, -near, sum(self.units[u].cost for u in board), board)
+        locked = sum(1 for u in board if self.units[u].locked)
+        return (-value, locked, -near, sum(self.units[u].cost for u in board), board)
 
 
 def _synergy_traits(gamedata: GameData, units: Iterable[_Unit]) -> dict[str, tuple[int, ...]]:
@@ -91,11 +98,17 @@ def _synergy_traits(gamedata: GameData, units: Iterable[_Unit]) -> dict[str, tup
 
 
 def _pool(gamedata: GameData) -> dict[str, _Unit]:
+    locked = unlocks_for(gamedata.set_number)
     pool = {}
     for champion in gamedata.champions.values():
         if champion.cost in (1, 2, 3) and champion.traits and gamedata.is_playable(champion.api_name):
             pool[champion.api_name] = _Unit(
-                champion.api_name, champion.name, champion.cost, tuple(champion.traits), champion.icon
+                champion.api_name,
+                champion.name,
+                champion.cost,
+                tuple(champion.traits),
+                champion.icon,
+                champion.api_name in locked,
             )
     return pool
 
@@ -103,6 +116,9 @@ def _pool(gamedata: GameData) -> dict[str, _Unit]:
 def _search(scorer: _Scorer, options: EarlyOptions) -> dict[int, list[tuple[str, ...]]]:
     cheap = sorted(u for u, unit in scorer.units.items() if unit.cost <= 2)
     threes = sorted(u for u, unit in scorer.units.items() if unit.cost == 3)
+    # Around 2-1 nothing is unlocked yet: the first boards use the shop's champions only.
+    open_cheap = [u for u in cheap if not scorer.units[u].locked]
+    open_threes = [u for u in threes if not scorer.units[u].locked]
     results: dict[int, list[tuple[str, ...]]] = {}
 
     def threes_in(board: Iterable[str]) -> int:
@@ -115,9 +131,9 @@ def _search(scorer: _Scorer, options: EarlyOptions) -> dict[int, list[tuple[str,
         return plain[: options.beam] + boxed[: options.beam]
 
     first = min(SIZES)
-    boards: set[tuple[str, ...]] = set(combinations(cheap, first))
-    for rest in combinations(cheap, first - 1):
-        for three in threes:
+    boards: set[tuple[str, ...]] = set(combinations(open_cheap, first))
+    for rest in combinations(open_cheap, first - 1):
+        for three in open_threes:
             boards.add(tuple(sorted((*rest, three))))
     results[first] = keep(boards)
 
@@ -147,7 +163,17 @@ def _leads_to(board: Sequence[str], reached: dict[str, int], comps: Sequence[dic
         if affinity >= 1.5:
             scored.append((affinity + TIER_BONUS[comp["tier"]], -comp.get("avg_placement", 8.0), comp))
     scored.sort(key=lambda s: (s[0], s[1]), reverse=True)
-    return [{"id": c["id"], "name": c["name"], "tier": c["tier"]} for _, _, c in scored[:2]]
+    return [
+        {"id": c["id"], "name": c["name"], "tier": c["tier"], "holder": _holder_line(c.get("early_holder"))}
+        for _, _, c in scored[:2]
+    ]
+
+
+def _holder_line(holder: dict | None) -> dict | None:
+    """Who holds the comp's carry items early, for the "leads to" line."""
+    if not holder or holder.get("self"):
+        return None
+    return {"name": holder["name"], "carry": holder["carry"]}
 
 
 def _describe(scorer: _Scorer, gamedata: GameData, board: tuple[str, ...], comps: Sequence[dict]) -> dict:
@@ -157,21 +183,22 @@ def _describe(scorer: _Scorer, gamedata: GameData, board: tuple[str, ...], comps
 
     # Units that can stand in for one of the board's units and keep every synergy.
     signature = sorted(reached.items())
-    alternatives: dict[str, list[str]] = {}
+    alternatives: dict[str, list[dict]] = {}
     max_threes = SIZES.get(len(board), 1)
+    first = len(board) == min(SIZES)
     for unit in board:
         rest = [u for u in board if u != unit]
         swaps = []
         for other, candidate in scorer.units.items():
-            if other in board:
+            if other in board or (first and candidate.locked):
                 continue
             swapped = (*rest, other)
             if sum(1 for u in swapped if scorer.units[u].cost == 3) > max_threes:
                 continue
             if sorted(scorer.score(swapped)[1].items()) == signature:
                 swaps.append(candidate)
-        swaps.sort(key=lambda c: (c.cost, c.name))
-        alternatives[unit] = [{"name": c.name, "cost": c.cost} for c in swaps[:3]]
+        swaps.sort(key=lambda c: (c.locked, c.cost, c.name))
+        alternatives[unit] = [{"id": c.id, "name": c.name, "cost": c.cost} for c in swaps[:3]]
 
     traits = []
     for trait, breakpoint in sorted(reached.items(), key=lambda kv: (-kv[1], gamedata.trait_name(kv[0]))):
@@ -197,6 +224,7 @@ def _describe(scorer: _Scorer, gamedata: GameData, board: tuple[str, ...], comps
             {"id": u.id, "name": u.name, "cost": u.cost, "icon": u.icon, "or": alternatives.get(u.id, [])}
             for u in units
         ],
+        "locked": [u.id for u in units if u.locked],
         "traits": traits,
         "almost": sorted(almost, key=lambda a: a["name"]),
         "score": round(score, 2),
@@ -296,7 +324,7 @@ def early_guide(gamedata: GameData | None, comps: Sequence[dict] = (), options: 
                     {"name": gamedata.trait_name(t), "first": breakpoints[t][0]} for t in unit.traits if t in breakpoints
                 ],
                 "partners": [
-                    {"name": o.name, "cost": o.cost, "shared": [gamedata.trait_name(t) for t in shared]}
+                    {"id": o.id, "name": o.name, "cost": o.cost, "shared": [gamedata.trait_name(t) for t in shared]}
                     for _, o, shared in partners[: options.partners]
                 ],
             }

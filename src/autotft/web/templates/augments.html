@@ -1,19 +1,31 @@
 {% extends "base.html" %}
+{% from "_macros.html" import place %}
 {% block title %}AutoTFT · Augments{% endblock %}
 {% block content %}
-<h1>Augments by average placement</h1>
-<p class="muted lead">Across all comps. By stage: 2-1 is the first pick, 3-2 the second, 4-2 the third.</p>
+<header class="page-head">
+  <div>
+    <h1>Augments by average placement</h1>
+    <p class="sub">Across all comps. By stage: 2-1 is the first pick, 3-2 the second, 4-2 the third. Click a column to sort.</p>
+  </div>
+</header>
 {% if not augments %}
-<p class="muted">No augment data: Riot's match data for this set does not list the augments players picked.</p>
+<p class="notice">No augment data: Riot's match data for this set does not list the augments players picked.</p>
 {% else %}
+<div class="toolbar">
+  <label class="search">
+    <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6.8 1.5a5.3 5.3 0 0 1 4.2 8.5l3.5 3.5-1.1 1.1-3.5-3.5a5.3 5.3 0 1 1-3.1-9.6zm0 1.6a3.7 3.7 0 1 0 0 7.4 3.7 3.7 0 0 0 0-7.4z"/></svg>
+    <input type="search" placeholder="Find an augment" aria-label="Find an augment" data-filter="augments" autocomplete="off">
+  </label>
+</div>
+<div class="table-wrap">
 <table class="sortable">
   <thead><tr><th>Augment</th><th>Games</th><th>Avg place</th><th>Top 4</th><th>At 2-1</th><th>At 3-2</th><th>At 4-2</th></tr></thead>
   <tbody>
   {% for a in augments %}
-    <tr>
-      <td>{{ a.name }}</td>
-      <td>{{ a.games }}</td>
-      <td>{{ a.avg_placement | placement }}</td>
+    <tr data-filter-item="augments" data-search="{{ a.name | lower }}">
+      <td><b>{{ a.name }}</b></td>
+      <td>{{ a.games | number }}</td>
+      <td data-sort="{{ a.avg_placement }}"><span class="place-value {{ a.avg_placement | place_class }}" style="font-size: 15px">{{ a.avg_placement | placement }}</span></td>
       <td>{{ a.top4_rate | percent }}</td>
       {% for stage in ['2-1', '3-2', '4-2'] %}
       <td>{% if a.by_stage[stage] %}{{ a.by_stage[stage].avg_placement | placement }}{% else %}<span class="muted">–</span>{% endif %}</td>
@@ -22,5 +34,7 @@
   {% endfor %}
   </tbody>
 </table>
+</div>
+<p class="no-match" data-filter-empty="augments">No augment matches this search.</p>
 {% endif %}
 {% endblock %}

@@ -1,4 +1,7 @@
-// Copy Team Planner codes, and sort tables by clicking their headers.
+// AutoTFT pages: small helpers. Every page works without this file; it only adds comfort.
+document.documentElement.classList.add("js");
+
+// Copy Team Planner codes.
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button.copy");
   if (!button) return;
@@ -14,15 +17,17 @@ document.addEventListener("click", async (event) => {
     document.execCommand("copy");
     field.remove();
   }
-  const label = button.textContent;
-  button.textContent = "Copied: paste it in the Team Planner";
+  const label = button.querySelector("span") || button;
+  const text = label.textContent;
+  label.textContent = "Copied: paste it in the Team Planner";
   button.classList.add("done");
   setTimeout(() => {
-    button.textContent = label;
+    label.textContent = text;
     button.classList.remove("done");
   }, 2500);
 });
 
+// Sort tables by clicking their headers.
 document.querySelectorAll("table.sortable").forEach((table) => {
   table.querySelectorAll("th").forEach((th, column) => {
     th.addEventListener("click", () => {
@@ -30,9 +35,10 @@ document.querySelectorAll("table.sortable").forEach((table) => {
       const rows = Array.from(body.rows);
       const ascending = th.dataset.order !== "asc";
       const value = (row) => {
-        const text = row.cells[column].textContent.trim();
-        const number = parseFloat(text.replace("%", ""));
-        return Number.isNaN(number) ? text : number;
+        const cell = row.cells[column];
+        const raw = cell.dataset.sort ?? cell.textContent.trim();
+        const number = parseFloat(String(raw).replace("%", "").replace("+", ""));
+        return Number.isNaN(number) ? String(raw) : number;
       };
       rows.sort((a, b) => {
         const x = value(a), y = value(b);
@@ -40,28 +46,166 @@ document.querySelectorAll("table.sortable").forEach((table) => {
         return ascending ? String(x).localeCompare(String(y)) : String(y).localeCompare(String(x));
       });
       rows.forEach((row) => body.appendChild(row));
+      table.querySelectorAll("th").forEach((other) => delete other.dataset.order);
       th.dataset.order = ascending ? "asc" : "desc";
     });
   });
 });
 
+// Search boxes: <input data-filter="name"> keeps the [data-filter-item="name"] whose
+// data-search contains every word typed, hides the groups left empty, and the
+// [data-filter-hide="name"] blocks while a search is on.
+document.querySelectorAll("input[data-filter]").forEach((input) => {
+  const name = input.dataset.filter;
+  const items = document.querySelectorAll(`[data-filter-item="${name}"]`);
+  const groups = document.querySelectorAll(`[data-filter-group="${name}"]`);
+  const extras = document.querySelectorAll(`[data-filter-hide="${name}"]`);
+  const empty = document.querySelector(`[data-filter-empty="${name}"]`);
+  const apply = () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    items.forEach((item) => {
+      const text = item.dataset.search || item.textContent.toLowerCase();
+      const match = words.every((word) => text.includes(word));
+      item.hidden = !match;
+      if (match) shown += 1;
+    });
+    groups.forEach((group) => {
+      group.hidden = !group.querySelector(`[data-filter-item="${name}"]:not([hidden])`);
+    });
+    extras.forEach((extra) => { extra.hidden = words.length > 0; });
+    if (empty) empty.classList.toggle("shown", shown === 0);
+  };
+  input.addEventListener("input", apply);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { input.value = ""; apply(); }
+  });
+  if (input.value) apply();
+});
+// "/" jumps to the search box, as on most sites.
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "/" || event.target.closest("input, textarea, select")) return;
+  const box = document.querySelector("input[data-filter]");
+  if (box) { event.preventDefault(); box.focus(); }
+});
+
+// Tabs: [data-tabs] holds links to #panel ids; without scripts every panel stays visible.
+const tabSwitchers = new Map(); // panel id -> function that shows it
+document.querySelectorAll("[data-tabs]").forEach((bar) => {
+  const links = Array.from(bar.querySelectorAll("a[href^='#']"));
+  const panels = links.map((link) => document.getElementById(link.getAttribute("href").slice(1))).filter(Boolean);
+  const key = `autotft-tab:${location.pathname}:${bar.dataset.tabs}`;
+  bar.setAttribute("role", "tablist");
+  const show = (id, remember) => {
+    links.forEach((link) => {
+      link.setAttribute("role", "tab");
+      link.setAttribute("aria-selected", link.getAttribute("href") === `#${id}` ? "true" : "false");
+    });
+    panels.forEach((panel) => { panel.hidden = panel.id !== id; });
+    if (remember) {
+      try { localStorage.setItem(key, id); } catch { /* private mode */ }
+    }
+  };
+  panels.forEach((panel) => tabSwitchers.set(panel.id, () => show(panel.id, true)));
+  links.forEach((link) => link.addEventListener("click", (event) => {
+    event.preventDefault();
+    const id = link.getAttribute("href").slice(1);
+    show(id, true);
+    history.replaceState(null, "", `#${id}`);
+  }));
+  let first = panels[0] && panels[0].id;
+  let saved = null;
+  try { saved = localStorage.getItem(key); } catch { /* private mode */ }
+  if (panels.some((p) => p.id === saved)) first = saved;
+  if (first) show(first, false);
+});
+// A link to something inside a hidden tab (an item's row, a component's card) opens that tab first.
+const revealAnchor = (id) => {
+  const target = id && document.getElementById(id);
+  const panel = target && target.closest(".tab-panel");
+  if (panel && panel.hidden && tabSwitchers.has(panel.id)) tabSwitchers.get(panel.id)();
+  return target;
+};
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("a[href^='#']");
+  if (!link || link.closest("[data-tabs]")) return;
+  revealAnchor(decodeURIComponent(link.getAttribute("href").slice(1)));
+});
+if (location.hash) {
+  const id = decodeURIComponent(location.hash.slice(1));
+  if (tabSwitchers.has(id)) tabSwitchers.get(id)();
+  else if (revealAnchor(id)) document.getElementById(id).scrollIntoView();
+}
+
+// Early picks: show the comps as soon as a champion is ticked.
+document.querySelectorAll("form[data-autosubmit]").forEach((form) => {
+  form.addEventListener("change", () => form.requestSubmit ? form.requestSubmit() : form.submit());
+  form.querySelectorAll("[data-js-hide]").forEach((element) => { element.hidden = true; });
+});
+
+// "12 min ago": keep relative times true while the page stays open, and show local times.
+const relative = (date) => {
+  const minutes = (Date.now() - date.getTime()) / 60000;
+  if (minutes < 1) return "just now";
+  if (minutes < 59.5) return `${Math.round(minutes)} min ago`;
+  const hours = minutes / 60;
+  if (hours < 23.5) return `${Math.round(hours)} h ago`;
+  const days = Math.round(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
+};
+const refreshTimes = () => {
+  document.querySelectorAll("time[data-ago]").forEach((element) => {
+    const date = new Date(element.getAttribute("datetime"));
+    if (Number.isNaN(date.getTime())) return;
+    element.textContent = relative(date);
+    element.title = date.toLocaleString();
+  });
+};
+document.querySelectorAll("time[data-local]").forEach((element) => {
+  const date = new Date(element.getAttribute("datetime"));
+  if (Number.isNaN(date.getTime())) return;
+  const options = element.dataset.local === "date"
+    ? { day: "numeric", month: "short" }
+    : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+  element.textContent = date.toLocaleString(undefined, options);
+  element.title = date.toLocaleString();
+});
+refreshTimes();
+setInterval(refreshTimes, 60000);
+
 // "Update now": ask the background updater for a run, then refresh when it is done.
 document.querySelectorAll("[data-update-now]").forEach((button) => {
   button.addEventListener("click", async () => {
     button.disabled = true;
-    button.textContent = "updating…";
-    const response = await fetch("/api/update", { method: "POST" });
+    const label = button.querySelector("span") || button;
+    label.textContent = "Updating…";
+    let response = null;
+    try {
+      response = await fetch("/api/update", { method: "POST" });
+    } catch {
+      // AutoTFT is not answering: let the player try again.
+    }
+    if (!response) {
+      label.textContent = "AutoTFT is not answering";
+      setTimeout(() => { label.textContent = "Update now"; button.disabled = false; }, 4000);
+      return;
+    }
     if (!response.ok) {
-      button.textContent = "auto-update is off";
+      label.textContent = "Auto-update is off";
       return;
     }
     const started = Date.now();
     const poll = async () => {
-      const status = await (await fetch("/api/status")).json();
-      const attempt = status.last_attempt ? Date.parse(status.last_attempt) : 0;
-      if (status.state !== "running" && attempt >= started - 60000) {
-        window.location.reload();
-        return;
+      try {
+        const status = await (await fetch("/api/status")).json();
+        const attempt = status.last_attempt ? Date.parse(status.last_attempt) : 0;
+        if (status.state !== "running" && attempt >= started - 60000) {
+          window.location.reload();
+          return;
+        }
+        if (status.progress) button.title = status.progress;
+      } catch {
+        // the app is restarting: try again
       }
       setTimeout(poll, 5000);
     };

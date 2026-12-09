@@ -1,141 +1,208 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, item, key_unit, planner, opener_unit, early_items %}
+{% from "_macros.html" import champ, early_boards_panel, early_holder, item, lock_icon, place, plan, planner, stars, tier, trait, unit, unlock_warning %}
 {% block title %}AutoTFT · {{ comp.name }}{% endblock %}
 {% block content %}
-<p><a href="/">&larr; All comps</a></p>
+<a class="back" href="/">&larr; All comps</a>
 {% if comp.variant_of %}
 <p class="variant-note">A variant of <a href="/comp/{{ comp.variant_of.id }}">{{ comp.variant_of.name }}</a>, which does better with the same carry.</p>
 {% endif %}
-<div class="sheet-head">
-  <h1><span class="tier-label tier-{{ comp.tier }}">{{ comp.tier }}</span> {{ comp.name }}</h1>
-  {{ planner(comp.planner_code) }}
-</div>
-<dl class="numbers big">
-  <div><dt>Avg place</dt><dd>{{ comp.avg_placement | placement }} <small class="margin">{{ comp.margin | margin }}</small></dd></div>
-  <div><dt>Top 4</dt><dd>{{ comp.top4_rate | percent }}</dd></div>
-  <div><dt>Win</dt><dd>{{ comp.win_rate | percent }}</dd></div>
-  <div><dt>Play rate</dt><dd>{{ comp.play_rate | percent }}</dd></div>
-  <div><dt>Games</dt><dd>{{ comp.games }}</dd></div>
-  <div><dt>Final level</dt><dd>{{ '%.1f' | format(comp.avg_level) }}</dd></div>
-  {% if comp.level_delta is defined %}<div><dt title="Compared with the other boards that finished at the same place">Level vs same place</dt><dd>{{ comp.level_delta | delta }}</dd></div>{% endif %}
-</dl>
-{% if comp.low_sample %}
-<p class="muted">Under {{ 150 }} games: the margin of error is still wide, so this sheet may move a lot.</p>
-{% endif %}
-{% if comp.variants %}
-<p class="variants">Other comps with the same carry:
-  {% for v in comp.variants %}<a href="/comp/{{ v.id }}">{{ v.name }}</a> <span class="muted">({{ v.tier }}, {{ v.avg_placement | placement }} {{ v.margin | margin }}, {{ v.games }} games)</span>{{ ', ' if not loop.last }}{% endfor %}
-</p>
-{% endif %}
 
-<section>
-  <h2>Game plan: {{ comp.plan.summary }}</h2>
-  <p>{{ comp.plan.detail }}</p>
-  {% if comp.key_components %}
-  <p class="components">Components to hold early:
-    {% for c in comp.key_components %}{{ item(c) }}{% endfor %}
-  </p>
-  {% endif %}
-</section>
-
-{% if comp.openers and comp.openers.levels %}
-<section id="early" class="openers">
-  <h2>Early game</h2>
-  <p class="muted">Boards that lead to this comp, level by level. Outlined units stay in the final comp; an item
-  badge shows who holds the items early. Riot's data only has final boards, so these boards are built from the
-  synergies, this comp's units and the items each champion usually holds, not measured.</p>
-  <div class="opener-levels">
-  {% for lv in comp.openers.levels %}
-    <div class="opener-level">
-      <div class="opener-head"><strong>Level {{ lv.level }}</strong> <span class="muted">around {{ lv.stage }}</span></div>
-      <div class="opener-units">{% for u in lv.units %}{{ opener_unit(u, comp.openers['items']) }}{% endfor %}</div>
-      <p class="early-traits">{% for t in lv.traits %}<span class="trait{{ ' active-trait' if t.final }}"{% if t.final %} title="Also in the final comp"{% endif %}>{{ t.count }} {{ t.name }}</span>{% endfor %}</p>
+<header class="page-head">
+  <div>
+    <div class="sheet-title">
+      {{ tier(comp.tier, 'big', tier_meaning[comp.tier]) }}
+      <h1>{{ comp.name }}</h1>
     </div>
-  {% endfor %}
+    <div class="sheet-meta">
+      {{ plan(comp.plan, full=True) }}
+      <span>{{ comp.tier }} tier: {{ tier_meaning[comp.tier] }}</span>
+    </div>
   </div>
-  {% if comp.openers['items'] %}
-  <h3>Who holds the items early</h3>
-  {{ early_items(comp.openers['items']) }}
-  {% endif %}
-</section>
-{% endif %}
+  <div class="actions">{{ planner(comp.planner_code) }}</div>
+</header>
 
-{% if comp.key_units %}
-<section>
-  <h2>Key units</h2>
-  <p class="muted">Usual star level at the end of the game and the three items built most often on each.</p>
-  <div class="key-units wide">
-    {% for k in comp.key_units %}{{ key_unit(k, item_names=True) }}{% endfor %}
+{{ unlock_warning(comp.unlocks) }}
+
+<dl class="kpis">
+  <div class="stat main"><dt>Avg place</dt><dd>{{ place(comp.avg_placement, comp.margin) }}</dd></div>
+  <div class="stat"><dt>Top 4</dt><dd>{{ comp.top4_rate | percent }}</dd></div>
+  <div class="stat"><dt>Win</dt><dd>{{ comp.win_rate | percent }}</dd></div>
+  <div class="stat"><dt>Games</dt><dd>{{ comp.games | number }}{% if comp.low_sample %} <small class="warn-chip" title="Under 150 games: the margin of error is still wide, so this sheet may move a lot">few</small>{% endif %}</dd></div>
+  <div class="stat"><dt>Play rate</dt><dd>{{ comp.play_rate | percent }}</dd></div>
+  <div class="stat"><dt>Final level</dt><dd>{{ '%.1f' | format(comp.avg_level) }}{% if comp.level_delta is defined %} <small title="Compared with the other boards that finished at the same place">{{ comp.level_delta | delta }} vs same place</small>{% endif %}</dd></div>
+</dl>
+
+{{ early_boards_panel(comp) }}
+
+{%- set carry_id = comp.carry.id if comp.carry else None %}
+{%- set held = {} %}
+{%- for k in comp.key_units %}{% if k['items'] %}{% set _ = held.update({k.id: k['items']}) %}{% endif %}{% endfor %}
+{%- if not comp.key_units and comp.carry %}{% set _ = held.update({comp.carry.id: comp.carry['items'][:3]}) %}{% endif %}
+{%- set core = comp.units | selectattr('id', 'in', comp.final_board) | sort(attribute='cost') | list %}
+{%- set flex = comp.units | rejectattr('id', 'in', comp.final_board) | sort(attribute='cost') | list %}
+
+<div class="grid-2">
+  <div class="stack">
+    <section class="panel board-panel">
+      <h2>Final board <span class="muted">level {{ comp.final_board | length }}{% if flex %}, then {{ flex | length }} option{{ 's' if flex | length != 1 }} that come and go{% endif %}</span></h2>
+      <div class="units">
+        {%- for u in core %}{{ unit(u, size='lg', items=held.get(u.id), carry=(u.id == carry_id), note=('%d%%' | format(u.frequency * 100)) if u.frequency < 0.95 else None) }}{% endfor -%}
+        {%- for u in flex %}{{ unit(u, size='lg', items=held.get(u.id), carry=(u.id == carry_id), note='%d%%' | format(u.frequency * 100), extra_class='flex') }}{% endfor -%}
+      </div>
+      <div class="legend">
+        <span><i class="carry"></i> Main carry</span>
+        <span>★ Usual star level</span>
+        <span>Icons under a unit: its usual items</span>
+        <span>%: share of the boards with the unit</span>
+        {% if flex %}<span><i class="flex"></i> Option outside the usual final board</span>{% endif %}
+        {% if comp.units | selectattr('unlock') | list %}<span class="lock-legend">{{ lock_icon() }} Starts the game locked: a quest unlocks it</span>{% endif %}
+      </div>
+    </section>
+
+    {% if comp.key_units %}
+    <section class="panel">
+      <h2>Key units <span class="muted">usual star level and the three items built most often on each</span></h2>
+      <div class="key-list">
+        {% for k in comp.key_units %}
+        <div class="key-unit">
+          <div class="who c{{ k.cost or 0 }}">
+            <span class="face" data-initials="{{ k.name | initials }}">{% if k.icon %}<img src="{{ k.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span>
+            <div>
+              <b>{{ k.name }}</b> {{ stars(k.stars) }}{% if k.unlock %} <span class="lock-tag" title="Locked: {{ k.unlock.text }}">{{ lock_icon() }}locked</span>{% endif %}
+              <div class="muted">{{ k.cost }}-cost{% if k.id == carry_id %} · main carry{% endif %}{% if k.three_star_rate >= 0.25 and k.stars < 3 %} · 3★ in {{ '%d%%' | format(k.three_star_rate * 100) }}{% endif %}</div>
+            </div>
+          </div>
+          <div class="items">
+            {%- for i in k['items'][:3] %}{{ item(i) }}{% else %}<span class="muted">no usual items</span>{% endfor -%}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% elif comp.item_holders %}
+    <section class="panel">
+      <h2>Other item holders</h2>
+      <div class="key-list">
+        {% for holder in comp.item_holders %}
+        <div class="key-unit">
+          <div class="who">{{ champ(holder, extra=('holds items in %d%%' | format(holder.frequency * 100))) }}</div>
+          <div class="items">{% for i in holder['items'][:3] %}{{ item(i) }}{% endfor %}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    {% if comp.carry %}
+    <section class="panel">
+      <h2>Carry items: {{ comp.carry.name }} <span class="muted">3-star in {{ comp.carry.three_star_rate | percent }} of games</span></h2>
+      {% if comp.carry['items'] %}
+      <table class="carry-table">
+        <thead><tr><th>Item</th><th>Built in</th><th>Avg place</th></tr></thead>
+        <tbody>
+        {% for i in comp.carry['items'] %}
+          <tr>
+            <td>{{ item(i) }}</td>
+            <td><span class="bar-cell"><span class="bar" style="width: {{ (i.frequency * 90) | round(0) }}px"></span>{{ i.frequency | percent }}</span></td>
+            <td><span class="place-value {{ i.avg_placement | place_class }}" style="font-size: 15px">{{ i.avg_placement | placement }}</span></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="muted">No item is built on {{ comp.carry.name }} often enough yet.</p>
+      {% endif %}
+    </section>
+    {% endif %}
   </div>
-</section>
-{% endif %}
 
-{% if comp.late_game %}
-<section>
-  <h2>Late-game units</h2>
-  <p>{% for u in comp.late_game %}{{ champ(u, extra=('%d%%' | format(u.frequency * 100))) }}{% endfor %}</p>
-  <p class="muted">7-cost units show up on the boards of players who survive long enough. They are a bonus at the end, not a reason to play the comp.</p>
-</section>
-{% endif %}
+  <div class="stack">
+    <section class="panel">
+      <h2>Game plan</h2>
+      <ol class="plan-steps">
+        <li>
+          <span class="step">1</span>
+          <div>
+            <h3>Stages 2 and 3: win early with the carry's items</h3>
+            {% if comp.early_holder %}{{ early_holder(comp.early_holder, detailed=True) }}{% else %}<p class="muted small">No cheap unit fits this carry's items: slam them on your strongest early unit.</p>{% endif %}
+            {% if comp.key_components %}
+            <p class="small" style="margin-top: 10px"><span class="muted">Components to hold early:</span></p>
+            <div class="items">{% for c in comp.key_components %}{{ item(c) }}{% endfor %}</div>
+            {% endif %}
+          </div>
+        </li>
+        <li>
+          <span class="step">2</span>
+          <div>
+            <h3>Level plan: {{ comp.plan.summary }}</h3>
+            <p>{{ comp.plan.detail }}</p>
+          </div>
+        </li>
+        {% if comp.late_game %}
+        <li>
+          <span class="step">3</span>
+          <div>
+            <h3>Late game</h3>
+            <p class="items">{% for u in comp.late_game %}{{ champ(u, extra=('%d%%' | format(u.frequency * 100))) }}{% endfor %}</p>
+            <p class="muted small">7-cost units show up on the boards of players who survive long enough. They are a bonus at the end, not a reason to play the comp.</p>
+          </div>
+        </li>
+        {% endif %}
+      </ol>
+    </section>
 
-<section>
-  <h2>Units</h2>
-  <div class="units wide">
-  {% for unit in comp.units %}
-    {{ champ(unit, extra=('%d%%' | format(unit.frequency * 100)) ~ (' · ★%.1f' | format(unit.avg_stars))) }}
-  {% endfor %}
+    {% if comp.traits %}
+    <section class="panel">
+      <h2>Traits <span class="muted">active on most final boards</span></h2>
+      <div class="traits">{% for t in comp.traits %}{{ trait(t, count=t.units, active=True, title=('active in %d%% of the boards' | format(t.frequency * 100))) }}{% endfor %}</div>
+    </section>
+    {% endif %}
+
+    {% if comp.variants %}
+    <section class="panel">
+      <h2>Variants <span class="muted">other comps with the same carry</span></h2>
+      <div class="variants" style="display: grid; gap: 6px">
+        {% for v in comp.variants %}<a href="/comp/{{ v.id }}">{{ tier(v.tier) }}{{ v.name }} <small>{{ v.avg_placement | placement }} {{ v.margin | margin }} · {{ v.games | number }} games</small></a>{% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="panel">
+      <h2>All units <span class="muted">share of the boards · average stars</span></h2>
+      <table class="unit-table">
+        <tbody>
+        {% for u in comp.units %}
+          <tr>
+            <td>{{ champ(u) }}</td>
+            <td><span class="bar-cell"><span class="bar" style="width: {{ (u.frequency * 70) | round(0) }}px; background: var(--muted)"></span>{{ u.frequency | percent }}</span></td>
+            <td class="muted">★{{ '%.1f' | format(u.avg_stars) }}</td>
+            <td class="muted small">{{ u.role }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <p class="muted small" style="margin: 8px 0 0">Core units appear in at least 60% of the boards, flex units in 30 to 60%.</p>
+    </section>
+
+    {% if comp.augments %}
+    <section class="panel">
+      <h2>Augments for this comp</h2>
+      <table>
+        <thead><tr><th>Augment</th><th>Games</th><th>Avg place</th><th>vs comp</th></tr></thead>
+        <tbody>
+        {% for a in comp.augments %}
+          <tr><td>{{ a.name }}</td><td>{{ a.games }}</td><td>{{ a.avg_placement | placement }}</td>
+              <td class="{{ 'good' if a.delta <= -0.05 else ('bad' if a.delta >= 0.05 else '') }}">{{ a.delta | delta }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% elif stats.augments %}
+    <section class="panel">
+      <h2>Augments for this comp</h2>
+      <p class="muted">Not enough games yet.</p>
+    </section>
+    {% endif %}
   </div>
-  <p class="muted">Core units appear in at least 60% of the boards, flex units in 30 to 60%.</p>
-</section>
-
-{% if comp.carry %}
-<section>
-  <h2>Carry items: {{ comp.carry.name }}</h2>
-  <p class="muted">3-star in {{ comp.carry.three_star_rate | percent }} of games.</p>
-  <table>
-    <thead><tr><th>Item</th><th>Built in</th><th>Avg place</th></tr></thead>
-    <tbody>
-    {% for i in comp.carry['items'] %}
-      <tr><td>{{ item(i) }}</td><td>{{ i.frequency | percent }}</td><td>{{ i.avg_placement | placement }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-</section>
-{% endif %}
-
-{% if comp.item_holders and not comp.key_units %}
-<section>
-  <h2>Other item holders</h2>
-  {% for holder in comp.item_holders %}
-  <div class="holder">
-    {{ champ(holder, extra=('holds items in %d%%' | format(holder.frequency * 100))) }}
-    <span class="items">{% for i in holder['items'][:3] %}{{ item(i) }}{% endfor %}</span>
-  </div>
-  {% endfor %}
-</section>
-{% endif %}
-
-{% if comp.traits %}
-<section>
-  <h2>Traits</h2>
-  <p>{% for t in comp.traits %}<span class="trait">{{ t.units }} {{ t.name }}</span>{% endfor %}</p>
-</section>
-{% endif %}
-
-<section>
-  <h2>Augments for this comp</h2>
-  {% if comp.augments %}
-  <table>
-    <thead><tr><th>Augment</th><th>Games</th><th>Avg place</th><th>vs comp</th></tr></thead>
-    <tbody>
-    {% for a in comp.augments %}
-      <tr><td>{{ a.name }}</td><td>{{ a.games }}</td><td>{{ a.avg_placement | placement }}</td>
-          <td class="{{ 'good' if a.delta <= -0.05 else ('bad' if a.delta >= 0.05 else '') }}">{{ a.delta | delta }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p class="muted">Not enough games yet.</p>
-  {% endif %}
-</section>
+</div>
 {% endblock %}

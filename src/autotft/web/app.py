@@ -7,13 +7,12 @@ request, so a fresh ``autotft update`` shows up on the next refresh.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -23,36 +22,49 @@ from autotft.config import Settings, save_dotenv
 from autotft.gamedata.models import GameData
 from autotft.me import RiotIdError, load_me, split_riot_id
 from autotft.meta.items import item_guide
+from autotft.meta.openers import comps_for_picks, pickable
 from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
 from autotft.riot.routing import PLATFORM_TO_REGION
 from autotft.updater import AutoUpdater, read_status
+from autotft.web.format import FILTERS, fresh
+from autotft.web.locks import mark, mark_unlocks
 
 HERE = Path(__file__).parent
 
 
-def _percent(value: float | None) -> str:
-    return "–" if value is None else f"{value * 100:.0f}%"
+# "Hide 5-cost carries": a comp built on a 5-cost carry depends on hitting that unit, so
+# the player can hide those comps. The choice is kept in a cookie.
+HIDE_FIVE_COOKIE = "hide_5cost"
 
 
-def _placement(value: float | None) -> str:
-    return "–" if value is None else f"{value:.2f}"
+def five_cost_carry(comp: dict) -> bool:
+    """True when the comp's main carry is a 5-cost unit (or above)."""
+    return ((comp.get("carry") or {}).get("cost") or 0) >= 5
 
 
-def _delta(value: float | None) -> str:
-    return "–" if value is None else f"{value:+.2f}"
+def visible_comps(stats: dict | None, hide_five: bool) -> list[dict]:
+    comps = (stats or {}).get("comps", [])
+    return [c for c in comps if not (hide_five and five_cost_carry(c))]
 
 
-def _margin(value: float | None) -> str:
-    return "" if value is None else f"± {value:.2f}"
-
-
-def _when(value: str | None) -> str:
-    if not value:
-        return "never"
-    try:
-        return datetime.fromisoformat(value).strftime("%Y-%m-%d %H:%M UTC")
-    except ValueError:
-        return value
+def icon_index(stats: dict | None, gamedata: GameData | None) -> tuple[dict[str, str], dict[str, dict]]:
+    """Icons by display name, for pages that only kept names (My games): items, then champions."""
+    items: dict[str, str] = {}
+    champions: dict[str, dict] = {}
+    if gamedata is not None:
+        for item in gamedata.items.values():
+            if item.icon:
+                items.setdefault(item.name, item.icon)
+        for champion in gamedata.champions.values():
+            champions.setdefault(champion.name, {"name": champion.name, "cost": champion.cost, "icon": champion.icon})
+    for comp in (stats or {}).get("comps", []):
+        for unit in comp.get("units", []):
+            champions.setdefault(unit["name"], {k: unit.get(k) for k in ("name", "cost", "icon")})
+        for holder in [comp.get("carry") or {}, *comp.get("key_units", []), *comp.get("item_holders", [])]:
+            for item in holder.get("items", []):
+                if item.get("icon"):
+                    items.setdefault(item["name"], item["icon"])
+    return items, champions
 
 
 KeyChecker = Callable[[str, str], Awaitable[str]]
@@ -79,7 +91,7 @@ def _same_origin(request: Request) -> bool:
     return urlparse(origin).netloc == request.headers.get("host")
 
 
-OPENERS_SHOWN = 15  # comps listed with their opener on the Early game page
+OPENERS_SHOWN = 15  # comps listed with their level-4 board on the Early game page
 
 
 def create_app(
@@ -92,7 +104,10 @@ def create_app(
     app = FastAPI(title="AutoTFT", version=__version__, docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
-    templates.env.filters.update(percent=_percent, placement=_placement, delta=_delta, margin=_margin, when=_when)
+    templates.env.filters.update(FILTERS)
+    templates.env.tests["fresh"] = fresh
+    templates.env.globals["tier_meaning"] = TIER_MEANING
+    templates.env.globals["version"] = __version__
     # Every page shows the background update's state (running, failed, next run).
     def current_status() -> dict:
         return updater.status() if updater is not None else read_status(settings.status_path)
@@ -102,21 +117,44 @@ def create_app(
         "auto": updater is not None,
     }
     templates.env.globals["configured"] = lambda: bool(settings.api_key)
+    from autotft.selfupdate import BUILD_COMMIT
+
+    templates.env.globals["build"] = (BUILD_COMMIT or "source")[:7]
 
     def stats_or_none() -> dict | None:
-        return load_stats(settings.stats_path)
+        return mark_unlocks(load_stats(settings.stats_path))
+
+    def hide_five_choice(request: Request, choice: str | None) -> bool:
+        """``?hide_5cost=1`` or ``0`` sets the filter; otherwise the cookie remembers it."""
+        if choice in ("0", "1"):
+            return choice == "1"
+        return request.cookies.get(HIDE_FIVE_COOKIE) == "1"
+
+    def filter_context(stats: dict | None, hide_five: bool, path: str) -> dict:
+        lead_five = [c for c in (stats or {}).get("comps", []) if five_cost_carry(c) and not c.get("variant_of")]
+        return {"hide_five": hide_five, "five_count": len(lead_five), "filter_path": path}
+
+    def remember(response, hide_five: bool):
+        response.set_cookie(HIDE_FIVE_COOKIE, "1" if hide_five else "0", max_age=10 * 365 * 24 * 3600, samesite="lax")
+        return response
 
     @app.get("/", response_class=HTMLResponse)
-    def tier_list(request: Request) -> HTMLResponse:
+    def tier_list(request: Request, hide_5cost: str | None = None) -> HTMLResponse:
         stats = stats_or_none()
-        comps = (stats or {}).get("comps", [])
+        hide_five = hide_five_choice(request, hide_5cost)
+        comps = visible_comps(stats, hide_five)
         tiers: dict[str, list[dict]] = {t: [] for t in TIER_ORDER}
         for comp in comps:
             if not comp.get("variant_of"):  # variants are listed on their lead comp's card
                 tiers.setdefault(comp["tier"], []).append(comp)
         by_id = {c["id"]: c for c in comps}
-        learn_first = [by_id[i] for i in (stats or {}).get("learn_first", []) if i in by_id]
-        return templates.TemplateResponse(
+        wanted = (stats or {}).get("learn_first", [])
+        if hide_five:
+            # Refill the list with the next best comps, in the stats' ranking order.
+            learn_first = [c for c in comps if not c.get("variant_of")][: len(wanted)]
+        else:
+            learn_first = [by_id[i] for i in wanted if i in by_id]
+        response = templates.TemplateResponse(
             request,
             "tierlist.html",
             {
@@ -125,8 +163,10 @@ def create_app(
                 "tier_meaning": TIER_MEANING,
                 "learn_first": learn_first,
                 "page": "comps",
+                **filter_context(stats, hide_five, "/"),
             },
         )
+        return remember(response, hide_five)
 
     @app.get("/comp/{comp_id}", response_class=HTMLResponse)
     def comp_sheet(request: Request, comp_id: str) -> HTMLResponse:
@@ -144,31 +184,87 @@ def create_app(
         )
 
     @app.get("/items", response_class=HTMLResponse)
-    def items(request: Request) -> HTMLResponse:
+    def items(request: Request, hide_5cost: str | None = None) -> HTMLResponse:
         stats = stats_or_none()
+        hide_five = hide_five_choice(request, hide_5cost)
         gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
-        guide = item_guide(stats, gamedata) if stats else {"items": [], "components": []}
-        return templates.TemplateResponse(request, "items.html", {"stats": stats, "guide": guide, "page": "items"})
+        shown = {**stats, "comps": visible_comps(stats, hide_five)} if stats else None
+        guide = item_guide(shown, gamedata) if shown else {"items": [], "components": []}
+        response = templates.TemplateResponse(
+            request,
+            "items.html",
+            {"stats": stats, "guide": guide, "page": "items", **filter_context(stats, hide_five, "/items")},
+        )
+        return remember(response, hide_five)
 
     @app.get("/early", response_class=HTMLResponse)
-    def early_game(request: Request) -> HTMLResponse:
+    def early_game(request: Request, hide_5cost: str | None = None) -> HTMLResponse:
         stats = stats_or_none()
+        hide_five = hide_five_choice(request, hide_5cost)
         guide = (stats or {}).get("early") or {}
+        if hide_five and guide.get("boards"):
+            shown = {c["id"] for c in visible_comps(stats, hide_five)}
+            boards = [{**b, "leads_to": [c for c in b.get("leads_to") or [] if c["id"] in shown]} for b in guide["boards"]]
+            guide = {**guide, "boards": boards}
         openers = [
             c
-            for c in (stats or {}).get("comps", [])
-            if not c.get("variant_of") and c.get("tier") in ("S", "A", "B") and (c.get("openers") or {}).get("levels")
+            for c in visible_comps(stats, hide_five)
+            if not c.get("variant_of") and c.get("tier") in ("S", "A", "B") and (c.get("early_boards") or {}).get("levels")
         ][:OPENERS_SHOWN]
-        return templates.TemplateResponse(
-            request, "early.html", {"stats": stats, "guide": guide, "openers": openers, "page": "early"}
+        response = templates.TemplateResponse(
+            request,
+            "early.html",
+            {
+                "stats": stats,
+                "guide": guide,
+                "openers": openers,
+                "page": "early",
+                **filter_context(stats, hide_five, "/early"),
+            },
         )
+        return remember(response, hide_five)
+
+    @app.get("/picks", response_class=HTMLResponse)
+    def early_picks(request: Request, u: list[str] | None = Query(default=None), hide_5cost: str | None = None) -> HTMLResponse:
+        stats = stats_or_none()
+        hide_five = hide_five_choice(request, hide_5cost)
+        comps = visible_comps(stats, hide_five)
+        gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
+        choices = pickable((stats or {}).get("comps", []), gamedata)
+        for group in choices.values():
+            mark((stats or {}).get("set_number") or (gamedata.set_number if gamedata else None), group)
+        known = {c["id"] for group in choices.values() for c in group}
+        picks = [p for p in (u or []) if p in known]
+        response = templates.TemplateResponse(
+            request,
+            "picks.html",
+            {
+                "stats": stats,
+                "choices": choices,
+                "picks": picks,
+                "rows": comps_for_picks(comps, picks) if picks else [],
+                "page": "picks",
+                **filter_context(stats, hide_five, "/picks"),
+            },
+        )
+        return remember(response, hide_five)
 
     @app.get("/me", response_class=HTMLResponse)
     def my_games(request: Request) -> HTMLResponse:
+        stats = stats_or_none()
+        gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
+        item_icons, champion_icons = icon_index(stats, gamedata)
         return templates.TemplateResponse(
             request,
             "me.html",
-            {"stats": stats_or_none(), "me": load_me(settings.me_path), "riot_id": settings.riot_id, "page": "me"},
+            {
+                "stats": stats,
+                "me": load_me(settings.me_path),
+                "riot_id": settings.riot_id,
+                "item_icons": item_icons,
+                "champion_icons": champion_icons,
+                "page": "me",
+            },
         )
 
     @app.get("/settings", response_class=HTMLResponse)

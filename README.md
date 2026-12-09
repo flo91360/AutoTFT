@@ -8,10 +8,34 @@ The tier list opens with the **10 comps to learn first**, then shows each comp's
 placement with its **95% margin of error**, its units with their usual star level and its
 **key units** (the carry and the main item holders, at least three) with their star level
 and the three items built most often on them. Comps sharing a carry are grouped as
-**variants** under the best one. Each comp sheet adds the core and flex units, the
+**variants** under the best one. The **Hide comps with a 5-cost carry** button
+hides the comps that depend on hitting a 5-cost unit, on the tier list, the Items page and the Early
+game page; AutoTFT remembers the choice. Each comp sheet adds the core and flex units, the
 carry's full item table, the components to hold early, a leveling plan, the augments
 that do best with the comp, and a **Team Planner code** you copy and paste into the
 in-game Team Planner (the game accepts it even mid-game).
+
+Every comp also names the **early item holder**: the cheap champion that should hold the main
+carry's items until you find the carry, so the items win rounds in stages 2 and 3. It is picked
+from the finished high-elo games (a cheap unit seen with the same kind of items as the carry, not
+tank items), the synergies it shares with the carry and the comp, and how often it stays on the
+final board. The tier list shows it on each card, the comp sheet explains why, and the Early game
+page adds it to the comps each board leads to. A 1 or 2-cost carry simply holds its own items.
+
+Every page reads the same way, so the useful part shows at a glance: each champion is a portrait
+framed in its cost color with its usual stars, the main carry has a gold frame, item icons sit
+under the units that hold them, and each average placement comes with its margin of error on a
+1-to-8 bar (green under 4.0). The tier list has one line per comp and a search box (press `/`)
+for a champion, a trait or a comp. The badge at the top right tells how fresh the data is and
+leads to the Settings.
+
+Part of each set's champions start every game locked: a quest in the game adds them to the shop.
+AutoTFT marks them with a padlock, and a comp that needs some opens on an **ATTENTION** reminder
+listing the champions to unlock (its carry, its early item holder, the rest of its final board)
+and what to do for each. The Early game boards around 2-1 do without them; a later board may add
+one, after the boards as strong without it, and says what unlocks it. Riot's data does not list
+these quests, so the table is kept by hand for each set (`gamedata/unlocks.py`, Set 19: 32
+champions as of patch 19.1); the champion's tooltip in the game has the exact numbers.
 
 AutoTFT follows Riot's rules for TFT tools: everything it shows is computed before
 your games from public match data. It never reads the game client, never tracks
@@ -29,7 +53,13 @@ opponents and never acts in the game.
    it can take up to an hour.
 
 Keep the black window open while you use AutoTFT and close it to stop. Settings and data live in
-`%LOCALAPPDATA%\AutoTFT`, so a new AutoTFT.exe keeps them: to update the app, download it again.
+`%LOCALAPPDATA%\AutoTFT`, so a new AutoTFT.exe keeps them.
+
+At each launch, AutoTFT.exe asks GitHub whether a newer AutoTFT.exe was published (each change
+merged into `main` publishes one). If so, the black window asks `Update now? [Y/n]`: press Enter
+to download it, replace the exe in place and restart, or type `n` to start the current version.
+Settings, the API key and the data are kept. Without internet, AutoTFT just starts as it is.
+`AutoTFT.exe --no-update` (or `AUTOTFT_NO_UPDATE=1`) skips the check.
 A development key expires every 24 hours: paste the new one on the Settings page.
 
 ## Install from source (Windows)
@@ -81,26 +111,37 @@ builds a Team Planner code, `autotft planner-code --decode <code>` reads one.
 
 ### Early game
 
-Each comp sheet has an **Early game** section, like the openers of comp sites: one board per level
-(4 at 2-1, 5 at 2-5, 6 at 3-2, 7 at 3-5) that leads to the comp, chosen together so each level
-keeps most of the one before, and who holds the items early. The boards mix the synergies of cheap
-champions with the comp's own units (outlined: they stay). The item holders come from the items
-each champion holds across all the games: a cheap champion that usually wears the carry's items
-(weighted by how much each item says about a role, so Thief's Gloves counts little) takes them
-until the carry shows up. The Early game page lists the level-4 opener of every good comp.
+Each comp sheet opens with **Early game, level by level**, like the openers of comp sites: one
+board per level (4 at 2-1, 5 at 2-5, 6 at 3-2, 7 at 3-5) that leads to the comp, chosen together so
+each level keeps most of the one before. The boards mix the synergies of cheap champions with the
+comp's own units (ringed in green: they stay), and the items sit under the unit that holds them
+early: the carry's items on the comp's early holder (the one the game plan names), the next
+unit's items (often the tank's) on the cheap champion whose usual items match them best. Locked
+champions wait: none around 2-1, then one more per level. The Early game page opens on a "By comp"
+tab with the level-4 board of every good comp.
 
 The **Early game** page also shows how to combine 1 and 2-cost champions (and a 3-cost from an orb or
 a box) into strong stage 2 and 3 boards: the best boards of 4, 5 and 6 units by the synergies they
 activate, the units that can stand in for each other, the meta comps each board leads to, a
-synergy map of every cheap champion and the traits that are easiest to activate early. Riot's
+synergy map of every cheap champion and the traits that are easiest to activate early, one tab
+each. Riot's
 data only has final boards, so these boards are ranked by their synergies, not by measured win
 rates. When the game data has no traits (Data Dragon), they are read from the collected games.
+
+### Early picks
+
+The **Early picks** page lists the 1, 2 and 3-cost champions. Tick the ones you like to open
+with (a 1 or 2-cost you can get to 2 stars, a 3-cost from a box or an orb) and it shows the final
+comps they lead to, with each comp's tier: first the comps where a pick holds the carry items
+early or is the carry, then those where it stays on the final board. It is a lookup in the same
+tier list, by champion, to prepare your openers before the game.
 
 ### Items guide
 
 The **Items** page lists, for each component, the comps that need it and the items the meta
 builds out of it, and for each item its best carriers: comp tier first, then the average place of
-that carrier holding it. It is the same static reference for everyone, built from finished games.
+that carrier holding it (two tabs, with a search by item, component or champion). It is the same
+static reference for everyone, built from finished games.
 
 ### My games
 
@@ -108,7 +149,9 @@ Add your Riot ID to `.env` (`AUTOTFT_RIOT_ID=Name#TAG`, plus `AUTOTFT_MY_PLATFOR
 play elsewhere) and run `autotft me`. The **My games** page then compares your last 30 ranked games
 of the set with the meta: the comp each board matches, your average on it against the Diamond+
 players, your final level against theirs at the same place, and your carry's items against the
-meta's top 3. `autotft update` refreshes it too. It only reads games that are over.
+meta's top 3. The page opens with your key numbers next to the reference they compare to, then
+the coach's tips, worst habit first. `autotft update` refreshes it too. It only reads games that
+are over.
 
 ## How it works
 

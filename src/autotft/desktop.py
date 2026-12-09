@@ -2,7 +2,8 @@
 
 Double-click: AutoTFT keeps its settings and data in ``%LOCALAPPDATA%\\AutoTFT``, starts the
 web app on this computer only, opens it in the browser (on the Settings page the first time)
-and updates the meta in the background. Closing the window stops it.
+and updates the meta in the background. Closing the window stops it. At launch, it offers
+to update itself when a newer AutoTFT.exe is published (see ``autotft.selfupdate``).
 """
 
 from __future__ import annotations
@@ -58,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--no-browser", action="store_true", help="Do not open the browser")
     parser.add_argument("--check", action="store_true", help="Check that the app can start, then exit")
+    parser.add_argument("--no-update", action="store_true", help="Do not look for a newer AutoTFT.exe at launch")
     parser.add_argument("--version", action="version", version=f"AutoTFT {__version__}")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
@@ -79,15 +81,33 @@ def main(argv: list[str] | None = None) -> int:
 
         with TestClient(app) as client:
             pages = {path: client.get(path).status_code for path in ("/", "/settings", "/items", "/static/app.css")}
-        print(f"AutoTFT {__version__}: {pages}")
+        from autotft.selfupdate import BUILD_COMMIT
+
+        print(f"AutoTFT {__version__} (build {(BUILD_COMMIT or 'source')[:7]}): {pages}")
         return 0 if all(code == 200 for code in pages.values()) else 1
 
     url = f"http://{HOST}:{args.port}/" + ("" if settings.api_key else "settings")
     if port_in_use(args.port):  # already running: just show it
         print(f"AutoTFT is already running: {url}")
+        from autotft import selfupdate
+
+        if not args.no_update and (release := selfupdate.newer_release()):
+            print(f"A new version of AutoTFT is available (build {release.short}). To update, close the "
+                  "AutoTFT window that is already open, then launch AutoTFT.exe again.")
+            try:
+                input("Press Enter to continue. ")
+            except (EOFError, KeyboardInterrupt):
+                pass
         if not args.no_browser:
             webbrowser.open(url)
         return 0
+
+    from autotft import selfupdate
+
+    selfupdate.cleanup()
+    if not args.no_update and not os.environ.get("AUTOTFT_NO_UPDATE"):
+        if selfupdate.offer_update(sys.argv[1:] if argv is None else argv):
+            return 0  # the new version is starting in its own window
 
     if settings.api_key:
         updater.start()  # without a key, saving it on the Settings page starts the updates

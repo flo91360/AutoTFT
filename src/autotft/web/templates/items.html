@@ -1,50 +1,75 @@
 {% extends "base.html" %}
-{% from "_macros.html" import item, champ %}
+{% from "_macros.html" import five_cost_filter, item, champ, comp_link, explain, tier %}
 {% block title %}AutoTFT · Items{% endblock %}
 {% block content %}
-<h1>Items guide</h1>
-<p class="muted lead">Where each item does best in the meta, from the final boards of Diamond+ games. Plan your slams before
+<header class="page-head">
+  <div>
+    <h1>Items guide</h1>
+    <p class="sub">What each component leads to, and where each item does best in the meta.</p>
+  </div>
+  <div class="actions">{{ five_cost_filter(hide_five, five_count, filter_path) }}</div>
+</header>
+
+{% call explain("How to use it") %}
+<p>Where each item does best in the meta, from the final boards of Diamond+ games. Plan your slams before
 the game: pick the comp your first components point to, then give each item to the carrier listed here.</p>
+<p>Best homes come first: comp tier, then the average place of that carrier with the item. "Share" is how often that
+carrier holds the item in the comp.</p>
+{% endcall %}
+
 {% if not guide['items'] %}
-<p class="muted">No item data yet: run <code>autotft update</code>.</p>
+<p class="notice">No item data yet: run <code>autotft update</code>.</p>
 {% else %}
-<section>
-  <h2>By component</h2>
-  <p class="muted">The comps that need a component most, and what the meta builds out of it.</p>
+<nav class="tabs" data-tabs="items" aria-label="Views">
+  <a href="#by-component">By component <small>{{ guide.components | length }}</small></a>
+  <a href="#by-item">By item <small>{{ guide['items'] | length }}</small></a>
+</nav>
+
+<section id="by-component" class="tab-panel">
   <div class="component-grid">
   {% for c in guide.components %}
-    <div class="component-card" id="{{ c.id }}">
-      <h3>{{ item(c) }}</h3>
-      {% if c.comps %}
-      <p class="small"><span class="muted">Wanted by</span>
-        {% for comp in c.comps %}<a href="/comp/{{ comp.id }}"><span class="tier-chip tier-{{ comp.tier }}">{{ comp.tier }}</span> {{ comp.name }}</a>{{ ', ' if not loop.last }}{% endfor %}</p>
-      {% endif %}
+    <article class="panel component-card" id="{{ c.id }}">
+      <header>{{ item(c, size='md') }}</header>
       {% if c.builds %}
-      <p class="small"><span class="muted">Builds into</span>
-        {% for b in c.builds[:6] %}<a href="#{{ b.id }}">{{ item(b) }}</a>{% endfor %}</p>
+      <div>
+        <h3>Builds into</h3>
+        <div class="builds">{% for b in c.builds[:8] %}<a href="#{{ b.id }}" title="{{ b.name }}: best carriers">{{ item(b) }}</a>{% endfor %}</div>
+      </div>
       {% endif %}
-    </div>
+      {% if c.comps %}
+      <div>
+        <h3>Wanted by</h3>
+        <div class="wanted">{% for comp in c.comps %}{{ comp_link(comp, extra=(comp.avg_placement | placement)) }}{% endfor %}</div>
+      </div>
+      {% endif %}
+    </article>
   {% endfor %}
   </div>
 </section>
 
-<section>
-  <h2>By item</h2>
-  <p class="muted">Best homes first: comp tier, then the average place of that carrier with the item.
-  "Share" is how often that carrier holds it in the comp.</p>
-  <table class="item-guide">
-    <thead><tr><th>Item</th><th>Recipe</th><th>Best carriers</th></tr></thead>
+<section id="by-item" class="tab-panel">
+  <div class="toolbar">
+    <label class="search">
+      <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6.8 1.5a5.3 5.3 0 0 1 4.2 8.5l3.5 3.5-1.1 1.1-3.5-3.5a5.3 5.3 0 1 1-3.1-9.6zm0 1.6a3.7 3.7 0 1 0 0 7.4 3.7 3.7 0 0 0 0-7.4z"/></svg>
+      <input type="search" placeholder="Find an item, champion or comp" aria-label="Find an item, champion or comp" data-filter="items" autocomplete="off">
+    </label>
+  </div>
+  <div class="table-wrap">
+  <table class="item-table">
+    <thead><tr><th>Item</th><th>Recipe</th><th>Best carriers <span class="muted">· avg place · share · games</span></th></tr></thead>
     <tbody>
     {% for i in guide['items'] %}
-      <tr id="{{ i.id }}">
+      <tr id="{{ i.id }}" data-filter-item="items" data-search="{{ ([i.name] + (i.components | map(attribute='name') | list) + (i.best | map(attribute='unit.name') | list) + (i.best | map(attribute='comp.name') | list)) | join(' ') | lower }}">
         <td class="nowrap">{{ item(i) }}</td>
-        <td class="nowrap">{% for c in i.components %}<a href="#{{ c.id }}">{{ item(c) }}</a>{% else %}<span class="muted">–</span>{% endfor %}</td>
+        <td class="nowrap"><span class="recipe">{% for c in i.components %}<a href="#{{ c.id }}">{{ item(c, show_name=False) }}</a>{{ ' +' if not loop.last }}{% else %}–{% endfor %}</span></td>
         <td>
           <ul class="carriers">
           {% for r in i.best %}
-            <li>{{ champ(r.unit) }} <span class="muted">in</span>
-              <a href="/comp/{{ r.comp.id }}"><span class="tier-chip tier-{{ r.comp.tier }}">{{ r.comp.tier }}</span> {{ r.comp.name }}</a>
-              <small class="margin">{{ r.share | percent }} share · avg {{ r.avg_placement | placement }} · {{ r.games }} games</small></li>
+            <li>
+              {{ champ(r.unit) }}
+              {{ comp_link(r.comp) }}
+              <span class="stats"><b>{{ r.avg_placement | placement }}</b> · {{ r.share | percent }} · {{ r.games | number }} games</span>
+            </li>
           {% endfor %}
           </ul>
           {% if i.more %}<small class="muted">+{{ i.more }} more</small>{% endif %}
@@ -53,6 +78,8 @@ the game: pick the comp your first components point to, then give each item to t
     {% endfor %}
     </tbody>
   </table>
+  </div>
+  <p class="no-match" data-filter-empty="items">No item matches this search.</p>
 </section>
 {% endif %}
 {% endblock %}

@@ -1,116 +1,164 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, item, early_items %}
+{% from "_macros.html" import champ, comp_link, early_holder, explain, five_cost_filter, item, lock_icon, trait, unit %}
 {% block title %}AutoTFT · Early game{% endblock %}
 {% block content %}
-<h1>Early game</h1>
-<p class="muted lead">What to play at stages 2 and 3: the opener of each good comp, then how to combine 1 and 2-cost
-champions (and a 3-cost from an orb or a box) into boards that activate the most synergies with the fewest units.
-Riot's data only has final boards, so these boards are built from the synergies, not measured win rates. Prepare them
-before the game, then follow your shop and items.</p>
-{% if openers %}
-<section id="openers">
-  <h2>Opener of each comp</h2>
-  <p class="muted">The level-4 board (around 2-1) that leads to each good comp, and who holds its items early. Open a comp
-  for its boards at levels 5, 6 and 7.</p>
-  <table class="openers-table">
-    <thead><tr><th>Comp</th><th>Level 4</th><th>Items early</th></tr></thead>
-    <tbody>
-    {% for comp in openers %}
-      <tr>
-        <td class="nowrap"><span class="tier-chip tier-{{ comp.tier }}">{{ comp.tier }}</span> <a href="/comp/{{ comp.id }}#early">{{ comp.name }}</a></td>
-        <td>{% for u in comp.openers.levels[0].units %}{{ champ(u) }}{% endfor %}</td>
-        <td class="small">{% for g in comp.openers['items'] if g.early %}<div class="holder-line">{% for i in g['items'][:2] %}{{ item(i, show_name=False) }}{% endfor %} {{ g.unit.name }}:
-          {% if g.early[0].id == g.unit.id %}on {{ g.unit.name }} from the start{% else %}on {{ g.early[0].name }}{% if g.early | length > 1 %} or {{ g.early[1].name }}{% endif %}{% endif %}</div>{% endfor %}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-</section>
-{% endif %}
+<header class="page-head">
+  <div>
+    <h1>Early game</h1>
+    <p class="sub">The level-4 board of each good comp, then the cheap champions that activate the most synergies in stages 2 and 3, and the comps each board leads to.</p>
+  </div>
+  <div class="actions">{{ five_cost_filter(hide_five, five_count, filter_path) }}</div>
+</header>
+
+{% call explain("How these boards are chosen") %}
+<p>How to combine 1 and 2-cost champions (and a 3-cost from an orb or a box) into boards that activate the most synergies
+with the fewest units. Riot's data only has final boards, so these boards are ranked by the synergies they activate,
+not by measured win rates. Prepare them before the game, then follow your shop and items.</p>
+<p>"Swaps" are units that keep every synergy of the board if they replace the one named. "Leads to" names the meta comps
+that keep the most of the board, and who holds their carry's items early.</p>
+<p>A padlock marks a champion that starts the game locked: a quest in the game adds it to the shop. The boards around 2-1
+do without them; a later board may add one, after the boards as strong without it, and says what unlocks it.</p>
+{% endcall %}
 
 {% if not guide.boards %}
-<p class="muted">No early game guide yet: it is built with the next update (<code>autotft update</code>, or <strong>Update now</strong> at the top).</p>
+<p class="notice">No early game guide yet: it is built with the next update (<code>autotft update</code>, or <strong>Update now</strong> at the top).</p>
 {% else %}
 
 {% if guide.hubs %}
-<section>
-  <h2>Units that fit everywhere</h2>
-  <p class="muted">The cheap champions found in most of the best early boards below: worth buying early, they link
-  several synergies.</p>
-  <div class="units wide">
-    {% for h in guide.hubs %}{{ champ(h, extra=('%d%% of the boards · ' | format(h.share * 100)) ~ (h.traits | join(', '))) }}{% endfor %}
+<section class="panel" style="margin-bottom: 18px">
+  <h2>Units that fit everywhere <span class="muted">worth buying early: they link several synergies. %: share of the best early boards with the unit</span></h2>
+  <div class="hubs">
+    {% for h in guide.hubs %}
+    <div class="hub" title="{{ h.name }}: in {{ '%d%%' | format(h.share * 100) }} of the best early boards · {{ h.traits | join(', ') }}">
+      {{ unit(h, name=True) }}
+      <span class="share">{{ '%d%%' | format(h.share * 100) }}</span>
+      <span class="hub-traits">{{ h.traits | join(' · ') }}</span>
+    </div>
+    {% endfor %}
   </div>
 </section>
 {% endif %}
 
-<nav class="stage-links">
-  {% for size in guide.boards %}<a href="#size-{{ size.size }}">{{ size.size }} units · {{ size.stage }}</a>{% endfor %}
+<nav class="tabs" data-tabs="early" aria-label="Board sizes">
+  {% if openers %}<a href="#by-comp">By comp <small>level 4</small></a>{% endif %}
+  {% for size in guide.boards %}<a href="#size-{{ size.size }}">{{ size.size }} units <small>around {{ size.stage }}</small></a>{% endfor %}
   <a href="#map">Synergy map</a>
   <a href="#traits">Traits</a>
 </nav>
 
-
+{% if openers %}
+<section id="by-comp" class="tab-panel">
+  <div class="board-group">
+    <h3>The level-4 board (around 2-1) that leads to each good comp, and who holds its items early</h3>
+    <p class="muted small">Open a comp for its boards at levels 5, 6 and 7. Icons under a unit: the items it holds early.</p>
+    <table class="openers-table">
+      <thead><tr><th>Comp</th><th>Level 4</th><th>Items early</th></tr></thead>
+      <tbody>
+      {% for comp in openers %}
+        {%- set lv = comp.early_boards.levels[0] %}
+        <tr>
+          <td>{{ comp_link(comp) }} <a class="small" href="/comp/{{ comp.id }}#early">levels 5 to 7 &rarr;</a></td>
+          <td><div class="units">{% for u in lv.units %}{{ unit(u, size='md', items=u['items']) }}{% endfor %}</div></td>
+          <td class="small">
+            {%- for g in comp.early_boards['items'] if g.early %}
+            <div class="line"><span class="items">{% for i in g['items'][:2] %}{{ item(i, show_name=False, size="xs") }}{% endfor %}</span>
+              {{ g.unit.name }}: {% if g.self %}on {{ g.unit.name }} from the start{% else %}on {{ g.early[0].name }}{% if g.early | length > 1 %} or {{ g.early[1].name }}{% endif %}{% endif %}</div>
+            {%- endfor %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
 
 {% for size in guide.boards %}
-<section id="size-{{ size.size }}">
-  <h2>{{ size.size }} units <span class="muted">· around {{ size.stage }}</span></h2>
+<section id="size-{{ size.size }}" class="tab-panel">
   {% for kind, label in [('cheap', '1 and 2-costs only'), ('with_three', 'With a 3-cost (orb, box)')] %}
   {% if size[kind] %}
-  <h3 class="board-kind">{{ label }}</h3>
-  <div class="cards">
-    {% for b in size[kind] %}
-    <article class="card early-board">
-      <div class="units">
-        {% for u in b.units %}
-        <span class="early-unit">{{ champ(u) }}{% if u['or'] %}<small class="muted">or {% for a in u['or'] %}{{ a.name }}{% if a.cost == 3 %} (3){% endif %}{{ ', ' if not loop.last }}{% endfor %}</small>{% endif %}</span>
-        {% endfor %}
-      </div>
-      <p class="early-traits">{% for t in b.traits %}<span class="trait active-trait" title="{{ t.count }} units{% if t.next %}; next at {{ t.next }}{% endif %}">{{ t.count }} {{ t.name }}</span>{% endfor %}</p>
-      {% if b.almost %}<p class="small muted">One unit from: {% for a in b.almost %}{{ a.name }} ({{ a.count }}/{{ a.needs }}){{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
-      {% if b.leads_to %}<p class="small">Leads to {% for c in b.leads_to %}<a href="/comp/{{ c.id }}"><span class="tier-chip tier-{{ c.tier }}">{{ c.tier }}</span> {{ c.name }}</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
-    </article>
-    {% endfor %}
+  <div class="board-group">
+    <h3>{{ size.size }} units around {{ size.stage }} · {{ label }}</h3>
+    <div class="boards">
+      {% for b in size[kind] %}
+      <article class="panel early-board">
+        <div class="units">{% for u in b.units %}{{ unit(u) }}{% endfor %}</div>
+        {%- for u in b.unlocks %}
+        <p class="unlock-line">{{ lock_icon() }}<strong>ATTENTION</strong> <span>Unlock <b>{{ u.name }}</b> first. {{ u.unlock.text }}</span></p>
+        {%- endfor %}
+        <div class="traits">
+          {%- for t in b.traits %}{{ trait(t, count=t.count, active=True, title=(t.count ~ ' units' ~ ('; next at ' ~ t.next if t.next else ''))) }}{% endfor -%}
+        </div>
+        {%- set swaps = b.units | selectattr('or') | list %}
+        {%- if swaps %}
+        <p class="swaps"><span class="label">Swaps:</span>
+          {% for u in swaps %}<b>{{ u.name }}</b> → {% for a in u['or'] %}<span{% if a.unlock %} class="locked-name" title="Locked: {{ a.unlock.text }}"{% endif %}>{{ a.name }}{% if a.unlock %}{{ lock_icon() }}{% endif %}</span>{% if a.cost == 3 %} (3){% endif %}{{ ', ' if not loop.last }}{% endfor %}{{ ' · ' if not loop.last }}{% endfor %}
+        </p>
+        {%- endif %}
+        {%- if b.almost %}
+        <p class="line small"><span class="label">One unit away:</span> {% for a in b.almost %}<span>{{ a.name }} {{ a.count }}/{{ a.needs }}</span>{{ ' ·' if not loop.last }}{% endfor %}</p>
+        {%- endif %}
+        {%- if b.leads_to %}
+        <div class="leads">
+          <span class="muted small">Leads to</span>
+          {% for c in b.leads_to %}
+          <div class="line">{{ comp_link(c) }}{% if c.holder %} <span class="muted">· {{ c.holder.carry }}'s items on {{ c.holder.name }}</span>{% endif %}
+            {%- if c.unlocks %} <span class="lock-note" title="This comp needs champions that start the game locked: its sheet says how to unlock them">{{ lock_icon() }}unlock {{ c.unlocks | join(', ') }}</span>{% endif %}</div>
+          {% endfor %}
+        </div>
+        {%- endif %}
+      </article>
+      {% endfor %}
+    </div>
   </div>
   {% endif %}
   {% endfor %}
 </section>
 {% endfor %}
 
-<section id="map">
-  <h2>Synergy map</h2>
-  <p class="muted">Each cheap champion, its synergies (units needed to activate them) and the champions that share them,
-  those sharing two synergies first.</p>
+<section id="map" class="tab-panel">
+  <div class="section-title"><h2>Synergy map</h2><span class="muted">each cheap champion, its synergies (units needed to activate them) and the champions that share them, two shared synergies first</span></div>
+  <div class="toolbar">
+    <label class="search">
+      <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6.8 1.5a5.3 5.3 0 0 1 4.2 8.5l3.5 3.5-1.1 1.1-3.5-3.5a5.3 5.3 0 1 1-3.1-9.6zm0 1.6a3.7 3.7 0 1 0 0 7.4 3.7 3.7 0 0 0 0-7.4z"/></svg>
+      <input type="search" placeholder="Find a champion or trait" aria-label="Find a champion or trait" data-filter="map" autocomplete="off">
+    </label>
+  </div>
+  <div class="table-wrap">
   <table class="synergy-map">
     <thead><tr><th>Champion</th><th>Synergies</th><th>Goes with</th></tr></thead>
     <tbody>
     {% for c in guide.champions %}
-      <tr>
+      <tr data-filter-item="map" data-search="{{ ([c.name] + (c.traits | map(attribute='name') | list) + (c.partners | map(attribute='name') | list)) | join(' ') | lower }}">
         <td class="nowrap">{{ champ(c) }}</td>
-        <td>{% for t in c.traits %}<span class="trait">{{ t.name }} <small class="muted">{{ t.first }}</small></span>{% endfor %}</td>
-        <td>{% for p in c.partners %}<span class="partner cost-{{ p.cost }}" title="Shares {{ p.shared | join(', ') }}">{{ p.name }} <small class="muted">{{ p.shared | join(' + ') }}</small></span>{% endfor %}</td>
+        <td>{% for t in c.traits %}<span class="trait"><span>{{ t.name }}</span> <small>{{ t.first }}</small></span>{% endfor %}</td>
+        <td>{% for p in c.partners %}<span class="partner c{{ p.cost }}{{ ' locked' if p.unlock }}" title="Shares {{ p.shared | join(', ') }}{% if p.unlock %} · locked: {{ p.unlock.text }}{% endif %}">{{ p.name }}{% if p.unlock %}{{ lock_icon() }}{% endif %} <small>{{ p.shared | join(' + ') }}</small></span>{% endfor %}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
+  </div>
+  <p class="no-match" data-filter-empty="map">No champion matches this search.</p>
 </section>
 
-<section id="traits">
-  <h2>Traits to activate early</h2>
-  <p class="muted">Easiest first: the ones with the most cheap champions for the units they need.</p>
+<section id="traits" class="tab-panel">
+  <div class="section-title"><h2>Traits to activate early</h2><span class="muted">easiest first: the most cheap champions for the units they need</span></div>
+  <div class="table-wrap">
   <table>
     <thead><tr><th>Trait</th><th>Breakpoints</th><th>1-cost</th><th>2-cost</th><th>3-cost</th></tr></thead>
     <tbody>
     {% for t in guide.traits %}
       <tr>
-        <td class="nowrap"><strong>{{ t.name }}</strong></td>
-        <td>{{ t.breakpoints | join(' / ') }}</td>
-        <td>{{ t.carriers['1'] | join(', ') or '–' }}</td>
-        <td>{{ t.carriers['2'] | join(', ') or '–' }}</td>
-        <td class="muted">{{ t.carriers['3'] | join(', ') or '–' }}</td>
+        <td class="nowrap">{{ trait(t) }}</td>
+        <td class="num">{{ t.breakpoints | join(' / ') }}</td>
+        <td class="costs-cell">{{ t.carriers['1'] | join(', ') or '–' }}</td>
+        <td class="costs-cell">{{ t.carriers['2'] | join(', ') or '–' }}</td>
+        <td class="costs-cell muted">{{ t.carriers['3'] | join(', ') or '–' }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
+  </div>
 </section>
 {% endif %}
 {% endblock %}
