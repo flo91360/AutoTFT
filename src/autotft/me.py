@@ -115,6 +115,33 @@ async def fetch_my_games(
     }
 
 
+async def latest_game_is_new(client: RiotClient, riot_id: str, platform: str, cache: dict) -> bool:
+    """Whether the account finished a game AutoTFT has not fetched yet: one cheap request.
+
+    TFT-MATCH-V1 lists a game only once it is over, so this never looks at a game in progress.
+    """
+    puuid = cache.get("puuid")
+    if not puuid or (cache.get("riot_id") or "").casefold() != riot_id.strip().casefold():
+        return True  # first fetch, or another account: let the full refresh find out
+    ids = await client.match_ids(region_for(platform), puuid, count=1)
+    return bool(ids) and ids[0] not in (cache.get("matches") or {})
+
+
+async def refresh_rank(client: RiotClient, platform: str, cache: dict) -> bool:
+    """Read the rank again and keep a snapshot in ``cache`` if it moved; ``True`` when it did.
+
+    Riot's league data can lag a minute or two behind the match, so the watcher reads it again
+    after a game to pin the LP on that game.
+    """
+    puuid = cache.get("puuid")
+    if not puuid:
+        return False
+    history = cache.setdefault("lp_history", [])
+    before = len(history)
+    record_rank(history, await client.league_by_puuid(platform, puuid))
+    return len(history) > before
+
+
 # -- rank and LP ---------------------------------------------------------------
 def ladder_points(tier: str | None, division: str | None, lp: int | None) -> int | None:
     """One number for a rank, 100 per division: Iron IV 0 LP is 0, Master 0 LP is 2800.

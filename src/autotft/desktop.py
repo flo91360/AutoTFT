@@ -71,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = load_settings(home)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
 
-    from autotft.cli import make_updater
+    from autotft.cli import make_game_watch, make_updater
     from autotft.web.app import create_app
 
     updater = make_updater(settings, UPDATE_EVERY_HOURS)
@@ -114,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
     start_augments_refresh(settings)  # augment names as the game shows them, and MetaTFT's augment tier list
     if settings.api_key:
         updater.start()  # without a key, saving it on the Settings page starts the updates
+    watch = make_game_watch(settings)  # waits for a key and a Riot ID, re-reading the settings each time
+    watch.start()
     if not args.no_browser:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
     print(f"AutoTFT {__version__} is running at {url}")
@@ -126,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         uvicorn.run(app, host=HOST, port=args.port, log_level="warning", log_config=None)
     finally:
         updater.stop()
+        watch.stop()
     return 0
 
 

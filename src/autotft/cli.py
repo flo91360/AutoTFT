@@ -19,7 +19,17 @@ from autotft.gamedata.ddragon import add_local_augment_texts, same_language
 from autotft.gamedata.models import GameData
 from autotft.meta.infer import carry_inferred, enrich_gamedata
 from autotft.coach import COACH_TIER, baselines_from_store
-from autotft.me import RiotIdError, analyze_my_games, fetch_my_games, load_cache, save_json, save_me
+from autotft.me import (
+    RECENT_GAMES,
+    RiotIdError,
+    analyze_my_games,
+    fetch_my_games,
+    latest_game_is_new,
+    load_cache,
+    refresh_rank,
+    save_json,
+    save_me,
+)
 from autotft.meta.early import early_guide, relink
 from autotft.meta.elo import at_or_above, band_index, band_label, default_band, elo_bands, in_band, lobby_tiers
 from autotft.meta.heroes import hero_augments
@@ -29,9 +39,13 @@ from autotft.planner import decode_team, encode_team
 from autotft.riot.client import RiotApiError, RiotClient
 from autotft.riot.crawler import CrawlOptions, crawl
 from autotft.store.db import Store
-from autotft.updater import AutoUpdater, read_status, write_status
+from autotft.updater import AutoUpdater, Repeater, read_status, write_status
 
 log = logging.getLogger("autotft")
+
+MY_GAMES_LOCK = threading.Lock()  # the update and the game watcher both write the My games files
+WATCH_EVERY_MINUTES = 3.0
+RANK_RECHECKS = 3  # reads of the rank after a game: Riot's league data can lag behind the match
 
 
 def _load_or_fetch_gamedata(settings: Settings, *, refresh: bool) -> GameData:
@@ -254,7 +268,7 @@ def run_update(settings: Settings, args: argparse.Namespace) -> int:
     code = cmd_stats(settings, args)
     if code == 0 and settings.riot_id:
         try:
-            refresh_my_games(settings, count=30)
+            refresh_my_games(settings, count=RECENT_GAMES)
         except (RiotApiError, RiotIdError) as exc:  # the meta update still counts as done
             log.warning("My games not refreshed: %s", exc)
     return code
@@ -262,6 +276,11 @@ def run_update(settings: Settings, args: argparse.Namespace) -> int:
 
 def refresh_my_games(settings: Settings, *, count: int) -> dict | None:
     """Fetch the player's recent games and compare them with the current meta."""
+    with MY_GAMES_LOCK:
+        return _refresh_my_games(settings, count=count)
+
+
+def _refresh_my_games(settings: Settings, *, count: int) -> dict | None:
     stats = load_stats(settings.stats_path)
     if stats is None:
         log.error("No stats yet: run `autotft update` first")
@@ -345,6 +364,66 @@ def cmd_planner(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+class MyGamesWatch:
+    """Looks for a finished game every few minutes and analyses it at once (one request when none).
+
+    Post-game only: TFT-MATCH-V1 lists a game once it is over. After a new game the rank is read a
+    few more times, so the LP it won or lost lands on that game.
+    """
+
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        self.rank_reads = 0
+
+    def _fresh(self) -> Settings:
+        fresh = Settings.from_env(self.settings.env_file)  # a new key or Riot ID works without a restart
+        fresh.data_dir = self.settings.data_dir
+        return fresh
+
+    def __call__(self) -> str:
+        """``"new"`` after a new game, ``"rank"`` after a rank change alone, else ``"none"``."""
+        settings = self._fresh()
+        if not settings.riot_id or not settings.api_key or not settings.stats_path.is_file():
+            return "none"
+        cache = load_cache(settings.my_matches_path)
+
+        async def check() -> bool:
+            async with RiotClient(settings.api_key) as client:
+                return await latest_game_is_new(client, settings.riot_id or "", settings.my_platform, cache)
+
+        if asyncio.run(check()):
+            log.info("A game ended: analysing it")
+            refresh_my_games(settings, count=RECENT_GAMES)
+            self.rank_reads = RANK_RECHECKS
+            return "new"
+        if self.rank_reads <= 0:
+            return "none"
+        self.rank_reads -= 1
+        return "rank" if self._reread_rank(settings) else "none"
+
+    def _reread_rank(self, settings: Settings) -> bool:
+        with MY_GAMES_LOCK:
+            cache = load_cache(settings.my_matches_path)
+
+            async def read() -> bool:
+                async with RiotClient(settings.api_key) as client:
+                    return await refresh_rank(client, settings.my_platform, cache)
+
+            if not asyncio.run(read()):
+                return False
+            self.rank_reads = 0  # the LP moved: that game is settled
+            save_json(cache, settings.my_matches_path)
+            stats = load_stats(settings.stats_path)
+            if stats is not None:
+                gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
+                save_me(analyze_my_games(cache, stats, gamedata), settings.me_path)
+            return True
+
+
+def make_game_watch(settings: Settings, minutes: float = WATCH_EVERY_MINUTES) -> Repeater:
+    return Repeater(MyGamesWatch(settings), timedelta(minutes=minutes), name="autotft-my-games")
+
+
 def make_updater(settings: Settings, hours: float) -> AutoUpdater:
     """An updater that runs ``autotft update`` with its default options."""
     data_dir, platforms, min_tier = settings.data_dir, settings.platforms, settings.min_tier
@@ -373,6 +452,9 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
         updater = make_updater(settings, args.update_every)
         updater.start()
         print(f"Auto-update every {args.update_every:g} h (now if the data is older); --update-every 0 turns it off")
+    watch = make_game_watch(settings, args.watch_every) if args.watch_every > 0 else None
+    if watch is not None:
+        watch.start()
     url = f"http://{args.host}:{args.port}/"
     if args.open:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
@@ -382,6 +464,8 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
     finally:
         if updater is not None:
             updater.stop()
+        if watch is not None:
+            watch.stop()
     return 0
 
 
@@ -434,6 +518,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=3.0,
         metavar="HOURS",
         help="Run `update` in the background every N hours, and at start if the data is older (0: never; default: 3)",
+    )
+    serve_parser.add_argument(
+        "--watch-every",
+        type=float,
+        default=WATCH_EVERY_MINUTES,
+        metavar="MINUTES",
+        help="Look for your finished games every N minutes and analyse them at once (0: never; default: 3)",
     )
     serve_parser.set_defaults(func=cmd_serve)
     return parser

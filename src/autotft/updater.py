@@ -174,3 +174,32 @@ class AutoUpdater:
         if self._thread is not None:
             self._thread.join(timeout)
 
+
+
+class Repeater:
+    """Runs a small job now and then every ``every`` in a background thread; errors are logged, never fatal."""
+
+    def __init__(self, job: Callable[[], None], every: timedelta, *, name: str = "autotft-repeater"):
+        self.job, self.every, self.name = job, every, name
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self.job()
+            except RiotApiError as exc:
+                log.warning("%s: %s", self.name, exc)
+            except Exception:
+                log.exception("%s failed", self.name)
+            self._stop.wait(self.every.total_seconds())
+
+    def start(self) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._loop, name=self.name, daemon=True)
+            self._thread.start()
+
+    def stop(self, timeout: float = 5.0) -> None:
+        self._stop.set()
+        if self._thread is not None and self._thread is not threading.current_thread():
+            self._thread.join(timeout)
