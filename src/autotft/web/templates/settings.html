@@ -46,6 +46,12 @@
           {% for p in platforms %}<option value="{{ p }}" {{ 'selected' if p == settings.my_platform }}>{{ p }}</option>{% endfor %}
         </select>
       </label>
+      <label class="field" title="Which games the meta pages read. Your server's region once AutoTFT has 300 of its games; every region before.">
+        <span>Meta from</span>
+        <select name="stats_region">
+          {% for value, label in [('auto', "My server's region"), ('all', 'All regions'), ('europe', 'Europe'), ('americas', 'Americas'), ('asia', 'Asia')] %}<option value="{{ value }}" {{ 'selected' if value == settings.stats_region }}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
       <label class="field" title="The coach compares your games with the players of this rank and above. It falls back to Diamond+ until AutoTFT has enough of their games.">
         <span>Compare my games with</span>
         <select name="coach_tier">

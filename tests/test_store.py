@@ -73,3 +73,55 @@ def test_prune_raw_keeps_recent_patches_and_my_games():
         assert left == set(ids[1:])
         assert store.summary()["boards"] == boards  # the boards stay
         assert store.conn.execute("SELECT COUNT(*) FROM finishes WHERE match_id = ?", (ids[0],)).fetchone()[0] == 8
+
+
+def test_dated_ranks_and_region_filter(monkeypatch):
+    from autotft.store import db
+
+    matches = synthetic_matches(2)
+    set_number = matches[0]["info"]["tft_set_number"]
+    with Store(":memory:") as store:
+        for match in matches:
+            store.add_match(match, "europe")
+        puuid = matches[0]["info"]["participants"][0]["puuid"]
+        played = matches[0]["info"]["game_datetime"] // 1000
+        monkeypatch.setattr(db.time, "time", lambda: played - 3600)  # read an hour before the game
+        store.upsert_players("euw1", [{"puuid": puuid, "tier": "GOLD"}])
+        monkeypatch.setattr(db.time, "time", lambda: played + 86400 * 20)  # promoted weeks later
+        store.upsert_players("euw1", [{"puuid": puuid, "tier": "DIAMOND"}])
+        store.upsert_players("euw1", [{"puuid": puuid, "tier": "DIAMOND"}])  # unchanged: no new snapshot
+        assert store.conn.execute("SELECT COUNT(*) FROM player_ranks").fetchone()[0] == 2
+        tiers = dict(t for t in store.player_tiers(set_number) if t[0] == matches[0]["metadata"]["match_id"])
+        assert tiers[matches[0]["metadata"]["match_id"]] == "GOLD"  # the rank when the game was played
+        assert store.match_regions([matches[1]["metadata"]["match_id"]]) == {matches[1]["metadata"]["match_id"]: "europe"}
+
+
+def test_abnormal_boards():
+    from autotft.meta.boards import Board, Unit, is_abnormal
+
+    afk = Board("m", "p", 8, 3, "16.24", (), (Unit("A", 1, ()),), ())
+    real = Board("m", "q", 8, 6, "16.24", (), (Unit("A", 1, ()), Unit("B", 1, ()), Unit("C", 1, ())), ())
+    assert is_abnormal(afk) and not is_abnormal(real)
+
+
+def test_stats_read_the_players_region_once_it_has_enough(gamedata, monkeypatch):
+    from autotft import cli
+    from autotft.config import Settings
+
+    europe = synthetic_matches(4, prefix="EUW1_")
+    asia = synthetic_matches(4, seed=9, prefix="KR_")
+    with Store(":memory:") as store:
+        for m in europe:
+            store.add_match(m, "europe")
+        for m in asia:
+            store.add_match(m, "asia")
+        boards = list(store.iter_boards(europe[0]["info"]["tft_set_number"]))
+        settings = Settings(my_platform="euw1")
+        regions = {"europe": 4, "asia": 4}
+        kept, scope = cli.clean_boards(settings, store, boards, gamedata, regions)
+        assert scope is None and len(kept) == len(boards)  # too few European games yet
+        monkeypatch.setattr(cli, "MIN_REGION_MATCHES", 3)
+        kept, scope = cli.clean_boards(settings, store, boards, gamedata, regions)
+        assert scope == "europe" and {b.match_id[:4] for b in kept} == {"EUW1"}
+        settings.stats_region = "all"
+        assert cli.clean_boards(settings, store, boards, gamedata, regions)[1] is None

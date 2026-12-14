@@ -64,6 +64,19 @@ class Board:
         return self.placement <= 4
 
 
+ABNORMAL_MAX_UNITS = 2  # a final board this empty...
+ABNORMAL_MAX_LEVEL = 5  # ...at this level or lower: a player who left or never played (AFK)
+
+
+def is_abnormal(board: Board, playable: int | None = None) -> bool:
+    """A board of a player who was not playing: almost no unit and a low level when out.
+
+    ``playable``: units on the board that count (without summons); all units when not given.
+    Such boards add noise to every average, so the stats leave them out."""
+    units = len(board.units) if playable is None else playable
+    return units <= ABNORMAL_MAX_UNITS and board.level <= ABNORMAL_MAX_LEVEL
+
+
 def parse_unit(raw: dict) -> Unit | None:
     character_id = raw.get("character_id")
     if not isinstance(character_id, str) or not character_id:
