@@ -18,7 +18,7 @@ from autotft.gamedata.cdragon import fetch_gamedata
 from autotft.gamedata.ddragon import add_local_augment_texts, same_language
 from autotft.gamedata.models import GameData
 from autotft.meta.infer import carry_inferred, enrich_gamedata
-from autotft.coach import COACH_TIER, baselines_from_store
+from autotft.coach import COACH_TIER, baselines_from_store, round_baselines_from_store
 from autotft.me import (
     RECENT_GAMES,
     RiotIdError,
@@ -226,6 +226,10 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         coach_baseline = baselines_from_store(
             store.conn, gamedata.set_number, RANKED_TFT_QUEUE_ID, gamedata, patches, coach_ids or None
         )
+        # The same players, by the round they went out at: comparisons at equal round.
+        round_baseline = round_baselines_from_store(
+            store.conn, gamedata.set_number, RANKED_TFT_QUEUE_ID, gamedata, patches, coach_ids or None
+        )
         current = store.current_patch(gamedata.set_number)
         # Data Dragon never lists traits: the ones it has were read from games, so read them again.
         inferred_only = gamedata.source.startswith("ddragon")
@@ -267,6 +271,7 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         stats = build_stats(band_boards, gamedata, patches=patches, options=options, sources={**sources, "min_tier": tier})
         stats["patch_info"] = patch_info
         stats["coach_baseline"] = coach_baseline
+        stats["round_baseline"] = round_baseline
         stats["coach_ref"] = band_label(coach_tier) if coach_ids else "all players"
         stats["elo"] = band_index(bands, tier, default)
         # The early boards only depend on the game data: search them once, link them to each band's comps.

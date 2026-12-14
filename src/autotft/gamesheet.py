@@ -114,6 +114,9 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
     value = board_value(board, gamedata)
     baseline = level_baseline or {}
     level_gap = board.level - baseline[board.placement] if board.placement in baseline and board.level else None
+    # The players out at the same round, across all the reference games (not only this lobby).
+    same_round = (stats.get("round_baseline") or {}).get(str(raw.get("last_round")))
+    my_items = metrics["items"]
 
     gaps: list[tuple[float, str]] = []
     if missing:
@@ -126,7 +129,12 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
         gaps.append((2.0, f"You did not field the comp's carry, {comp['carry']['name']}."))
     if level_gap is not None and level_gap <= -0.5:
         gaps.append((-level_gap * 2, f"Level {board.level}: {-level_gap:.1f} below the reference players who finish {board.placement}."))
-    if peers and value < peers["value"] * 0.85:
+    if same_round and same_round.get("value") and value < same_round["value"] * 0.85:
+        gaps.append(
+            ((same_round["value"] - value) / same_round["value"] * 6,
+             f"Board worth {value} gold; the reference players out at the same round had {same_round['value']:.0f}.")
+        )
+    elif peers and value < peers["value"] * 0.85:
         gaps.append(
             ((peers["value"] - value) / max(peers["value"], 1) * 6,
              f"Board worth {value} gold, against {peers['value']} for the players who went out at the same time.")
@@ -157,6 +165,8 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
         "item_match": item_match,
         "value": value,
         "peers": peers,
+        "same_round": same_round,
+        "items_count": my_items,
         "level_gap": round(level_gap, 1) if level_gap is not None else None,
         "metrics": metrics,
         "damage": raw.get("total_damage_to_players"),

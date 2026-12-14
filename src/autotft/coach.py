@@ -94,6 +94,60 @@ def baselines_from_store(
     return baselines(participants())
 
 
+MIN_ROUND_BOARDS = 20  # boards out at one round before it gets a baseline
+
+
+def round_baselines(rows: Iterable[tuple[int, int, list]], gamedata: GameData | None) -> dict[str, dict]:
+    """The average board of the players who went out at each round: level, board value (gold in
+    units, cost times copies) and completed items. ``rows``: ``(last_round, level, units)`` with
+    units as stored on boards (``[character_id, stars, items]``).
+
+    Comparing with the players out at the same round, not only at the same place, removes the
+    survivor bias: a 5th place out at 5-1 and one out at 5-6 did not face the same game."""
+    by_round: dict[int, list[tuple[int, int, int]]] = defaultdict(list)
+    for last_round, level, units in rows:
+        if not last_round:
+            continue
+        value = items = 0
+        for character_id, stars, held in units:
+            if gamedata is not None and not gamedata.is_playable(character_id):
+                continue
+            cost = gamedata.champion_cost(character_id) if gamedata else 1
+            value += (cost or 1) * {1: 1, 2: 3, 3: 9}.get(stars, 1)
+            items += sum(
+                1 for i in held
+                if (gamedata.item_kind(i) if gamedata else "completed") not in ("component", "emblem")
+            )
+        by_round[int(last_round)].append((int(level or 0), value, items))
+    out = {}
+    for last_round, boards in sorted(by_round.items()):
+        if len(boards) < MIN_ROUND_BOARDS:
+            continue
+        out[str(last_round)] = {
+            "boards": len(boards),
+            "level": _mean(b[0] for b in boards),
+            "value": _mean(b[1] for b in boards),
+            "items": _mean(b[2] for b in boards),
+        }
+    return out
+
+
+def round_baselines_from_store(conn, set_number: int, queue_id: int, gamedata: GameData | None,
+                               patches: Sequence[str], match_ids: Collection[str] | None = None) -> dict:
+    marks = ",".join("?" * len(patches)) or "''"
+    rows = conn.execute(
+        "SELECT b.match_id, f.last_round, b.level, b.units FROM boards b "
+        "JOIN finishes f ON f.match_id = b.match_id AND f.puuid = b.puuid "
+        "JOIN matches m ON m.match_id = b.match_id "
+        f"WHERE m.kept = 1 AND m.set_number = ? AND m.queue_id = ? AND m.patch IN ({marks})",
+        [set_number, queue_id, *patches],
+    )
+    return round_baselines(
+        ((r, lvl, json.loads(units)) for match_id, r, lvl, units in rows if match_ids is None or match_id in match_ids),
+        gamedata,
+    )
+
+
 # -- tips ------------------------------------------------------------------------
 FOCUS_GAMES = 10  # games the focus card tracks
 

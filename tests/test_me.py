@@ -221,6 +221,11 @@ def test_game_sheet(tmp_path, stats, gamedata):
     assert len(sheet["gaps"]) <= 3
     assert any("below the reference" in line for line in sheet["gaps"])  # level 9 expected everywhere
     assert game_sheet(match, "someone-else", stats, gamedata) is None
+    me_raw = next(p for p in match["info"]["participants"] if p["puuid"] == ME)
+    richer = {**stats, "round_baseline": {str(me_raw["last_round"]): {"boards": 50, "level": 9, "value": 500, "items": 6}}}
+    sheet = game_sheet(match, ME, richer, gamedata)
+    assert sheet["same_round"]["value"] == 500
+    assert any("out at the same round had 500" in line for line in sheet["gaps"])
 
     settings = Settings(data_dir=tmp_path)
     save_stats(stats, settings.stats_path)
