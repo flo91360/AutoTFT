@@ -58,3 +58,29 @@ def test_too_few_games_or_no_baseline():
     base = base_from(diamond_lobby())
     assert coach_tips([my_game(8)] * 3, base) == []
     assert coach_tips([my_game(8)] * 6, None) == []
+
+
+def test_next_game_focus_tracks_one_number():
+    from autotft.coach import next_game_focus
+
+    tips = [
+        {"title": "No number", "advice": "a", "weight": 3},
+        {
+            "title": "You die with gold in the bank",
+            "advice": "Spend it.",
+            "weight": 2,
+            "focus": {"metric": "gold_left", "op": "<=", "target": 15, "label": "Gold left", "scope": "bottom"},
+        },
+    ]
+    games = [  # newest first
+        {"match_id": "c", "placement": 6, "metrics": {"gold_left": 30}},
+        {"match_id": "b", "placement": 2, "metrics": {"gold_left": 50}},
+        {"match_id": "a", "placement": 8, "metrics": {"gold_left": 4}},
+    ]
+    focus = next_game_focus(tips, games)
+    assert focus["title"] == "You die with gold in the bank"
+    assert [r["match_id"] for r in focus["games"]] == ["a", "b", "c"]  # oldest first
+    assert [r["hit"] for r in focus["games"]] == [True, None, False]  # a top 4 does not count
+    assert (focus["hits"], focus["checked"]) == (1, 2)
+    assert "at most 15" in focus["goal"]
+    assert next_game_focus(tips[:1], games) is None

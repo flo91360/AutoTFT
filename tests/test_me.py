@@ -186,6 +186,16 @@ def test_my_games_page(tmp_path, stats, gamedata):
     page = html.unescape(client.get("/me").text)
     assert "Tester#EUW" in page and "By comp" in page and "Avg place" in page
     assert "LP over" not in page  # no rank read yet
+    report = analyze_my_games(my_matches(), stats, gamedata)
+    report["focus"] = {
+        "title": "Your board has empty slots", "advice": "Fill them.", "label": "Empty slots", "goal": "Empty slots: at most 0",
+        "games": [{"placement": 3, "value": 0, "hit": True}, {"placement": 5, "value": 2, "hit": False}],
+        "hits": 1, "checked": 2,
+    }
+    save_me(report, settings.me_path)
+    page = html.unescape(client.get("/me").text)
+    assert "Focus for your next game" in page and "Reached in 1 of your last 2 games" in page
+    save_me(analyze_my_games(my_matches(), stats, gamedata), settings.me_path)
     gamedata.save(settings.gamedata_path)
     page = html.unescape(client.get("/me").text)
     assert 'class="champ ' in page and "tft_item_" in page  # each carry and its items, with their icons

@@ -17,7 +17,7 @@ from typing import Any
 
 from autotft.config import APEX_TIERS, DIVISION_TIERS, RANKED_TFT_QUEUE_ID
 from autotft.gamedata.models import GameData
-from autotft.coach import coach_strengths, coach_tips, participant_metrics
+from autotft.coach import coach_strengths, coach_tips, next_game_focus, participant_metrics
 from autotft.meta.boards import Board, parse_participant
 from autotft.meta.comps import find_carry, item_count, match_comp
 from autotft.riot.client import RiotApiError, RiotClient
@@ -271,6 +271,7 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
     recent = games[:RECENT_GAMES]
     summary = summarize(recent)
     recent_comps = by_comp(recent, by_id)
+    tips = coach_tips(recent, stats.get("coach_baseline"), recent_comps, ref=ref)
     return {
         "riot_id": my_games.get("riot_id"),
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -282,7 +283,8 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
         "rank": rank_card(history, recent),
         "coach_ref": ref,
         "insights": insights(recent, summary, recent_comps, names, ref=ref),
-        "coach": coach_tips(recent, stats.get("coach_baseline"), recent_comps, ref=ref),
+        "coach": tips,
+        "focus": next_game_focus(tips, games),
         "strengths": coach_strengths(recent, stats.get("coach_baseline"), ref=ref),
     }
 

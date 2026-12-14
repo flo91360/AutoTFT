@@ -68,6 +68,18 @@
 </div>
 {% endif %}
 
+{% if me.focus %}{% set f = me.focus %}
+<section class="panel focus-card">
+  <div class="section-title"><h2>Focus for your next game</h2><span class="muted">one habit at a time, from your last games</span></div>
+  <h3>{{ f.title }}</h3>
+  <p class="advice">{{ f.advice }}</p>
+  <p><b>Goal:</b> {{ f.goal }}.{% if f.checked %} <span class="{{ 'good' if f.hits * 2 >= f.checked else 'bad' }}">Reached in {{ f.hits }} of your last {{ f.checked }} games.</span>{% endif %}</p>
+  <div class="strip" aria-label="Last games, oldest first">
+    {% for r in f.games %}<span class="placement {{ 'focus-hit' if r.hit else ('focus-miss' if r.hit is sameas false else 'focus-na') }}" title="Place {{ r.placement }}{% if r.value is not none %} · {{ f.label }}: {{ r.value }}{% endif %}{% if r.hit is none %} · not counted{% endif %}">{{ r.value if r.value is not none and r.hit is not none else '·' }}</span>{% endfor %}
+  </div>
+</section>
+{% endif %}
+
 {% if me.coach %}
 <div class="coach-grid">
   <section class="coach">
