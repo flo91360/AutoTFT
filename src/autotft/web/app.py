@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from autotft import __version__
+from autotft import __version__, winstart
 from autotft.config import TIER_ORDER as RANKED_TIERS, Settings, save_dotenv
 from autotft.gamedata.models import GameData
 from autotft.gamesheet import game_sheet
@@ -140,6 +140,7 @@ def create_app(
     templates.env.globals["augment_tier_meaning"] = AUGMENT_TIER_MEANING
     templates.env.globals["list_meaning"] = AUGMENT_LIST_MEANING
     templates.env.globals["version"] = __version__
+    templates.env.globals["start_with_windows"] = lambda: winstart.is_enabled() if winstart.available() else None
     templates.env.globals["coach_tiers"] = [(t, band_label(t)) for t in RANKED_TIERS[:7]]  # Challenger to Platinum
     # Every page shows the background update's state (running, failed, next run).
     def current_status() -> dict:
@@ -460,6 +461,8 @@ def create_app(
             },
         )
         key_changed = bool(form.get("api_key"))
+        if winstart.available():
+            winstart.set_enabled(form.get("start_with_windows") == "on")
         settings.coach_tier = coach_tier
         settings.api_key, settings.riot_id, settings.my_platform = api_key, riot_id, platform
         key_check = await key_checker(api_key, platform) if key_changed and api_key else None

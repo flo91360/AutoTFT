@@ -53,6 +53,13 @@
         </select>
       </label>
     </div>
+    {% set autostart = start_with_windows() %}
+    {% if autostart is not none %}
+    <label class="field check">
+      <input type="checkbox" name="start_with_windows" {{ 'checked' if autostart }}>
+      <span>Start AutoTFT with Windows, hidden, with an icon in the notification area: the meta and your games stay up to date without opening it.</span>
+    </label>
+    {% endif %}
     <div><button class="btn primary" type="submit">Save</button></div>
   </form>
 
