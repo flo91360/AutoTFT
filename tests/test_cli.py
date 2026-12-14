@@ -47,3 +47,39 @@ def test_planner_code(data_dir, capsys):
     assert run(data_dir, "planner-code", "--decode", code) == 0
     assert "Kai'Sa" in capsys.readouterr().out
     assert run(data_dir, "planner-code", "Teemo") == 1
+
+
+def test_stats_are_kept_without_new_games(data_dir, caplog):
+    with Store(data_dir / "autotft.sqlite") as store:
+        for match in synthetic_matches(60):
+            store.add_match(match, "europe", set_number=19)
+    assert run(data_dir, "stats") == 0
+    first = (data_dir / "stats.json").read_text()
+    caplog.clear()
+    with caplog.at_level("INFO", logger="autotft"):
+        assert run(data_dir, "stats") == 0
+    assert "kept as they are" in caplog.text
+    assert (data_dir / "stats.json").read_text() == first
+    with Store(data_dir / "autotft.sqlite") as store:  # a new game: computed again
+        store.add_match(synthetic_matches(61, prefix="NA1_")[-1], "americas", set_number=19)
+    caplog.clear()
+    with caplog.at_level("INFO", logger="autotft"):
+        assert run(data_dir, "stats") == 0
+    assert "kept as they are" not in caplog.text and "Stats," in caplog.text
+
+
+def test_traits_read_from_games_are_kept_for_the_patch(data_dir, gamedata, caplog):
+    from dataclasses import replace
+
+    replace(gamedata, source="ddragon:16.24.1").save(data_dir / "gamedata.json")
+    with Store(data_dir / "autotft.sqlite") as store:
+        store.record_game_data(19, "aaa", source="ddragon:16.24.1", now_ms=1)
+        for match in synthetic_matches(60):
+            store.add_match(match, "europe", set_number=19)
+    with caplog.at_level("INFO", logger="autotft"):
+        assert run(data_dir, "stats") == 0
+    assert "Filled in from 480 boards" in caplog.text
+    caplog.clear()
+    with caplog.at_level("INFO", logger="autotft"):
+        assert run(data_dir, "stats", "--force") == 0
+    assert "Champion traits read from 480 boards of this patch: kept" in caplog.text

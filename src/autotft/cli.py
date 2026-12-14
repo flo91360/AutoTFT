@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
+import json
 import logging
 import sys
 import threading
@@ -226,6 +228,42 @@ def clean_boards(settings: Settings, store: Store, boards: list, gamedata: GameD
     return [b for b in kept if region_of.get(b.match_id) == target], target
 
 
+TRAITS_REREAD_GROWTH = 1.25  # read the champions' traits again once the boards grew by a quarter
+
+
+def _code_version() -> str:
+    """The build commit of the Windows app, or a hash of the source files when run from source."""
+    from autotft.selfupdate import BUILD_COMMIT
+
+    if BUILD_COMMIT:
+        return BUILD_COMMIT
+    digest = hashlib.sha1()
+    for path in sorted(Path(__file__).parent.rglob("*.py")):
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def stats_signature(settings: Settings, store: Store, gamedata: GameData) -> str:
+    """Everything the stats depend on. The same signature as the saved stats: nothing to redo.
+    The day is part of it, so recency weights move on even without new games."""
+    inputs = [
+        _code_version(),
+        gamedata.fingerprint,
+        gamedata.set_number,
+        store.input_marks(gamedata.set_number),
+        [settings.min_tier, settings.stats_region, settings.coach_tier, list(settings.platforms)],
+        datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+    ]
+    return hashlib.sha1(json.dumps(inputs, default=str, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _traits_cache(settings: Settings) -> dict:
+    try:
+        return json.loads((settings.data_dir / "inferred.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
     gamedata = _load_or_fetch_gamedata(settings, refresh=False)
     options = StatsOptions()
@@ -236,6 +274,11 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         if not patch_counts:
             log.error("No ranked matches of Set %s in the database: run `autotft crawl` first", gamedata.set_number)
             return 1
+        signature = stats_signature(settings, store, gamedata)
+        saved = load_stats(settings.stats_path) if settings.stats_path.is_file() else None
+        if not getattr(args, "force", False) and saved and saved.get("input_signature") == signature:
+            log.info("No new games or ranks since the last stats: kept as they are")
+            return 0
         patches = select_patches(patch_counts, options.min_patch_matches)
         # Raw payloads only for the patches the stats read, the one before, and your own games:
         # boards and end-of-game fields stay for every game, so the database stays small and fast.
@@ -267,9 +310,20 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
             store.conn, gamedata.set_number, RANKED_TFT_QUEUE_ID, gamedata, patches, coach_ids or None
         )
         current = store.current_patch(gamedata.set_number)
-        # Data Dragon never lists traits: the ones it has were read from games, so read them again.
+        # Data Dragon never lists traits: the ones it has were read from games, so read them again,
+        # once per patch and then each time the boards grew by a quarter.
         inferred_only = gamedata.source.startswith("ddragon")
-        if inferred_only or any(not c.traits for c in gamedata.champions.values()):
+        cache = _traits_cache(settings)
+        total_boards = store.count_boards(gamedata.set_number)
+        fresh_traits = (
+            cache.get("set") == gamedata.set_number
+            and cache.get("patch") == (current.label if current else None)
+            and total_boards < cache.get("boards", 0) * TRAITS_REREAD_GROWTH
+            and all(c.traits for c in gamedata.champions.values())
+        )
+        if fresh_traits:
+            log.info("Champion traits read from %d boards of this patch: kept", cache["boards"])
+        elif inferred_only or any(not c.traits for c in gamedata.champions.values()):
             # Every game of the set helps, not only the current patch's: traits rarely change.
             all_boards = list(store.iter_boards(gamedata.set_number))
             gamedata, filled = enrich_gamedata(gamedata, all_boards, force=inferred_only)
@@ -279,6 +333,10 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
                 len(all_boards),
                 filled["champions"],
                 filled["traits"],
+            )
+            (settings.data_dir / "inferred.json").write_text(
+                json.dumps({"set": gamedata.set_number, "patch": current.label if current else None, "boards": total_boards}),
+                encoding="utf-8",
             )
     counts = dict(patch_counts)
     newest = patch_counts[0][0]
@@ -318,6 +376,7 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         band_boards = boards if tier == widest else [b for b in boards if in_band(lobbies.get(b.match_id), tier, widest)]
         stats = build_stats(band_boards, gamedata, patches=patches, options=options, sources={**sources, "min_tier": tier})
         stats["patch_info"] = patch_info
+        stats["input_signature"] = signature
         stats["coach_baseline"] = coach_baseline
         stats["round_baseline"] = round_baseline
         stats["coach_ref"] = band_label(coach_tier) if coach_ids else "all players"
@@ -596,7 +655,9 @@ def build_parser() -> argparse.ArgumentParser:
     crawl_parser = sub.add_parser("crawl", help="Fetch recent ranked matches, from --min-tier up to Challenger")
     crawl_args(crawl_parser)
     crawl_parser.set_defaults(func=cmd_crawl)
-    sub.add_parser("stats", help="Recompute comps and the tier list of each elo band").set_defaults(func=cmd_stats)
+    stats_parser = sub.add_parser("stats", help="Recompute comps and the tier list of each elo band")
+    stats_parser.add_argument("--force", action="store_true", help="Recompute even when no new games came in")
+    stats_parser.set_defaults(func=cmd_stats)
     update_parser = sub.add_parser("update", help="gamedata + crawl + stats")
     crawl_args(update_parser)
     update_parser.set_defaults(func=cmd_update)

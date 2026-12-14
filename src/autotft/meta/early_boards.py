@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from autotft.gamedata.models import GameData
 from autotft.gamedata.unlocks import unlocks_for
@@ -82,8 +83,7 @@ class _Unit:
     locked: bool
 
 
-@dataclass(frozen=True)
-class _State:
+class _State(NamedTuple):  # a tuple: built millions of times by the search
     board: tuple[int, ...]
     counts: tuple[int, ...]
     synergy: float
@@ -106,6 +106,7 @@ class _Planner:
         self.keep = keep
         self.final = final
         self.fits = fits
+        self.unit_traits = [u.traits for u in units]
 
     def allowed(self, state: _State, index: int, level: int) -> bool:
         unit = self.units[index]
@@ -116,7 +117,7 @@ class _Planner:
             return False
         return not (unit.locked and state.locked >= LOCKED[level])
 
-    def grow(self, state: _State, index: int) -> _State:
+    def grow(self, state: _State, index: int, board: tuple[int, ...] | None = None) -> _State:
         unit = self.units[index]
         counts = list(state.counts)
         synergy, finals = state.synergy, state.finals
@@ -128,7 +129,7 @@ class _Planner:
                 finals += 1
         fit = self.fits[index]
         return _State(
-            board=tuple(sorted((*state.board, index))),
+            board=board or tuple(sorted((*state.board, index))),
             counts=tuple(counts),
             synergy=synergy,
             keep=state.keep + self.keep[index],
@@ -141,7 +142,16 @@ class _Planner:
         )
 
     def dead(self, state: _State) -> int:
-        return sum(1 for i in state.board if not any(self.reach[t][state.counts[t]] for t in self.units[i].traits))
+        """Units whose traits reach no breakpoint on this board."""
+        reach, counts, unit_traits = self.reach, state.counts, self.unit_traits
+        n = 0
+        for i in state.board:
+            for t in unit_traits[i]:
+                if reach[t][counts[t]]:
+                    break
+            else:
+                n += 1
+        return n
 
     def value(self, state: _State, level: int) -> float:
         return (
@@ -169,7 +179,7 @@ class _Planner:
                     if key in seen:
                         continue
                     seen.add(key)
-                    grown = self.grow(state, index)
+                    grown = self.grow(state, index, key)
                     scored.append((self.value(grown, level), grown))
             scored.sort(key=lambda vs: (-vs[0], vs[1].board))
             frontier = [s for _, s in scored[:beam]]
