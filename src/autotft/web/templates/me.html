@@ -15,7 +15,8 @@
     <h1>My games{% if me and me.riot_id %} <span class="muted">· {{ me.riot_id }}</span>{% endif %}</h1>
     {% if me %}
     <p class="sub">Your last {{ me.summary.games }} ranked games of the set, compared with the Diamond+ games, after they ended{% if me.history and me.history.games > me.summary.games %}; the comp table and the game list cover all {{ me.history.games }}{% endif %}.
-    Updated <time datetime="{{ me.generated_at }}" data-ago>{{ me.generated_at | ago }}</time>. Small samples: read these as hints, not verdicts.</p>
+    Updated <time datetime="{{ me.generated_at }}" data-ago>{{ me.generated_at | ago }}</time>. Small samples: read these as hints, not verdicts.
+    While AutoTFT runs, each game you finish is analysed within a few minutes.</p>
     {% endif %}
   </div>
 </header>
