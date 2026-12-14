@@ -80,6 +80,19 @@
 </section>
 {% endif %}
 
+{% if me.losses %}{% set L = me.losses %}
+<section class="panel losses">
+  <div class="section-title"><h2>Where your bottom 4s go wrong</h2><span class="muted">{{ L.games }} of your games outside the top 4{% if L.unread %}; {{ L.unread }} more ended at a round with too few reference boards to compare{% endif %}</span></div>
+  <div class="loss-bars">
+    {% for kind, label in L.labels.items() %}{% set n = L.counts[kind] %}
+    <div class="loss-row{{ ' worst' if kind == L.worst }}"><span class="loss-label">{{ label | capitalize }}</span>
+      <span class="bar-cell"><span class="bar" style="width: {{ ((n / L.games) * 220) | round(0) }}px"></span>{{ n }} ({{ (n / L.games) | percent }})</span></div>
+    {% endfor %}
+  </div>
+  <p class="muted small">{% if L.worst == 'early' %}Most of your LP go in the early game: stabilize sooner, from stage 3.{% elif L.worst == 'weaker' %}Most of your LP go in the transition: your board is weaker than the players out at the same time; level and roll on time.{% else %}Your boards hold until the late game: the gap is in the final fights (2-star 4-costs, items, positioning).{% endif %}</p>
+</section>
+{% endif %}
+
 {% if me.focus %}{% set f = me.focus %}
 <section class="panel focus-card">
   <div class="section-title"><h2>Focus for your next game</h2><span class="muted">one habit at a time, from your last games</span></div>
@@ -160,7 +173,7 @@
   <div class="section-title"><h2>Games</h2><span class="muted">newest first; click a column to sort</span></div>
   <div class="table-wrap">
   <table class="sortable games-table">
-    <thead><tr><th>Place</th><th title="LP won or lost; blank when several games ended between two rank reads">LP</th><th>Date</th><th>Comp</th><th>Level</th><th>Carry and its items</th><th title="Meta top 3 items your carry held">Meta items</th><th title="Completed items on your final board">Items</th><th title="Gold left when the game ended for you">Gold</th></tr></thead>
+    <thead><tr><th>Place</th><th title="LP won or lost; blank when several games ended between two rank reads">LP</th><th>Date</th><th>Comp</th><th>Level</th><th>Carry and its items</th><th title="Meta top 3 items your carry held">Meta items</th><th title="Completed items on your final board">Items</th><th title="Gold left when the game ended for you">Gold</th><th title="4- and 5-cost units at 2 stars or better">4-5★★</th></tr></thead>
     <tbody>
     {% for g in me.games %}
       <tr>
@@ -179,6 +192,7 @@
         <td data-sort="{{ g.item_match if g.item_match is not none else -1 }}" title="{{ g.meta_items | join(', ') }}">{% if g.item_match is not none %}<span class="match-score m{{ g.item_match }}">{{ g.item_match }}/3</span>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td>{{ g.metrics['items'] if g.metrics else '–' }}</td>
         <td>{{ g.metrics.gold_left if g.metrics else '–' }}</td>
+        <td>{{ g.metrics.big_twostars if g.metrics and g.metrics.big_twostars is defined else '–' }}</td>
       </tr>
     {% endfor %}
     </tbody>

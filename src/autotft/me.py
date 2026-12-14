@@ -21,6 +21,7 @@ from autotft.coach import coach_strengths, coach_tips, next_game_focus, particip
 from autotft.meta.boards import Board, parse_participant
 from autotft.meta.comps import find_carry, item_count, match_comp
 from autotft.meta.stats import margin95
+from autotft.gamesheet import board_value
 from autotft.riot.client import RiotApiError, RiotClient
 from autotft.riot.routing import region_for
 
@@ -282,14 +283,17 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
                 "meta_items": [i["name"] for i in comp["carry"]["items"][:3]] if comp and comp.get("carry") else [],
                 "item_match": item_match,
                 "best_build": best_build_match(comp, holder, items, gamedata),
+                "value": board_value(board, gamedata),
                 "metrics": participant_metrics(raw, gamedata),
                 "lp_delta": None,
             }
         )
     history = my_games.get("lp_history") or []
     deltas = lp_by_match(history, ended)
+    rounds = stats.get("round_baseline") or {}
     for game in games:
         game["lp_delta"] = deltas.get(game["match_id"])
+        game["loss_kind"] = loss_kind(game, rounds)
     games.sort(key=lambda g: g["played_at"], reverse=True)
     recent = games[:RECENT_GAMES]
     summary = summarize(recent)
@@ -310,6 +314,7 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
         "history": summarize(games),
         "by_comp": comps_report,
         "week_plan": plan,
+        "losses": loss_profile(recent),
         "week": week_review(plan, games),
         "rank": rank_card(history, recent),
         "coach_ref": ref,
@@ -405,6 +410,49 @@ def by_comp(games: Sequence[dict], comps: dict[str, dict]) -> list[dict]:
         )
     rows.sort(key=lambda r: (-r["games"], r["my_avg"]))
     return rows
+
+
+STAGE_4_ROUND = 19  # Riot's round count: stage 1 has 4 rounds, the next ones 7 each; 4-1 is the 19th
+LOSS_KINDS = {
+    "early": "out before stage 4",
+    "weaker": "weaker board than the players out at the same round",
+    "late": "a fair board, beaten in the late game",
+}
+
+
+def loss_kind(game: dict, round_baseline: dict) -> str | None:
+    """Why a game outside the top 4 went wrong: out early, a weaker board than the players out at
+    the same round, or a fair board beaten late. None for a top 4 or without the end round."""
+    if game["placement"] <= 4:
+        return None
+    last_round = int(game.get("last_round") or 0)
+    if not last_round:
+        return None
+    if last_round < STAGE_4_ROUND:
+        return "early"
+    same = round_baseline.get(str(last_round))
+    if same and same.get("value") and game.get("value") is not None and game["value"] < same["value"] * 0.85:
+        return "weaker"
+    if same and same.get("level") and game.get("level") and game["level"] < same["level"] - 0.75:
+        return "weaker"
+    return "late" if same else None
+
+
+def loss_profile(games: Sequence[dict]) -> dict | None:
+    """Where the bottom-4 games went wrong, as shares: early, weaker board, or late."""
+    bottom = [g for g in games if g["placement"] > 4]
+    kinds = [g["loss_kind"] for g in bottom if g.get("loss_kind")]
+    if not kinds:
+        return None
+    counts = {kind: kinds.count(kind) for kind in LOSS_KINDS}
+    worst = max(counts, key=counts.get)
+    return {
+        "games": len(kinds),
+        "unread": len(bottom) - len(kinds),
+        "counts": counts,
+        "labels": LOSS_KINDS,
+        "worst": worst,
+    }
 
 
 MASTERY_GAMES = 5
