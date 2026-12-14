@@ -34,6 +34,7 @@ from autotft.meta.early import early_guide, relink
 from autotft.meta.elo import at_or_above, band_index, band_label, default_band, elo_bands, in_band, lobby_tiers
 from autotft.meta.heroes import hero_augments
 from autotft.meta.metatft import REFRESH_AFTER, refresh_augment_tiers
+from autotft.meta.hotfix import detect_hotfix
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
 from autotft.planner import decode_team, encode_team
 from autotft.riot.client import RiotApiError, RiotClient
@@ -281,10 +282,21 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
             )
     counts = dict(patch_counts)
     newest = patch_counts[0][0]
+    # A hotfix leaves no trace but the results: look for a sudden break inside the newest patch.
+    start_ms = current.start_ms if current is not None and current.label == newest else 0
+    hotfix_hint = detect_hotfix([b for b in boards if b.patch == newest], gamedata, patch_start_ms=start_ms)
+    if hotfix_hint:
+        log.warning(
+            "Possible hotfix on %s: %d champions changed (%s)",
+            hotfix_hint["at"][:10],
+            hotfix_hint["shifted"],
+            ", ".join(u["name"] for u in hotfix_hint["units"][:3]),
+        )
     patch_info = {
         "current": newest,
         "current_matches": counts.get(newest, 0),
         "min_matches": options.min_patch_matches,
+        "hotfix_hint": hotfix_hint,
         "started_at": (
             current.started_at.isoformat(timespec="seconds")
             if current is not None and current.label == newest and current.started_at

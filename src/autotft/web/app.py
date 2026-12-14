@@ -32,6 +32,7 @@ from autotft.meta.items import item_guide
 from autotft.meta.openers import comps_for_picks, pickable
 from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
 from autotft.riot.routing import PLATFORM_TO_REGION
+from autotft.store import Store
 from autotft.updater import AutoUpdater, read_status
 from autotft.web.format import FILTERS, fresh
 from autotft.web.locks import mark, mark_unlocks
@@ -487,6 +488,24 @@ def create_app(
             raise HTTPException(status_code=409, detail="Auto-update is off: run `autotft update`")
         updater.trigger()
         return JSONResponse({"triggered": True})
+
+    @app.post("/api/hotfix")
+    async def api_hotfix(request: Request) -> JSONResponse:
+        """Start a new patch for a hotfix: now, or at ``at_ms`` (the day the stats point to)."""
+        if not _same_origin(request):
+            raise HTTPException(status_code=403, detail="Posted from another site")
+        form = {k: v[0].strip() for k, v in parse_qs((await request.body()).decode("utf-8")).items()}
+        gamedata = gamedata_or_none()
+        if gamedata is None:
+            raise HTTPException(status_code=409, detail="No game data yet: run an update first")
+        at_ms = int(form["at_ms"]) if form.get("at_ms", "").isdigit() else None
+        with Store(settings.db_path) as store:
+            patch = store.start_hotfix(gamedata.set_number, at_ms=at_ms, detected=at_ms is not None)
+        if patch is None:
+            raise HTTPException(status_code=409, detail="That time is not after the start of the current patch")
+        if updater is not None:
+            updater.trigger()  # the stats move to the new patch once it has enough games
+        return JSONResponse({"patch": patch.label, "started_at": patch.started_at.isoformat(timespec="seconds")})
 
     @app.get("/api/stats")
     def api_stats(request: Request) -> JSONResponse:

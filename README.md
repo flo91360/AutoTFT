@@ -239,6 +239,10 @@ and analyses it at once.
    a new patch starts at that moment, games are dated against it, and later updates only
    collect games of that patch. The more often AutoTFT updates, the closer the patch start.
    If Riot puts the TFT patch number back in its data, AutoTFT uses it as the label.
+   A new number in Riot's version list starts a patch too. Hotfixes change numbers on
+   Riot's servers only, so AutoTFT looks for them in the results: when several champions
+   do far better or worse from one day of the patch on, a banner offers to start a new
+   patch from that day. Settings also has a button to start one now.
 3. **Matches** (`autotft crawl`): players from TFT-LEAGUE-V1, from Challenger down to
    `--min-tier` (Gold by default), and their recent ranked games from TFT-MATCH-V1, stored
    in `data/autotft.sqlite`. Master and above count as one group (best LP first), each tier

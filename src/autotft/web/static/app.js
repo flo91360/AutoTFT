@@ -267,3 +267,28 @@ if (langButtons.length) {
   try { saved = localStorage.getItem("autotft-text-lang"); } catch { /* private mode */ }
   if (saved === "local") showTexts("local", false);
 }
+
+// A hotfix: start a new patch now, or at the day the stats point to.
+document.querySelectorAll("[data-hotfix]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    const label = button.querySelector("span") || button;
+    const before = label.textContent;
+    const body = new URLSearchParams();
+    if (button.dataset.hotfix) body.set("at_ms", button.dataset.hotfix);
+    let response = null;
+    try {
+      response = await fetch("/api/hotfix", { method: "POST", body });
+    } catch {
+      // AutoTFT is not answering.
+    }
+    if (response && response.ok) {
+      const data = await response.json();
+      label.textContent = `New patch: ${data.patch}`;
+      setTimeout(() => window.location.reload(), 1500);
+      return;
+    }
+    label.textContent = response ? "Not started: the time is before the current patch" : "AutoTFT is not answering";
+    setTimeout(() => { label.textContent = before; button.disabled = false; }, 4000);
+  });
+});
