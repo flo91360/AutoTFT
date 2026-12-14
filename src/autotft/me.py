@@ -7,6 +7,7 @@ in progress. The games come from TFT-MATCH-V1 once they are over.
 from __future__ import annotations
 
 import json
+import logging
 import statistics
 from collections import defaultdict
 from collections.abc import Sequence
@@ -14,14 +15,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from autotft.config import RANKED_TFT_QUEUE_ID
+from autotft.config import APEX_TIERS, DIVISION_TIERS, RANKED_TFT_QUEUE_ID
 from autotft.gamedata.models import GameData
 from autotft.coach import coach_strengths, coach_tips, participant_metrics
 from autotft.meta.boards import Board, parse_participant
 from autotft.meta.comps import find_carry, item_count, match_comp
-from autotft.riot.client import RiotClient
+from autotft.riot.client import RiotApiError, RiotClient
 from autotft.riot.routing import region_for
 
+log = logging.getLogger(__name__)
+
+RECENT_GAMES = 30  # the summary and the coach read your latest games: habits change
+PAGE_SIZE = 50  # match ids per request when walking back through your history
+MAX_HISTORY = 1000  # games kept, at most
+RANKED_QUEUE = "RANKED_TFT"
 MIN_COMP_GAMES = 2  # games on one comp before saying anything about it
 WEAK_GAP = 0.75  # places worse than the meta on a comp before calling it out
 
@@ -51,27 +58,122 @@ def save_json(data: dict, path: Path) -> None:
     tmp.replace(path)
 
 
-async def fetch_my_games(client: RiotClient, riot_id: str, platform: str, cache: dict, *, count: int = 30) -> dict:
-    """The account's last ``count`` games; matches already in ``cache`` are not fetched again."""
+async def fetch_my_games(
+    client: RiotClient,
+    riot_id: str,
+    platform: str,
+    cache: dict,
+    *,
+    count: int = RECENT_GAMES,
+    max_games: int = MAX_HISTORY,
+) -> dict:
+    """Every game of the account AutoTFT can reach, the newest first, and a snapshot of its rank.
+
+    Games already in ``cache`` are kept and not fetched again, so the history grows past the
+    latest ``count`` games. The walk back stops at a page of ids it already has, so a refresh
+    costs one request when nothing new was played. The rank (tier, LP, wins and losses) is read
+    after the games: one snapshot per change, to tell the LP each game won or lost.
+    """
     name, tag = split_riot_id(riot_id)
     region = region_for(platform)
     account = await client.account_by_riot_id(region, name, tag)
     if not account:
         raise RiotIdError(f"No Riot account named {riot_id}")
     puuid = account["puuid"]
-    known = cache.get("matches", {}) if cache.get("puuid") == puuid else {}
-    ids = await client.match_ids(region, puuid, count=count)
-    matches = {}
+    same = cache.get("puuid") == puuid
+    known: dict = dict(cache.get("matches", {})) if same else {}
+    ids: list[str] = []
+    start = 0
+    while start < max_games:
+        size = max(count, PAGE_SIZE) if start == 0 else PAGE_SIZE
+        batch = await client.match_ids(region, puuid, count=min(size, max_games - start), start=start)
+        ids.extend(i for i in batch if i not in known)
+        if len(batch) < min(size, max_games - start) or all(i in known for i in batch):
+            break  # the end of the history, or games AutoTFT already has
+        start += len(batch)
+    matches = dict(known)
     for match_id in ids:
-        match = known.get(match_id) or await client.match(region, match_id)
+        match = await client.match(region, match_id)
         if match:
             matches[match_id] = match
+    newest = sorted(matches.items(), key=lambda kv: -int((kv[1].get("info") or {}).get("game_datetime") or 0))
+    matches = dict(newest[:max_games])
+    lp_history = list(cache.get("lp_history", [])) if same else []
+    try:
+        entries = await client.league_by_puuid(platform, puuid)
+    except RiotApiError as exc:  # the games still count without the rank
+        log.warning("Rank not read: %s", exc)
+        entries = []
+    record_rank(lp_history, entries)
     return {
         "riot_id": f"{account.get('gameName', name)}#{account.get('tagLine', tag)}",
         "puuid": puuid,
+        "platform": platform,
         "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "matches": matches,
+        "lp_history": lp_history,
     }
+
+
+# -- rank and LP ---------------------------------------------------------------
+def ladder_points(tier: str | None, division: str | None, lp: int | None) -> int | None:
+    """One number for a rank, 100 per division: Iron IV 0 LP is 0, Master 0 LP is 2800.
+
+    Only to tell how many LP a game moved, across promotions; it is the official LP, not a rating.
+    """
+    tier = (tier or "").upper()
+    if tier in APEX_TIERS:
+        return 2800 + int(lp or 0)
+    if tier not in DIVISION_TIERS:
+        return None
+    from_bottom = len(DIVISION_TIERS) - 1 - DIVISION_TIERS.index(tier)
+    divisions = {"IV": 0, "III": 1, "II": 2, "I": 3}
+    return from_bottom * 400 + divisions.get((division or "").upper(), 0) * 100 + int(lp or 0)
+
+
+def record_rank(history: list[dict], entries: list[dict], *, now: datetime | None = None) -> dict | None:
+    """Add the ranked TFT entry to ``history`` when it changed since the last snapshot; returns it."""
+    entry = next((e for e in entries if e.get("queueType") == RANKED_QUEUE), None)
+    if entry is None:
+        return None
+    snapshot = {
+        "at": (now or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
+        "tier": entry.get("tier"),
+        "division": entry.get("rank"),
+        "lp": int(entry.get("leaguePoints") or 0),
+        "games": int(entry.get("wins") or 0) + int(entry.get("losses") or 0),
+    }
+    last = history[-1] if history else None
+    keys = ("tier", "division", "lp", "games")
+    if last is None or any(last.get(k) != snapshot[k] for k in keys):
+        history.append(snapshot)
+    return snapshot
+
+
+def _ms(iso: str) -> int:
+    return int(datetime.fromisoformat(iso).timestamp() * 1000)
+
+
+def lp_by_match(history: Sequence[dict], ranked: Sequence[tuple[str, int]]) -> dict[str, int]:
+    """LP won or lost by each game, when exactly one ranked game ended between two snapshots.
+
+    ``ranked``: ``(match_id, end_ms)`` of the ranked games. With several games between two
+    snapshots (AutoTFT was closed), the change is not split between them.
+    """
+    out: dict[str, int] = {}
+    for before, after in zip(history, history[1:]):
+        if after.get("games", 0) - before.get("games", 0) != 1:
+            continue
+        a, b = ladder_points(before["tier"], before["division"], before["lp"]), ladder_points(
+            after["tier"], after["division"], after["lp"]
+        )
+        if a is None or b is None:
+            continue
+        lo, hi = _ms(before["at"]), _ms(after["at"])
+        inside = [m for m, end in ranked if lo < end <= hi]
+        if len(inside) == 1:
+            out[inside[0]] = b - a
+    return out
 
 
 # -- analysis ------------------------------------------------------------------
@@ -94,10 +196,13 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
     names = {c["id"]: c for c in comps}
 
     games = []
+    ended: list[tuple[str, int]] = []
     for match_id, match in (my_games.get("matches") or {}).items():
         info = match.get("info") or {}
         if info.get("queue_id", info.get("queueId")) != RANKED_TFT_QUEUE_ID:
             continue
+        started = int(info.get("game_datetime") or 0)
+        ended.append((match_id, started + int(float(info.get("game_length") or 0) * 1000)))
         if stats.get("set_number") and info.get("tft_set_number") != stats["set_number"]:
             continue
         raw = next((p for p in info.get("participants", []) if p.get("puuid") == puuid), None)
@@ -112,8 +217,7 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
         games.append(
             {
                 "match_id": match_id,
-                "played_at": datetime.fromtimestamp(int(info.get("game_datetime") or 0) / 1000, timezone.utc)
-                .isoformat(timespec="minutes"),
+                "played_at": datetime.fromtimestamp(started / 1000, timezone.utc).isoformat(timespec="minutes"),
                 "placement": board.placement,
                 "level": board.level,
                 "level_delta": round(level_delta, 2) if level_delta is not None else None,
@@ -124,21 +228,50 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
                 "meta_items": [i["name"] for i in comp["carry"]["items"][:3]] if comp and comp.get("carry") else [],
                 "item_match": item_match,
                 "metrics": participant_metrics(raw, gamedata),
+                "lp_delta": None,
             }
         )
+    history = my_games.get("lp_history") or []
+    deltas = lp_by_match(history, ended)
+    for game in games:
+        game["lp_delta"] = deltas.get(game["match_id"])
     games.sort(key=lambda g: g["played_at"], reverse=True)
-    summary = summarize(games)
-    comps_report = by_comp(games, by_id)
+    recent = games[:RECENT_GAMES]
+    summary = summarize(recent)
+    recent_comps = by_comp(recent, by_id)
     return {
         "riot_id": my_games.get("riot_id"),
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "set_number": stats.get("set_number"),
         "games": games,
         "summary": summary,
-        "by_comp": comps_report,
-        "insights": insights(games, summary, comps_report, names),
-        "coach": coach_tips(games, stats.get("coach_baseline"), comps_report),
-        "strengths": coach_strengths(games, stats.get("coach_baseline")),
+        "history": summarize(games),
+        "by_comp": by_comp(games, by_id),
+        "rank": rank_card(history, recent),
+        "insights": insights(recent, summary, recent_comps, names),
+        "coach": coach_tips(recent, stats.get("coach_baseline"), recent_comps),
+        "strengths": coach_strengths(recent, stats.get("coach_baseline")),
+    }
+
+
+def rank_card(history: Sequence[dict], recent: Sequence[dict]) -> dict | None:
+    """The latest rank, and the LP won or lost over the recent games AutoTFT could tell."""
+    if not history:
+        return None
+    last = history[-1]
+    known = [g["lp_delta"] for g in recent if g.get("lp_delta") is not None]
+    first = history[0]
+    a = ladder_points(first["tier"], first["division"], first["lp"])
+    b = ladder_points(last["tier"], last["division"], last["lp"])
+    return {
+        "tier": last["tier"],
+        "division": None if (last["tier"] or "").upper() in APEX_TIERS else last["division"],
+        "lp": last["lp"],
+        "at": last["at"],
+        "recent_lp": sum(known) if known else None,
+        "recent_lp_games": len(known),
+        "since": first["at"],
+        "since_lp": b - a if a is not None and b is not None else None,
     }
 
 
@@ -175,6 +308,7 @@ def by_comp(games: Sequence[dict], comps: dict[str, dict]) -> list[dict]:
     for comp_id, members in groups.items():
         comp = comps.get(comp_id, members[0]["comp"])
         mine = _avg([g["placement"] for g in members])
+        lp = [g["lp_delta"] for g in members if g.get("lp_delta") is not None]
         rows.append(
             {
                 "id": comp_id,
@@ -186,6 +320,8 @@ def by_comp(games: Sequence[dict], comps: dict[str, dict]) -> list[dict]:
                 "diff": round(mine - comp["avg_placement"], 2),
                 "item_match": _avg([g["item_match"] for g in members if g["item_match"] is not None]),
                 "meta_items": members[0]["meta_items"],
+                "lp": sum(lp) if lp else None,
+                "lp_games": len(lp),
             }
         )
     rows.sort(key=lambda r: (-r["games"], r["my_avg"]))

@@ -4,19 +4,30 @@ import asyncio
 import html
 import json
 import random
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from autotft.config import Settings
-from autotft.me import RiotIdError, analyze_my_games, fetch_my_games, save_me, split_riot_id
+from autotft.me import (
+    RiotIdError,
+    analyze_my_games,
+    fetch_my_games,
+    ladder_points,
+    lp_by_match,
+    record_rank,
+    save_me,
+    split_riot_id,
+)
 from autotft.meta.stats import build_stats, save_stats
 from autotft.web.app import create_app
 
 from conftest import make_match, make_participant, synthetic_boards
 
 ME = "puuid-me"
+RANKED = {"queueType": "RANKED_TFT", "tier": "GOLD", "rank": "II", "leaguePoints": 40, "wins": 5, "losses": 5}
 
 
 def my_matches(n: int = 6) -> dict:
@@ -70,6 +81,8 @@ def test_fetch_uses_cache(gamedata):
             return httpx.Response(200, json={"puuid": ME, "gameName": "Tester", "tagLine": "EUW"})
         if request.url.path.endswith("/ids"):
             return httpx.Response(200, json=["EUW1_1", "EUW1_2"])
+        if "/tft/league/v1/" in request.url.path:
+            return httpx.Response(200, json=[RANKED])
         match_id = request.url.path.rsplit("/", 1)[-1]
         return httpx.Response(200, json=make_match(match_id, []))
 
@@ -84,6 +97,82 @@ def test_fetch_uses_cache(gamedata):
     assert set(result["matches"]) == {"EUW1_1", "EUW1_2"}
     assert sum(1 for path in calls if path.endswith("/EUW1_1")) == 0  # cached, not fetched again
     assert any("/by-riot-id/Tester/EUW" in path for path in calls)
+    assert result["lp_history"][-1]["tier"] == "GOLD" and result["lp_history"][-1]["games"] == 10
+
+
+def test_fetch_walks_back_through_history_and_keeps_old_games():
+    history = [f"EUW1_{n}" for n in range(120, 0, -1)]  # newest first
+    pages = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/accounts/by-riot-id/" in request.url.path:
+            return httpx.Response(200, json={"puuid": ME, "gameName": "Tester", "tagLine": "EUW"})
+        if request.url.path.endswith("/ids"):
+            start, count = int(request.url.params["start"]), int(request.url.params["count"])
+            pages.append(start)
+            return httpx.Response(200, json=history[start : start + count])
+        if "/tft/league/v1/" in request.url.path:
+            return httpx.Response(404, json={})
+        match_id = request.url.path.rsplit("/", 1)[-1]
+        return httpx.Response(200, json=make_match(match_id, []))
+
+    from conftest import fake_riot_client
+
+    async def run(cache):
+        async with fake_riot_client(handler) as client:
+            return await fetch_my_games(client, "Tester#EUW", "euw1", cache)
+
+    first = asyncio.run(run({}))
+    assert len(first["matches"]) == 120 and pages == [0, 50, 100]
+    assert first["lp_history"] == []  # no rank, the games still count
+    pages.clear()
+    old = {"puuid": ME, "matches": {**first["matches"], "EUW1_0": make_match("EUW1_0", [])}}
+    again = asyncio.run(run(old))
+    assert pages == [0]  # nothing new: one request
+    assert "EUW1_0" in again["matches"]  # older than what Riot lists, still kept
+
+
+def test_ladder_points():
+    assert ladder_points("IRON", "IV", 0) == 0
+    assert ladder_points("GOLD", "I", 50) == 3 * 400 + 300 + 50  # Iron, Bronze, Silver below
+    assert ladder_points("DIAMOND", "I", 99) + 1 == ladder_points("MASTER", "I", 0) == 2800
+    assert ladder_points("CHALLENGER", "I", 1200) == 4000
+    assert ladder_points(None, None, None) is None
+
+
+def test_record_rank_and_lp_by_match():
+    t0 = datetime(2026, 12, 1, 20, 0, tzinfo=timezone.utc)
+    history: list[dict] = []
+    entry = {**RANKED, "queueType": "RANKED_TFT"}
+    record_rank(history, [{"queueType": "RANKED_TFT_DOUBLE_UP"}, entry], now=t0)
+    record_rank(history, [entry], now=t0 + timedelta(minutes=5))  # unchanged: no new snapshot
+    assert len(history) == 1
+    promoted = {**entry, "rank": "I", "leaguePoints": 10, "wins": 6}
+    record_rank(history, [promoted], now=t0 + timedelta(minutes=45))
+    two_more = {**promoted, "leaguePoints": 0, "wins": 7, "losses": 6}
+    record_rank(history, [two_more], now=t0 + timedelta(hours=2))
+    ms = int(t0.timestamp() * 1000)
+    ranked = [("A", ms + 40 * 60_000), ("B", ms + 80 * 60_000), ("C", ms + 100 * 60_000)]
+    assert lp_by_match(history, ranked) == {"A": 70}  # Gold II 40 to Gold I 10; B and C not split
+    assert record_rank(history, []) is None
+
+
+def test_analysis_reads_lp_and_rank(stats, gamedata):
+    games = my_matches()
+    t0 = 1765000000000
+    for n, match_id in enumerate(sorted(games["matches"])):
+        games["matches"][match_id]["info"]["game_datetime"] = t0 + n * 3_600_000  # an hour apart
+    end = t0 + 2_100_000  # EUW1_90, the oldest, ends after 35 minutes
+    iso = lambda ms: datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat()  # noqa: E731
+    games["lp_history"] = [
+        {"at": iso(t0 - 60_000), "tier": "GOLD", "division": "II", "lp": 40, "games": 10},
+        {"at": iso(end + 60_000), "tier": "GOLD", "division": "II", "lp": 75, "games": 11},
+    ]
+    report = analyze_my_games(games, stats, gamedata)
+    oldest = next(g for g in report["games"] if g["match_id"] == "EUW1_90")
+    assert oldest["lp_delta"] == 35
+    assert report["rank"]["tier"] == "GOLD" and report["rank"]["recent_lp"] == 35
+    assert report["by_comp"][0]["lp"] == 35 and report["history"]["games"] == 6
 
 
 def test_my_games_page(tmp_path, stats, gamedata):
@@ -96,6 +185,7 @@ def test_my_games_page(tmp_path, stats, gamedata):
     save_me(analyze_my_games(my_matches(), stats, gamedata), settings.me_path)
     page = html.unescape(client.get("/me").text)
     assert "Tester#EUW" in page and "By comp" in page and "Avg place" in page
+    assert "LP over" not in page  # no rank read yet
     gamedata.save(settings.gamedata_path)
     page = html.unescape(client.get("/me").text)
     assert 'class="champ ' in page and "tft_item_" in page  # each carry and its items, with their icons

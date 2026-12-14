@@ -14,7 +14,7 @@
   <div>
     <h1>My games{% if me and me.riot_id %} <span class="muted">· {{ me.riot_id }}</span>{% endif %}</h1>
     {% if me %}
-    <p class="sub">Your last {{ me.summary.games }} ranked games of the set, compared with the Diamond+ games, after they ended.
+    <p class="sub">Your last {{ me.summary.games }} ranked games of the set, compared with the Diamond+ games, after they ended{% if me.history and me.history.games > me.summary.games %}; the comp table and the game list cover all {{ me.history.games }}{% endif %}.
     Updated <time datetime="{{ me.generated_at }}" data-ago>{{ me.generated_at | ago }}</time>. Small samples: read these as hints, not verdicts.</p>
     {% endif %}
   </div>
@@ -31,6 +31,12 @@
 {% else %}
 {% set s = me.summary %}
 <div class="me-kpis">
+  {% if me.rank %}{% set r = me.rank %}
+  <div class="kpi {{ 'good' if r.recent_lp is not none and r.recent_lp > 0 else ('bad' if r.recent_lp is not none and r.recent_lp < 0) }}" title="Rank read {{ r.at[:16] | replace('T', ' ') }} UTC">
+    <span class="label">Rank</span><span class="value">{{ r.tier | title }}{% if r.division %} {{ r.division }}{% endif %} <small class="muted" style="font-size: 14px">{{ r.lp }} LP</small></span>
+    <span class="ref">{% if r.recent_lp is not none %}{{ '%+d' | format(r.recent_lp) }} LP over {{ r.recent_lp_games }} recent games{% elif r.since_lp is not none and r.since != r.at %}{{ '%+d' | format(r.since_lp) }} LP since {{ r.since[:10] }}{% else %}LP per game from the next games on{% endif %}</span>
+  </div>
+  {% endif %}
   <div class="kpi {{ 'good' if s.avg_placement is not none and s.avg_placement < 4.5 else ('bad' if s.avg_placement is not none and s.avg_placement > 4.5) }}">
     <span class="label">Avg place</span><span class="value">{{ s.avg_placement | placement }}</span><span class="ref">4.50 is the lobby average</span>
   </div>
@@ -54,9 +60,9 @@
 
 {% if me.games %}
 <div class="strip-wrap">
-  <span class="label">Last {{ me.games | length }} games, newest first</span>
+  <span class="label">Last {{ me.games[:me.summary.games] | length }} games, newest first</span>
   <div class="strip">
-    {% for g in me.games %}<span class="placement p{{ g.placement }}" title="{{ g.played_at[:16] | replace('T', ' ') }} UTC · {{ g.comp.name if g.comp else 'off-meta' }} · place {{ g.placement }}">{{ g.placement }}</span>{% endfor %}
+    {% for g in me.games[:me.summary.games] %}<span class="placement p{{ g.placement }}" title="{{ g.played_at[:16] | replace('T', ' ') }} UTC · {{ g.comp.name if g.comp else 'off-meta' }} · place {{ g.placement }}">{{ g.placement }}</span>{% endfor %}
   </div>
 </div>
 {% endif %}
@@ -96,10 +102,10 @@
 
 {% if me.by_comp %}
 <section class="section">
-  <div class="section-title"><h2>By comp</h2><span class="muted">your average against the meta's on the same comp; green: you do better</span></div>
+  <div class="section-title"><h2>By comp</h2><span class="muted">all your games of the set: your average against the meta's on the same comp; green: you do better</span></div>
   <div class="table-wrap">
   <table class="sortable">
-    <thead><tr><th>Comp</th><th>Games</th><th>Your avg</th><th>Meta avg</th><th>Gap</th></tr></thead>
+    <thead><tr><th>Comp</th><th>Games</th><th>Your avg</th><th>Meta avg</th><th>Gap</th><th title="LP won or lost on this comp, over the games AutoTFT could tell">LP</th></tr></thead>
     <tbody>
     {% for c in me.by_comp %}
       {%- set w = [[c.diff | abs, 3] | min * 15, 2] | max %}
@@ -114,6 +120,7 @@
             <span class="{{ 'good' if c.diff <= -0.5 else ('bad' if c.diff >= 0.5 else '') }}">{{ c.diff | delta }}</span>
           </span>
         </td>
+        <td data-sort="{{ c.lp if c.lp is not none else 0 }}">{% if c.lp is not none %}<span class="{{ 'good' if c.lp > 0 else ('bad' if c.lp < 0) }}" title="over {{ c.lp_games }} games">{{ '%+d' | format(c.lp) }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
@@ -126,11 +133,12 @@
   <div class="section-title"><h2>Games</h2><span class="muted">newest first; click a column to sort</span></div>
   <div class="table-wrap">
   <table class="sortable games-table">
-    <thead><tr><th>Place</th><th>Date</th><th>Comp</th><th>Level</th><th>Carry and its items</th><th title="Meta top 3 items your carry held">Meta items</th><th title="Completed items on your final board">Items</th><th title="Gold left when the game ended for you">Gold</th></tr></thead>
+    <thead><tr><th>Place</th><th title="LP won or lost; blank when several games ended between two rank reads">LP</th><th>Date</th><th>Comp</th><th>Level</th><th>Carry and its items</th><th title="Meta top 3 items your carry held">Meta items</th><th title="Completed items on your final board">Items</th><th title="Gold left when the game ended for you">Gold</th></tr></thead>
     <tbody>
     {% for g in me.games %}
       <tr>
         <td data-sort="{{ g.placement }}"><span class="placement p{{ g.placement }}">{{ g.placement }}</span></td>
+        <td data-sort="{{ g.lp_delta if g.lp_delta is not none else 0 }}">{% if g.lp_delta is not none %}<span class="{{ 'good' if g.lp_delta > 0 else ('bad' if g.lp_delta < 0) }}">{{ '%+d' | format(g.lp_delta) }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td data-sort="{{ g.played_at }}"><time datetime="{{ g.played_at }}" data-local>{{ g.played_at[:16] | replace('T', ' ') }}</time></td>
         <td>{% if g.comp %}{{ comp_link(g.comp) }}{% else %}<span class="muted">off-meta</span>{% endif %}</td>
         <td data-sort="{{ g.level }}">{{ g.level }}{% if g.level_delta is not none %} <small class="{{ 'good' if g.level_delta >= 0.25 else ('bad' if g.level_delta <= -0.25 else 'muted') }}">{{ g.level_delta | delta }}</small>{% endif %}</td>
