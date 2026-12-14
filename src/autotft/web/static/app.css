@@ -793,3 +793,9 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
   .aug-search input { width: 100%; }
   .aug-tiles { grid-template-columns: minmax(0, 1fr); }
 }
+
+.focus-card { margin-bottom: 16px; }
+.focus-card h3 { margin: 4px 0; }
+.placement.focus-hit { background: var(--good); color: #fff; }
+.placement.focus-miss { background: var(--bad); color: #fff; }
+.placement.focus-na { opacity: 0.4; }

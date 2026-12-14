@@ -95,6 +95,55 @@ def baselines_from_store(
 
 
 # -- tips ------------------------------------------------------------------------
+FOCUS_GAMES = 10  # games the focus card tracks
+
+
+def _focus(metric: str, op: str, target: float, label: str, *, scope: str = "all") -> dict:
+    """One number to watch in the next games: ``metric`` must stay ``op`` ``target``.
+
+    ``scope`` "bottom" only counts the games outside the top 4 (the habit only shows there).
+    """
+    return {"metric": metric, "op": op, "target": target, "label": label, "scope": scope}
+
+
+def game_value(game: dict, metric: str) -> float | None:
+    """A game's value for a focus metric: from its row on My games, or its end-of-game metrics."""
+    if metric in ("item_match", "level_delta", "placement"):
+        return game.get(metric)
+    if metric == "meta_comp":
+        return 1 if game.get("comp") else 0
+    if metric == "top_comp":
+        return 1 if (game.get("comp") or {}).get("tier") in ("S", "A") else 0
+    return (game.get("metrics") or {}).get(metric)
+
+
+def next_game_focus(tips: Sequence[dict], games: Sequence[dict], *, track: int = FOCUS_GAMES) -> dict | None:
+    """The one habit to work on next game (the costliest tip that has a number), and how the last
+    ``track`` games did on it, oldest first. Built from finished games only, before the next one."""
+    tip = next((t for t in tips if t.get("focus")), None)
+    if tip is None:
+        return None
+    focus = tip["focus"]
+    rows = []
+    for game in list(games)[:track][::-1]:
+        value = game_value(game, focus["metric"])
+        counts = value is not None and (focus["scope"] != "bottom" or game["placement"] > 4)
+        hit = None
+        if counts:
+            hit = value <= focus["target"] if focus["op"] == "<=" else value >= focus["target"]
+        rows.append({"match_id": game.get("match_id"), "placement": game["placement"], "value": value, "hit": hit})
+    checked = [r for r in rows if r["hit"] is not None]
+    return {
+        "title": tip["title"],
+        "advice": tip["advice"],
+        **focus,
+        "goal": f"{focus['label']}: {'at most' if focus['op'] == '<=' else 'at least'} {focus['target']:g}"
+        + (" (games outside the top 4)" if focus["scope"] == "bottom" else ""),
+        "games": rows,
+        "hits": sum(bool(r["hit"]) for r in checked),
+        "checked": len(checked),
+    }
+
 def _gap(games: Sequence[dict], base: dict, metric: str) -> float | None:
     """Your average minus the Diamond+ average at the same placements."""
     diffs = [
@@ -124,8 +173,11 @@ def coach_tips(
     bottom = [g for g in games if g["placement"] > 4]
     n = len(games)
 
-    def add(weight: float, title: str, evidence: str, advice: str) -> None:
-        tips.append({"weight": round(weight, 2), "title": title, "evidence": evidence, "advice": advice})
+    def add(weight: float, title: str, evidence: str, advice: str, focus: dict | None = None) -> None:
+        tip = {"weight": round(weight, 2), "title": title, "evidence": evidence, "advice": advice}
+        if focus:
+            tip["focus"] = focus
+        tips.append(tip)
 
     # 1. Dying rich.
     if bottom:
@@ -139,6 +191,7 @@ def coach_tips(
                 f"{ref} players who finish 5th-8th keep {base_bottom:.0f}.",
                 "Gold is worth nothing once you are out. Below 40 HP, stop saving: level or roll until the board "
                 "is strong enough to win fights, and roll down fully when one more loss can kill you.",
+                _focus("gold_left", "<=", round(base_bottom) + 5, "Gold left when you go out", scope="bottom"),
             )
 
     # 2. Going out early.
@@ -154,6 +207,7 @@ def coach_tips(
                 "Stabilize sooner: from stage 3 put your strongest units on the board, even if they are not your "
                 "final comp, and slam items instead of holding components. Lose streaks are fine before 3-2, "
                 "not after.",
+                _focus("last_round", ">=", round(mine - gap), "Round you go out at", scope="bottom"),
             )
 
     # 3. Empty slots.
@@ -166,6 +220,7 @@ def coach_tips(
             f"({ref} top 4: {base['top4']['empty_slots'] or 0:.1f}).",
             "Every level is one more unit. Fill each slot, even with a 1-star unit that only adds a trait or a "
             "body to tank: an empty hex never helps a fight. Check the board after every level up.",
+            _focus("empty_slots", "<=", 0, "Empty slots at the end"),
         )
 
     # 4. Unfinished items.
@@ -177,6 +232,7 @@ def coach_tips(
             f"You end with {components:.1f} more unfinished components than {ref} players at the same places.",
             "A finished item wins more fights than two components on the bench. Slam the best item your "
             "components make for a unit you will keep, and check the Items page for what your comp wants.",
+            _focus("components", "<=", 1, "Unfinished components at the end"),
         )
 
     # 5. Fewer items.
@@ -188,6 +244,7 @@ def coach_tips(
             f"You end with {-items:.1f} completed items fewer than {ref} players at the same places.",
             "Pick up the item orbs and carousel items, take item augments when your board is weak, and "
             "put the items on units you will keep so they are never stuck on the bench.",
+            _focus("items", ">=", max(1, round(base["top4"]["items"] or 0)), "Completed items at the end"),
         )
 
     # 5b. The carry's items.
@@ -199,6 +256,7 @@ def coach_tips(
             f"Your carry held {_mean(matches):.1f} of its comp's top 3 items on average, over {len(matches)} games.",
             "Before the game, look up your comp's carry items on its sheet or the Items page, and hold the "
             "components for them. Build the other items for the tank or the second carry.",
+            _focus("item_match", ">=", 2, "Meta top-3 items on your carry"),
         )
 
     # 6. Upgrades.
@@ -210,6 +268,7 @@ def coach_tips(
             f"{-upgraded * 100:.0f}% fewer of your units are 2-star or better than {ref} players at the same places.",
             "Before you level, buy the pairs you already hold. A 2-star carry beats one more 1-star unit. "
             "When you roll, stop at the gold you need to keep levelling on time.",
+            _focus("upgraded", ">=", round(base["top4"]["upgraded"] or 0.5, 2), "Share of 2-star units or better"),
         )
 
     # 7. Level (from the comp report's level delta).
@@ -221,6 +280,7 @@ def coach_tips(
             f"You end {-_mean(levels):.1f} level below {ref} players at the same places.",
             "Level to 8 at 4-1 (4-2 at the latest) unless you play a reroll comp, and to 9 when the comp "
             "needs a 5-cost carry. Keep 50 gold from stage 3 so you level without breaking your economy.",
+            _focus("level_delta", ">=", 0, f"Final level against {ref} at your place"),
         )
 
     # 8. Comp choice.
@@ -232,6 +292,7 @@ def coach_tips(
             f"{len(off)} of your {n} games ended on a board that matches no meta comp.",
             "Pick a meta comp that fits your first items and units by stage 3 and commit to it. "
             "Start with the comps under 'Learn these first' on the Comps page.",
+            _focus("meta_comp", ">=", 1, "Games ended on a meta comp"),
         )
     low_tier = [g for g in games if g.get("comp") and g["comp"]["tier"] in ("C", "D")]
     overall = _mean(g["placement"] for g in games)
@@ -244,6 +305,7 @@ def coach_tips(
             f"against {overall:.2f} overall.",
             "S and A comps forgive mistakes; C and D comps need a perfect game. Keep the low tiers for when "
             "the game hands you their exact units.",
+            _focus("top_comp", ">=", 1, "Games on an S or A comp"),
         )
     for comp in comps_report:
         if comp["games"] >= 3 and comp["diff"] >= 0.75:
@@ -269,6 +331,7 @@ def coach_tips(
             f"{eighths} of your {n} games ended 7th or 8th (expected: 25%).",
             "When the start goes badly, play for 4th instead of 1st: stop forcing your comp, take the strongest "
             "board you can find, and keep HP. A 4th place keeps LP; an 8th costs the most.",
+            _focus("placement", "<=", 6, "Place"),
         )
 
     tips.sort(key=lambda t: -t["weight"])
