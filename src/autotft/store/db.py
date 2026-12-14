@@ -221,6 +221,22 @@ class Store:
                 self._add_finishes(match_id, json.loads(zlib.decompress(blob)).get("info") or {})
         return len(rows)
 
+    def prune_raw(self, set_number: int, keep_patches: Iterable[str], keep_ids: Iterable[str] = ()) -> int:
+        """Drop the raw payloads of games outside ``keep_patches`` of ``set_number`` (older sets too),
+        except ``keep_ids``. Boards and end-of-game fields stay. Returns the payloads dropped."""
+        self.backfill_finishes()  # the end-of-game fields come from the raw payloads: read them first
+        keep_patches, keep_ids = list(keep_patches), set(keep_ids)
+        marks = ",".join("?" * len(keep_patches)) or "''"
+        rows = self.conn.execute(
+            "SELECT r.match_id FROM raw_matches r JOIN matches m ON m.match_id = r.match_id "
+            f"WHERE m.set_number IS NOT ? OR m.patch NOT IN ({marks})",
+            [set_number, *keep_patches],
+        ).fetchall()
+        drop = [(m,) for (m,) in rows if m not in keep_ids]
+        with self.conn:
+            self.conn.executemany("DELETE FROM raw_matches WHERE match_id = ?", drop)
+        return len(drop)
+
     def field_survey(self, set_number: int | None = None, limit: int = 500) -> dict[str, dict[str, int]]:
         """Which fields Riot's payloads carry, and in how many of the latest ``limit`` raw games:
         ``{"info": {...}, "participant": {...}, "unit": {...}}``, counted once per game."""

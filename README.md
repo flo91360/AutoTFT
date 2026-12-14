@@ -243,7 +243,9 @@ and analyses it at once.
    players of the same level together. After each crawl AutoTFT reads, from TFT-LEAGUE-V1,
    the rank of other players in the stored games (300 per platform and run, newest games
    first) until each game has four ranks known. How each player's game ended (round, gold
-   left, damage, players eliminated, level, game length) is kept in a table of its own.
+   left, damage, players eliminated, level, game length) is kept in a table of its own. Raw match payloads (about 13 KB a game) are kept only
+   for the patches the stats read, the one before, and your own games; older games keep
+   their boards and end-of-game fields, so the database stays small.
 4. **Stats** (`autotft stats`): the newest patch is used alone once it has 300 games;
    before that the previous patch fills in, and the page says so. Each final board is
    tagged with its main carry (most items) and main trait, frequent pairs become comps,

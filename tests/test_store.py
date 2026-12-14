@@ -55,3 +55,21 @@ def test_finishes_and_field_survey():
         survey = store.field_survey()
         assert survey["participant"]["placement"] == 3 and survey["info"]["participants"] == 3
         assert "character_id" in survey["unit"]
+
+
+def test_prune_raw_keeps_recent_patches_and_my_games():
+    matches = synthetic_matches(4)
+    with Store(":memory:") as store:
+        for match in matches:
+            store.add_match(match, "europe")
+        ids = [m["metadata"]["match_id"] for m in matches]
+        store.conn.execute("UPDATE matches SET patch = '16.22' WHERE match_id IN (?, ?)", ids[:2])
+        store.conn.execute("DELETE FROM finishes WHERE match_id = ?", (ids[0],))
+        boards = store.summary()["boards"]
+        set_number = matches[0]["info"]["tft_set_number"]
+        current = {p for p, _ in store.patch_counts(set_number)} - {"16.22"}
+        assert store.prune_raw(set_number, current, keep_ids={ids[1]}) == 1
+        left = {r[0] for r in store.conn.execute("SELECT match_id FROM raw_matches")}
+        assert left == set(ids[1:])
+        assert store.summary()["boards"] == boards  # the boards stay
+        assert store.conn.execute("SELECT COUNT(*) FROM finishes WHERE match_id = ?", (ids[0],)).fetchone()[0] == 8
