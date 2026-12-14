@@ -20,7 +20,10 @@ def placement(value: float | None) -> str:
 
 
 def delta(value: float | None) -> str:
-    return "–" if value is None else f"{value:+.2f}"
+    if value is None:
+        return "–"
+    value = round(value, 2) + 0.0  # no "-0.00"
+    return f"{value:+.2f}" if value else "0.00"
 
 
 def margin(value: float | None) -> str:

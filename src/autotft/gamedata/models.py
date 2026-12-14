@@ -102,6 +102,10 @@ class GameData:
         champion = self.champions.get(api_name)
         return champion.name if champion else prettify_api_name(api_name)
 
+    def champion_traits(self, api_name: str) -> tuple[str, ...]:
+        champion = self.champions.get(api_name)
+        return champion.traits if champion else ()
+
     def champion_cost(self, api_name: str) -> int:
         champion = self.champions.get(api_name)
         return champion.cost if champion else 0

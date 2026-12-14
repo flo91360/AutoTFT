@@ -850,3 +850,14 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
 .chart-table .data { display: inline-table; vertical-align: top; margin-right: 24px; border-collapse: collapse; font-size: 13px; }
 .chart-table .data th, .chart-table .data td { padding: 3px 12px 3px 0; text-align: left; border-bottom: 1px solid var(--line); }
 .chart-table .data th { color: var(--muted); font-weight: 500; }
+
+/* Comp sheet: gaps to the comp's average (items, stars, trait tiers) */
+.gap { font-variant-numeric: tabular-nums; font-weight: 600; }
+.gap.good { color: var(--good); }
+.gap.bad { color: var(--bad); }
+.gap.unsure { color: var(--muted); font-weight: 450; }
+.star-split { display: flex; gap: 14px; margin-top: 6px; }
+.tier-split { margin-top: 12px; border-collapse: collapse; width: 100%; }
+.tier-split th, .tier-split td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.tier-split th { color: var(--muted); font-weight: 500; }
+.tier-cell { margin-right: 14px; white-space: nowrap; }
