@@ -292,3 +292,14 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
 {% macro gap(row) -%}
 <span class="gap {{ ('good' if row.delta < 0 else 'bad') if row.sure else 'unsure' }}" title="{{ row.games }} games · {{ row.delta | delta }} {{ row.margin | margin }} against the comp's average · {{ 'sure' if row.sure else 'not sure yet: the margin reaches 0' }}">{{ row.delta | delta }}{% if not row.sure %}?{% endif %}</span>
 {%- endmacro %}
+
+{# A comp's direction: rising, falling or steady over the last days, against the previous patch and in Korea. #}
+{% macro trend_chip(comp) -%}
+{%- set t = comp.trend -%}
+{%- if t and t.direction and t.direction != 'steady' -%}
+<span class="trend-chip {{ t.direction }}" title="Play rate {{ t.play_rate_before | percent }} → {{ t.play_rate | percent }} over the last {{ t.days }} days">{{ '▲ rising' if t.direction == 'rising' else '▼ falling' }}</span>
+{%- endif -%}
+{%- if t and t.korea and t.korea.play_change is not none and t.korea.play_change >= 0.5 -%}
+<span class="trend-chip korea" title="Played {{ t.korea.play_rate | percent }} in Korea against {{ comp.play_rate | percent }} here: Korea often leads Europe by a few days">KR ahead</span>
+{%- endif -%}
+{%- endmacro %}

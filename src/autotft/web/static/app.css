@@ -861,3 +861,9 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
 .tier-split th, .tier-split td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 .tier-split th { color: var(--muted); font-weight: 500; }
 .tier-cell { margin-right: 14px; white-space: nowrap; }
+
+/* Trends: rising, falling, Korea ahead */
+.trend-chip { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; margin-left: 6px; vertical-align: 2px; }
+.trend-chip.rising { color: var(--good); background: var(--good-bg); }
+.trend-chip.falling { color: var(--bad); background: var(--bad-bg); }
+.trend-chip.korea { color: var(--info); background: rgba(108, 182, 255, .12); }
