@@ -124,6 +124,15 @@ class RiotClient:
         )
         return data or []
 
+    async def league_by_puuid(self, platform: str, puuid: str) -> list[dict]:
+        """A player's league entries (ranked TFT and the other ranked queues): tier, rank, LP, wins, losses."""
+        host = platform_host(platform)
+        for path in (f"/tft/league/v1/by-puuid/{puuid}", f"/tft/league/v1/entries/by-puuid/{puuid}"):
+            data = await self.get_json(host, path, method="league-by-puuid")
+            if isinstance(data, list):
+                return data
+        return []
+
     # -- TFT-SUMMONER-V1 (only to resolve old entries without a puuid) -------
     async def summoner_by_id(self, platform: str, summoner_id: str) -> dict | None:
         return await self.get_json(
