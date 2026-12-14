@@ -117,6 +117,17 @@ def game_value(game: dict, metric: str) -> float | None:
     return (game.get("metrics") or {}).get(metric)
 
 
+BINARY_METRICS = {"meta_comp": "End the game on a meta comp", "top_comp": "Play an S or A comp"}
+
+
+def _goal(focus: dict) -> str:
+    if focus["metric"] in BINARY_METRICS:
+        return BINARY_METRICS[focus["metric"]]
+    bound = "at most" if focus["op"] == "<=" else "at least"
+    scope = " (games outside the top 4)" if focus["scope"] == "bottom" else ""
+    return f"{focus['label']}: {bound} {focus['target']:g}{scope}"
+
+
 def next_game_focus(tips: Sequence[dict], games: Sequence[dict], *, track: int = FOCUS_GAMES) -> dict | None:
     """The one habit to work on next game (the costliest tip that has a number), and how the last
     ``track`` games did on it, oldest first. Built from finished games only, before the next one."""
@@ -137,8 +148,7 @@ def next_game_focus(tips: Sequence[dict], games: Sequence[dict], *, track: int =
         "title": tip["title"],
         "advice": tip["advice"],
         **focus,
-        "goal": f"{focus['label']}: {'at most' if focus['op'] == '<=' else 'at least'} {focus['target']:g}"
-        + (" (games outside the top 4)" if focus["scope"] == "bottom" else ""),
+        "goal": _goal(focus),
         "games": rows,
         "hits": sum(bool(r["hit"]) for r in checked),
         "checked": len(checked),
