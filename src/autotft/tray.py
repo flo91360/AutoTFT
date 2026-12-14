@@ -8,6 +8,7 @@ import sys
 import threading
 import webbrowser
 from collections.abc import Callable
+from pathlib import Path
 
 log = logging.getLogger(__name__)
 SW_HIDE, SW_SHOW = 0, 5
@@ -32,19 +33,24 @@ def show_console(show: bool) -> bool:
     return True
 
 
-def icon_image(size: int = 64):
-    """A plain badge: a gold hexagon with the letter A, drawn so no image file ships."""
-    from PIL import Image, ImageDraw
+ICON_FILE = Path(__file__).resolve().parent / "web" / "static" / "icon.png"  # also the exe's icon
 
-    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-    s = size
-    hexagon = [(s * 0.5, s * 0.03), (s * 0.93, s * 0.27), (s * 0.93, s * 0.73), (s * 0.5, s * 0.97),
-               (s * 0.07, s * 0.73), (s * 0.07, s * 0.27)]
-    draw.polygon(hexagon, fill=(212, 167, 44, 255), outline=(40, 30, 10, 255))
-    draw.line([(s * 0.3, s * 0.75), (s * 0.5, s * 0.22), (s * 0.7, s * 0.75)], fill=(20, 20, 30, 255), width=max(2, s // 10))
-    draw.line([(s * 0.38, s * 0.55), (s * 0.62, s * 0.55)], fill=(20, 20, 30, 255), width=max(2, s // 12))
-    return image
+
+def icon_image(size: int = 64):
+    """AutoTFT's icon (drawn by ``scripts/make_icon.py``) at ``size`` pixels."""
+    from PIL import Image
+
+    with Image.open(ICON_FILE) as image:
+        return image.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
+
+
+def set_console_title(title: str = "AutoTFT") -> bool:
+    """Name the log window "AutoTFT" rather than the exe's path; ``False`` off Windows."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    return bool(ctypes.windll.kernel32.SetConsoleTitleW(title))
 
 
 def start_tray(url: str, on_quit: Callable[[], None], *, console_visible: bool = True):
