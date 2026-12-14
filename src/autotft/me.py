@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from autotft.charts import progress
 from autotft.config import APEX_TIERS, DIVISION_TIERS, RANKED_TFT_QUEUE_ID
 from autotft.gamedata.models import GameData
 from autotft.coach import coach_strengths, coach_tips, next_game_focus, participant_metrics
@@ -315,6 +316,7 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
         "by_comp": comps_report,
         "week_plan": plan,
         "losses": loss_profile(recent),
+        "progress": progress(games, history),
         "week": week_review(plan, games),
         "rank": rank_card(history, recent),
         "coach_ref": ref,

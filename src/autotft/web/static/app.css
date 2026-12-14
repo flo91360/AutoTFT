@@ -827,3 +827,26 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
 .loss-row { display: grid; grid-template-columns: 330px 1fr; align-items: center; }
 .loss-row.worst .loss-label { font-weight: 600; }
 .losses { margin-bottom: 16px; }
+
+/* My games: progress charts (one measure per chart, one axis) */
+.progress-panel .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 18px; }
+.chart { margin: 0; }
+.chart figcaption { font-size: 13px; margin-bottom: 6px; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font-size: 11px; }
+.chart .band { fill: var(--good-bg); }
+.chart .trend { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .dot { fill: var(--faint); stroke: var(--panel); stroke-width: 2; }
+.chart .dot.top4 { fill: var(--text-2); }
+.chart .dot.lp { fill: var(--accent); }
+.chart .dot:hover { r: 6; }
+.chart .wbar { fill: var(--faint); }
+.chart .wbar.good { fill: var(--good); }
+.chart .wbar:hover { opacity: .8; }
+.chart .even { stroke: var(--muted); stroke-dasharray: 4 4; stroke-width: 1; }
+.chart-table { margin-top: 10px; }
+.chart-table table { margin-top: 8px; }
+.chart-table .data { display: inline-table; vertical-align: top; margin-right: 24px; border-collapse: collapse; font-size: 13px; }
+.chart-table .data th, .chart-table .data td { padding: 3px 12px 3px 0; text-align: left; border-bottom: 1px solid var(--line); }
+.chart-table .data th { color: var(--muted); font-weight: 500; }
