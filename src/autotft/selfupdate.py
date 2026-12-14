@@ -166,10 +166,11 @@ def ask(question: str) -> bool:
 
 
 def offer_update(argv: list[str], *, client: httpx.Client | None = None, exe: Path | None = None,
-                 current: str | None = None, confirm=ask) -> bool:
+                 current: str | None = None, confirm=ask, before_install=None) -> bool:
     """At launch: if a newer AutoTFT.exe is published, offer it. True when the new one was started.
 
     Any failure (offline, GitHub down, a bad download) is reported and AutoTFT starts as it is.
+    ``before_install(build)`` runs first (the data backup); when it returns False, nothing changes.
     """
     exe = exe or frozen_exe()
     current = current if current is not None else BUILD_COMMIT
@@ -188,6 +189,8 @@ def offer_update(argv: list[str], *, client: httpx.Client | None = None, exe: Pa
               f"this one is {current[:7]}).")
         if not confirm("Update now? Your settings and data are kept. [Y/n] "):
             print("Starting this version. You will be asked again next time.")
+            return False
+        if before_install is not None and not before_install(release.short):
             return False
         print(f"Downloading {ASSET_NAME}...")
         download(client, release, new)
