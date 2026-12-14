@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import comp_link, unit %}
+{% block title %}AutoTFT · References{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Players you learn from</h1>
+    <p class="sub">The last finished ranked games of the players you chose in Settings: their final boards, comps and items.
+      Read from Riot's match history after the games ended{% if fetched_at %}, updated <time datetime="{{ fetched_at }}" data-ago>{{ fetched_at | ago }}</time>{% endif %}.</p>
+  </div>
+</header>
+{% if not players %}
+<p class="muted">No player chosen yet: add their Riot IDs in <a href="/settings">Settings</a>.</p>
+{% endif %}
+{% for p in players %}
+<section class="panel ref-player">
+  <div class="section-title"><h2>{{ p.riot_id }}</h2><span class="muted">{% if p.error %}{{ p.error }}{% elif p.games %}{{ p.games | length }} games, average {{ '%.2f' | format(p.avg) }}{% else %}no games read yet: the next update reads them{% endif %}</span></div>
+  {% for g in p.games %}
+  <div class="lobby-row">
+    <span class="placement p{{ g.placement }}">{{ g.placement }}</span>
+    <span class="lobby-comp">{% if g.comp %}{{ comp_link(g.comp) }}{% else %}<span class="muted">off-meta</span>{% endif %} <span class="muted small">level {{ g.level }} · <time datetime="{{ g.played_at }}" data-ago>{{ g.played_at | ago }}</time></span></span>
+    <span class="board-row small-units">
+      {% for u in g.units %}{% set c = champion_icons.get(u.name) or {"name": u.name} %}
+        {%- set its = [] %}{% for name in u['items'] %}{% set _ = its.append({"name": name, "icon": item_icons.get(name)}) %}{% endfor %}
+        {{- unit(c, size="sm", stars_n=u.stars, items=its, name=False) }}{% endfor %}
+    </span>
+  </div>
+  {% endfor %}
+</section>
+{% endfor %}
+{% endblock %}

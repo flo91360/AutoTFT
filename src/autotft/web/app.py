@@ -18,10 +18,14 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from autotft import __version__, winstart
-from autotft.config import TIER_ORDER as RANKED_TIERS, Settings, save_dotenv
+from autotft.config import TIER_ORDER as RANKED_TIERS, Settings, parse_reference_players, save_dotenv
 from autotft.gamedata.models import GameData
 from autotft.gamesheet import game_sheet
 from autotft.journal import STREAKS, augment_label, journal_stats, load_journal, save_entry
+from autotft.meta.boards import parse_participant
+from autotft.meta.comps import match_comp
+from autotft.references import load_references
+from autotft.review import patch_review, trusted_comps
 from autotft.me import RiotIdError, level_reference, load_cache, load_me, split_riot_id
 from autotft.meta.augment_tiers import LIST_MEANING as AUGMENT_LIST_MEANING
 from autotft.meta.augment_tiers import MIN_GAMES as AUGMENT_MIN_GAMES
@@ -162,6 +166,7 @@ def create_app(
 
     # The Augments page lists every augment of the game data, even when Riot's games list none.
     templates.env.globals["has_gamedata"] = lambda: settings.gamedata_path.is_file()
+    templates.env.globals["reference_players"] = lambda: settings.reference_players
 
     def augment_source(stats: dict | None, gamedata: GameData | None) -> dict | None:
         """The augment tiers or win rates of the tier list: the saved ones (for the set being played),
@@ -416,6 +421,66 @@ def create_app(
             },
         )
 
+    @app.get("/sheet", response_class=HTMLResponse)
+    def revision_sheet(request: Request) -> HTMLResponse:
+        stats = stats_or_none(request)
+        if stats is None:
+            raise HTTPException(status_code=404, detail="No stats yet: run an update first")
+        gamedata = gamedata_or_none()
+        item_icons, champion_icons = icon_index(stats, gamedata)
+        me = load_me(settings.me_path)
+        return templates.TemplateResponse(
+            request,
+            "sheet.html",
+            {
+                "stats": stats,
+                "comps": trusted_comps(stats, me),
+                "review": patch_review(stats, me),
+                "item_icons": item_icons,
+                "champion_icons": champion_icons,
+                "page": "sheet",
+            },
+        )
+
+    @app.get("/refs", response_class=HTMLResponse)
+    def references_page(request: Request) -> HTMLResponse:
+        stats = stats_or_none(request)
+        gamedata = gamedata_or_none()
+        item_icons, champion_icons = icon_index(stats, gamedata)
+        refs = load_references(settings.references_path)
+        comps = (stats or {}).get("comps") or []
+        players = []
+        for riot_id in settings.reference_players:
+            entry = (refs.get("players") or {}).get(riot_id) or {"riot_id": riot_id, "games": []}
+            games = []
+            for game in entry.get("games") or []:
+                board = parse_participant(game["raw"], match_id=game["match_id"], patch="")
+                comp = match_comp(board, comps, gamedata)
+                champ_name = gamedata.champion_name if gamedata else (lambda x: x)
+                item_name = gamedata.item_name if gamedata else (lambda x: x)
+                games.append({**game, "comp": comp, "units": [
+                    {"name": champ_name(u.character_id), "stars": u.stars, "items": [item_name(i) for i in u.items]}
+                    for u in board.units
+                    if not gamedata or gamedata.is_playable(u.character_id)
+                ]})
+            placements = [g["placement"] for g in games]
+            players.append({
+                **entry, "games": games,
+                "avg": round(sum(placements) / len(placements), 2) if placements else None,
+            })
+        return templates.TemplateResponse(
+            request,
+            "refs.html",
+            {
+                "stats": stats,
+                "players": players,
+                "fetched_at": refs.get("fetched_at"),
+                "item_icons": item_icons,
+                "champion_icons": champion_icons,
+                "page": "refs",
+            },
+        )
+
     @app.post("/me/games/{match_id}/journal")
     async def save_journal(request: Request, match_id: str):
         if not _same_origin(request):
@@ -480,9 +545,11 @@ def create_app(
                 },
                 status_code=400,
             )
+        refs = parse_reference_players(form.get("reference_players") or "")
         save_dotenv(
             settings.env_file or Path(".env"),
             {
+                "AUTOTFT_REFERENCE_PLAYERS": ",".join(refs) or None,
                 "RIOT_API_KEY": api_key,
                 "AUTOTFT_RIOT_ID": riot_id,
                 "AUTOTFT_MY_PLATFORM": platform,
@@ -495,6 +562,7 @@ def create_app(
             winstart.set_enabled(form.get("start_with_windows") == "on")
         settings.coach_tier = coach_tier
         settings.stats_region = region
+        settings.reference_players = refs
         settings.api_key, settings.riot_id, settings.my_platform = api_key, riot_id, platform
         key_check = await key_checker(api_key, platform) if key_changed and api_key else None
         if updater is not None and api_key and key_check != "rejected":

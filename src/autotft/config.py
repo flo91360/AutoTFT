@@ -68,6 +68,8 @@ class Settings:
     # The region the stats read: "auto" (your server's) once it has enough games, "all", or one
     # routing region (europe, americas, asia, sea).
     stats_region: str = "auto"
+    # Players you learn from (C4): Riot IDs, their last finished games on the References page.
+    reference_players: tuple[str, ...] = ()
     # The settings file this came from; the Settings page writes to it.
     env_file: Path | None = None
 
@@ -95,6 +97,10 @@ class Settings:
     @property
     def my_matches_path(self) -> Path:
         return self.data_dir / "my_matches.json"
+
+    @property
+    def references_path(self) -> Path:
+        return self.data_dir / "references.json"
 
     @property
     def journal_path(self) -> Path:
@@ -138,9 +144,24 @@ class Settings:
             settings.my_platform = my_platform.strip().lower()
         if stats_region := (get("AUTOTFT_STATS_REGION") or "").strip().lower():
             settings.stats_region = stats_region
+        if refs := get("AUTOTFT_REFERENCE_PLAYERS"):
+            settings.reference_players = parse_reference_players(refs)
         if (coach_tier := (get("AUTOTFT_COACH_TIER") or "").strip().upper()) in TIER_ORDER:
             settings.coach_tier = coach_tier
         return settings
+
+
+MAX_REFERENCE_PLAYERS = 5
+
+
+def parse_reference_players(text: str) -> tuple[str, ...]:
+    """``"A#EUW, B#1234"`` -> ``("A#EUW", "B#1234")``: Riot IDs only, at most 5, no duplicates."""
+    out: list[str] = []
+    for part in text.replace(";", ",").split(","):
+        name = part.strip()
+        if "#" in name and name.casefold() not in {o.casefold() for o in out}:
+            out.append(name)
+    return tuple(out[:MAX_REFERENCE_PLAYERS])
 
 
 def tiers_at_or_above(min_tier: str) -> tuple[str, ...]:
