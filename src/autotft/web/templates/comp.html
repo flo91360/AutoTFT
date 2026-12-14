@@ -127,6 +127,21 @@
       {% else %}
       <p class="muted">No item is built on {{ comp.carry.name }} often enough yet.</p>
       {% endif %}
+      {% if comp.carry.builds %}
+      <h3 style="margin-top: 14px">Full builds <span class="muted small">3 items together, best place first</span></h3>
+      <table class="carry-table">
+        <thead><tr><th>Build</th><th>Games</th><th>Avg place</th></tr></thead>
+        <tbody>
+        {% for b in comp.carry.builds %}
+          <tr>
+            <td><span class="items">{% for i in b['items'] %}{{ item(i, show_name=False) }}{% endfor %}</span> <span class="small">{{ b['items'] | map(attribute='name') | join(', ') }}</span></td>
+            <td title="{{ b.frequency | percent }} of the games where {{ comp.carry.name }} held 3 items">{{ b.games }}</td>
+            <td>{{ place(b.avg_placement, b.margin) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
     </section>
     {% endif %}
   </div>

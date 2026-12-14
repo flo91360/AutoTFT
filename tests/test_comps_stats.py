@@ -314,3 +314,27 @@ def test_recent_games_weigh_more_and_risk_profile():
     assert risk_profile([1, 8, 1, 7, 2, 8, 1, 6, 8, 3] * 4)["style"] == "all-in"
     assert risk_profile([1, 8])["style"] is None  # too few games to say
     assert sum(steady["placements"]) == 1.0
+
+
+def test_full_builds_of_three_items(gamedata):
+    from autotft.meta.stats import _Names, build_table
+
+    completed = [i for i, item in gamedata.items.items() if gamedata.item_kind(i) == "completed"][:5]
+    a, b, c, d, e = completed
+    component = next(i for i in gamedata.items if gamedata.item_kind(i) == "component")
+    carry = "TFT19_Carry"
+
+    def board(n, place, items):
+        return Board(f"m{n}", "p", place, 8, "16.24", (), (Unit(carry, 2, tuple(items)),), ())
+
+    boards = (
+        [board(i, 2, [a, b, c]) for i in range(6)]
+        + [board(10 + i, 6, [c, b, a]) for i in range(2)]  # same build, other order
+        + [board(20 + i, 5, [a, d, e]) for i in range(6)]
+        + [board(30 + i, 1, [a, b, component]) for i in range(9)]  # not a full build
+        + [board(40, 1, [d, e, c])]  # too rare to list
+    )
+    rows = build_table(boards, carry, 4.0, 0, _Names(gamedata))
+    assert [r["games"] for r in rows] == [8, 6]
+    assert rows[0]["avg_placement"] == 3.0 and {i["id"] for i in rows[0]["items"]} == {a, b, c}
+    assert rows[0]["frequency"] == round(8 / 15, 4) and rows[0]["margin"] > 0
