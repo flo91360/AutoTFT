@@ -93,3 +93,15 @@ def test_round_baselines():
     base = round_baselines(rows, None)
     assert list(base) == ["30"]  # round 35 has too few boards, 0 is no round
     assert base["30"]["level"] == 7 and base["30"]["value"] == 4 and base["30"]["items"] == 1
+
+
+def test_tips_need_enough_games_and_a_sure_gap():
+    base = base_from(diamond_lobby())
+    # Gold left: 40 in two games, 0 in three. The average gap is large, its margin larger.
+    games = [my_game(p, gold=g, last_round=40 - 2 * p, items=4) for p, g in ((5, 60), (6, 60), (7, 0), (8, 0), (8, 0))]
+    held = []
+    titles = [t["title"] for t in coach_tips(games + [my_game(1, items=4)], base, held_back=held)]
+    assert "You die with gold in the bank" not in titles and "You die with gold in the bank" in held
+    steady = [my_game(p, gold=40, last_round=40 - 2 * p, items=4) for p in (5, 6, 7, 8, 8)]
+    tip = next(t for t in coach_tips(steady + [my_game(1, items=4)], base) if t["title"] == "You die with gold in the bank")
+    assert tip["games"] == 5 and tip["margin"] == 0.0

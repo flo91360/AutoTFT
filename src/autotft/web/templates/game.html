@@ -81,4 +81,19 @@
   </div>
 </section>
 {% endif %}
+
+<section class="panel journal" id="journal">
+  <div class="section-title"><h2>Your notes on this game</h2><span class="muted">20 seconds, after the game: what Riot's data does not say. Kept on this computer.</span></div>
+  {% if saved %}<p class="notice good" style="margin: 0 0 10px">Saved. Your notes feed the journal on My games.</p>{% endif %}
+  <form method="post" action="/me/games/{{ match_id }}/journal" class="journal-form">
+    <datalist id="augment-names">{% for a in augment_names %}<option value="{{ a }}">{% endfor %}</datalist>
+    {% set augs = note.augments or [] %}
+    {% for n in range(3) %}<label>Augment {{ n + 1 }}<input name="augment{{ n + 1 }}" list="augment-names" autocomplete="off" value="{{ augment_label(augs[n]) if augs | length > n else '' }}" placeholder="type to search"></label>{% endfor %}
+    <label>Opener<input name="opener" maxlength="80" value="{{ note.opener or '' }}" placeholder="e.g. Jinx + Shyvana, or 'tempo'"></label>
+    <label>Streak<select name="streak"><option value="">–</option>{% for k, v in streaks.items() %}<option value="{{ k }}"{{ ' selected' if note.streak == k }}>{{ v }}</option>{% endfor %}</select></label>
+    <label class="check"><input type="checkbox" name="pivot"{{ ' checked' if note.pivot }}> I pivoted to another comp</label>
+    <label class="wide">Note<input name="note" maxlength="280" value="{{ note.note or '' }}" placeholder="optional: what you would do differently"></label>
+    <button class="btn small" type="submit">Save notes</button>
+  </form>
+</section>
 {% endblock %}

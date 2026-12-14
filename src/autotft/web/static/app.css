@@ -867,3 +867,11 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
 .trend-chip.rising { color: var(--good); background: var(--good-bg); }
 .trend-chip.falling { color: var(--bad); background: var(--bad-bg); }
 .trend-chip.korea { color: var(--info); background: rgba(108, 182, 255, .12); }
+
+/* Game journal */
+.journal-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 14px; align-items: end; }
+.journal-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.journal-form label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text-2); }
+.journal-form label.wide { grid-column: 1 / -1; }
+.journal-form input:not([type=checkbox]), .journal-form select { background: var(--panel-2); border: 1px solid var(--line-2); color: var(--text); border-radius: 8px; padding: 7px 9px; font: inherit; font-size: 13.5px; }
+.journal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
