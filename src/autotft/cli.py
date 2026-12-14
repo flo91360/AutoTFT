@@ -38,6 +38,7 @@ from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats
 from autotft.planner import decode_team, encode_team
 from autotft.riot.client import RiotApiError, RiotClient
 from autotft.riot.crawler import CrawlOptions, crawl
+from autotft.riot.routing import region_for
 from autotft.store.db import Store
 from autotft.updater import AutoUpdater, Repeater, read_status, write_status
 
@@ -191,6 +192,39 @@ def cmd_crawl(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+MIN_REGION_MATCHES = 300  # games of one region before the stats read that region alone
+
+
+def stats_region(settings: Settings) -> str | None:
+    """The region the stats should read: the player's own (auto), a named one, or None for all."""
+    choice = (settings.stats_region or "auto").lower()
+    if choice == "all":
+        return None
+    if choice == "auto":
+        return region_for(settings.my_platform)
+    return choice
+
+
+def clean_boards(settings: Settings, store: Store, boards: list, gamedata: GameData, regions: dict[str, int]):
+    """Leave out the boards of players who were not playing (AFK), then keep the player's region
+    alone once it has MIN_REGION_MATCHES games: the meta of your server, not a mix of three.
+    Returns the boards and the region they come from (None: every region)."""
+    from autotft.meta.boards import is_abnormal
+    from autotft.meta.comps import playable_units
+
+    kept = [b for b in boards if not is_abnormal(b, len(playable_units(b, gamedata)))]
+    if dropped := len(boards) - len(kept):
+        log.info("Left out %d boards of players who were not playing (%.1f%%)", dropped, 100 * dropped / len(boards))
+    target = stats_region(settings)
+    if not target:
+        return kept, None
+    if regions.get(target, 0) < MIN_REGION_MATCHES:
+        log.info("Only %d %s games: the stats read every region", regions.get(target, 0), target.title())
+        return kept, None
+    region_of = store.match_regions({b.match_id for b in kept})
+    return [b for b in kept if region_of.get(b.match_id) == target], target
+
+
 def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
     gamedata = _load_or_fetch_gamedata(settings, refresh=False)
     options = StatsOptions()
@@ -210,6 +244,7 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
             log.info("Raw payloads of %d older games dropped (their boards stay)", dropped)
         boards = list(store.iter_boards(gamedata.set_number, patches=patches))
         regions = store.region_counts(gamedata.set_number, patches)
+        boards, region_scope = clean_boards(settings, store, boards, gamedata, regions)
         # The rank of each game, from the players AutoTFT knows in it: one set of stats per elo band.
         lobbies = lobby_tiers(store.player_tiers(gamedata.set_number, patches=patches))
         match_ids = {b.match_id for b in boards}
@@ -258,7 +293,8 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
     }
     sources = {
         "platforms": list(settings.platforms),
-        "regions": sorted(regions),
+        "regions": [region_scope] if region_scope else sorted(regions),
+        "all_regions": {region: n for region, n in sorted(regions.items())},
         "queue_id": RANKED_TFT_QUEUE_ID,
     }
     widest = bands[-1]["tier"]

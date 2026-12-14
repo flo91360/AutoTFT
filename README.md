@@ -246,7 +246,10 @@ and analyses it at once.
    take turns, so every rank gets its games even when `--max-matches` cuts the run short.
    Riot's match data has no rank: a game's rank is the middle rank of the collected players
    who played in it (the lower one when two are in the middle), as matchmaking puts
-   players of the same level together. After each crawl AutoTFT reads, from TFT-LEAGUE-V1,
+   players of the same level together. A game is ranked with the tiers its players had when it
+   was played (each rank read is kept with its date). The meta pages read your server's
+   region alone once it has 300 games (Settings › Meta from, or `AUTOTFT_STATS_REGION`), and
+   boards of players who were not playing (almost no unit, level 5 or lower) are left out. After each crawl AutoTFT reads, from TFT-LEAGUE-V1,
    the rank of other players in the stored games (300 per platform and run, newest games
    first) until each game has four ranks known. How each player's game ended (round, gold
    left, damage, players eliminated, level, game length) is kept in a table of its own. Raw match payloads (about 13 KB a game) are kept only

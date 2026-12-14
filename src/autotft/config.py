@@ -65,6 +65,9 @@ class Settings:
     my_platform: str = "euw1"
     # The rank your games are measured against: this tier and above (Master for Master+).
     coach_tier: str = "DIAMOND"
+    # The region the stats read: "auto" (your server's) once it has enough games, "all", or one
+    # routing region (europe, americas, asia, sea).
+    stats_region: str = "auto"
     # The settings file this came from; the Settings page writes to it.
     env_file: Path | None = None
 
@@ -128,6 +131,8 @@ class Settings:
             settings.riot_id = riot_id.strip()
         if my_platform := get("AUTOTFT_MY_PLATFORM"):
             settings.my_platform = my_platform.strip().lower()
+        if stats_region := (get("AUTOTFT_STATS_REGION") or "").strip().lower():
+            settings.stats_region = stats_region
         if (coach_tier := (get("AUTOTFT_COACH_TIER") or "").strip().upper()) in TIER_ORDER:
             settings.coach_tier = coach_tier
         return settings

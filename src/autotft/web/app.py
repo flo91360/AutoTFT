@@ -427,6 +427,9 @@ def create_app(
         riot_id = form.get("riot_id") or None
         platform = (form.get("my_platform") or settings.my_platform).lower()
         coach_tier = (form.get("coach_tier") or settings.coach_tier).upper()
+        region = (form.get("stats_region") or settings.stats_region).lower()
+        if region not in ("auto", "all", "europe", "americas", "asia", "sea"):
+            errors.append(f"Unknown region {region!r}")
         if coach_tier not in RANKED_TIERS:
             errors.append(f"Unknown rank {coach_tier!r}")
         if riot_id:
@@ -458,12 +461,14 @@ def create_app(
                 "AUTOTFT_RIOT_ID": riot_id,
                 "AUTOTFT_MY_PLATFORM": platform,
                 "AUTOTFT_COACH_TIER": coach_tier,
+                "AUTOTFT_STATS_REGION": region,
             },
         )
         key_changed = bool(form.get("api_key"))
         if winstart.available():
             winstart.set_enabled(form.get("start_with_windows") == "on")
         settings.coach_tier = coach_tier
+        settings.stats_region = region
         settings.api_key, settings.riot_id, settings.my_platform = api_key, riot_id, platform
         key_check = await key_checker(api_key, platform) if key_changed and api_key else None
         if updater is not None and api_key and key_check != "rejected":

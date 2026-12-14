@@ -6,6 +6,7 @@ import json
 import sqlite3
 import time
 import zlib
+from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -69,6 +70,12 @@ CREATE TABLE IF NOT EXISTS finishes (
     level              INTEGER,
     game_length        REAL,
     PRIMARY KEY (match_id, puuid)
+);
+CREATE TABLE IF NOT EXISTS player_ranks (
+    puuid TEXT NOT NULL,
+    at    INTEGER NOT NULL,
+    tier  TEXT,
+    PRIMARY KEY (puuid, at)
 );
 CREATE TABLE IF NOT EXISTS crawled (
     puuid TEXT PRIMARY KEY,
@@ -289,8 +296,17 @@ class Store:
         return {r[0] for r in self.conn.execute("SELECT puuid FROM players")}
 
     def upsert_players(self, platform: str, entries: Iterable[dict]) -> None:
+        """The latest rank of each player, plus a dated snapshot when it changed: a game is then
+        ranked with the tier its players had when it was played, not their tier today."""
         now = int(time.time())
+        entries = [e for e in entries if e.get("puuid")]
+        latest = self._latest_tiers([e["puuid"] for e in entries])
         with self.conn:
+            self.conn.executemany(
+                "INSERT OR IGNORE INTO player_ranks VALUES (?, ?, ?)",
+                [(e["puuid"], now, e.get("tier")) for e in entries
+                 if e["puuid"] not in latest or latest[e["puuid"]] != e.get("tier")],
+            )
             self.conn.executemany(
                 "INSERT OR REPLACE INTO players VALUES (?, ?, ?, ?, ?, ?)",
                 [
@@ -299,6 +315,18 @@ class Store:
                     if e.get("puuid")
                 ],
             )
+
+    def _latest_tiers(self, puuids: list[str]) -> dict[str, str | None]:
+        out: dict[str, str | None] = {}
+        for start in range(0, len(puuids), 500):
+            chunk = puuids[start : start + 500]
+            rows = self.conn.execute(
+                "SELECT r.puuid, r.tier FROM player_ranks r JOIN (SELECT puuid, MAX(at) AS at FROM player_ranks "
+                f"WHERE puuid IN ({','.join('?' * len(chunk))}) GROUP BY puuid) l ON l.puuid = r.puuid AND l.at = r.at",
+                chunk,
+            )
+            out.update(dict(rows.fetchall()))
+        return out
 
     def mark_crawled(self, puuids: Iterable[str], *, at: int | None = None) -> None:
         """Remember when each player's match list was last read, so the next run starts with others."""
@@ -404,6 +432,17 @@ class Store:
                 self.conn.executemany("UPDATE matches SET patch = ? WHERE match_id = ?", changed)
         return len(changed)
 
+    def match_regions(self, match_ids: Iterable[str]) -> dict[str, str]:
+        ids = list(match_ids)
+        out: dict[str, str] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            rows = self.conn.execute(
+                f"SELECT match_id, region FROM matches WHERE match_id IN ({','.join('?' * len(chunk))})", chunk
+            )
+            out.update(dict(rows.fetchall()))
+        return out
+
     def region_counts(self, set_number: int, patches: Iterable[str]) -> dict[str, int]:
         patch_list = list(patches)
         if not patch_list:
@@ -418,11 +457,13 @@ class Store:
     def player_tiers(
         self, set_number: int, *, queue_id: int = RANKED_TFT_QUEUE_ID, patches: Iterable[str] | None = None
     ) -> Iterator[tuple[str, str]]:
-        """``(match_id, tier)`` for each player of a kept game whose rank AutoTFT knows."""
+        """``(match_id, tier)`` for each player of a kept game whose rank AutoTFT knows: the tier of
+        the latest snapshot taken before the game ended (or the first one after, when the player
+        was only read later), else the player's current tier."""
         query = (
-            "SELECT b.match_id, p.tier FROM boards b JOIN matches m ON m.match_id = b.match_id "
+            "SELECT b.match_id, b.puuid, m.game_datetime, p.tier FROM boards b JOIN matches m ON m.match_id = b.match_id "
             "JOIN players p ON p.puuid = b.puuid "
-            "WHERE m.kept = 1 AND m.set_number = ? AND m.queue_id = ? AND p.tier IS NOT NULL"
+            "WHERE m.kept = 1 AND m.set_number = ? AND m.queue_id = ?"
         )
         params: list = [set_number, queue_id]
         if patches is not None:
@@ -431,7 +472,19 @@ class Store:
                 return
             query += f" AND m.patch IN ({','.join('?' * len(patch_list))})"
             params.extend(patch_list)
-        yield from self.conn.execute(query, params)
+        rows = self.conn.execute(query, params).fetchall()
+        snapshots: dict[str, list[tuple[int, str | None]]] = defaultdict(list)
+        for puuid, at, tier in self.conn.execute("SELECT puuid, at, tier FROM player_ranks ORDER BY puuid, at"):
+            snapshots[puuid].append((at, tier))
+        for match_id, puuid, played_ms, current in rows:
+            history = snapshots.get(puuid)
+            tier = current
+            if history:
+                played = (played_ms or 0) // 1000
+                before = [t for at, t in history if at <= played]
+                tier = before[-1] if before else history[0][1]
+            if tier:
+                yield match_id, tier
 
     def iter_boards(
         self, set_number: int, *, queue_id: int = RANKED_TFT_QUEUE_ID, patches: Iterable[str] | None = None
