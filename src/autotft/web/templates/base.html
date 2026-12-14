@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>{% block title %}AutoTFT{% endblock %}</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 29 9.5v13L16 30 3 22.5v-13z' fill='%23e0b354'/%3E%3Cpath d='M16 8.5 23.5 13v7.5L16 25l-7.5-4.5V13z' fill='%230b1016'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/png" href="{{ url_for('static', path='icon.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
 </head>
 <body class="page-{{ page }}">
 {% set upd = update_status() %}
 <header class="topbar">
   <a class="brand" href="/" title="AutoTFT: the tier list">
-    <svg aria-hidden="true" viewBox="0 0 32 32"><path d="M16 2 29 9.5v13L16 30 3 22.5v-13z" fill="currentColor"/><path d="M16 8.5 23.5 13v7.5L16 25l-7.5-4.5V13z" fill="#0b1016"/></svg>
+    <img src="{{ url_for('static', path='icon.png') }}" alt="" width="24" height="24">
     <span>AutoTFT</span>
   </a>
   <nav class="nav" aria-label="Pages">

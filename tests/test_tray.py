@@ -30,6 +30,17 @@ def test_tray_icon_or_nothing():
         assert image.size == (32, 32) and image.getpixel((16, 16))[3] == 255
     if sys.platform != "win32":
         assert tray.console_window() == 0 and tray.show_console(False) is False
+        assert tray.set_console_title() is False
+
+
+def test_icon_files_ship():
+    root = Path(__file__).resolve().parent.parent
+    ico = (root / "packaging" / "AutoTFT.ico").read_bytes()
+    assert ico[:4] == b"\x00\x00\x01\x00" and int.from_bytes(ico[4:6], "little") >= 6  # several sizes, 16 to 256
+    assert tray.ICON_FILE.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    client = TestClient(create_app(Settings(data_dir=root / "tests" / "data")))
+    page = client.get("/settings").text
+    assert "/static/icon.png" in page and client.get("/static/icon.png").status_code == 200
 
 
 def test_settings_offer_start_with_windows(tmp_path, monkeypatch):

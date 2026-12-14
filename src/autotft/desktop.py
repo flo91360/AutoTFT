@@ -114,6 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     selfupdate.cleanup()
     from autotft import tray
 
+    tray.set_console_title(f"AutoTFT {__version__}")
     if args.background:
         tray.show_console(False)  # started with Windows: no window, the tray icon instead
     if not args.no_update and not os.environ.get("AUTOTFT_NO_UPDATE"):
