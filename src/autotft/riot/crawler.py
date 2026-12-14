@@ -15,6 +15,8 @@ from autotft.store.db import Store
 
 log = logging.getLogger(__name__)
 DIVISIONS = ("I", "II", "III", "IV")
+RANKED_QUEUE = "RANKED_TFT"
+MIN_KNOWN_RANKS = 4  # ranks known in a lobby before its elo band counts as settled (median of 8)
 
 
 @dataclass
@@ -28,6 +30,7 @@ class CrawlOptions:
     queue_id: int = RANKED_TFT_QUEUE_ID
     set_number: int | None = None
     concurrency: int = 6
+    rank_lookups_per_platform: int = 300  # TFT-LEAGUE-V1 reads of opponents' ranks, on the platform host
     focus_tier: str | None = None  # the player's own tier: its group and the next ones get more players
 
     def since_epoch(self) -> int:
@@ -42,6 +45,7 @@ class PlatformReport:
     new_match_ids: int = 0
     fetched: int = 0
     kept: int = 0
+    ranks_read: int = 0
     errors: list[str] = field(default_factory=list)
 
 
@@ -144,6 +148,44 @@ async def collect_players(
     return [p for p in players if p.get("puuid")]
 
 
+async def fill_lobby_ranks(
+    client: RiotClient, store: Store, platform: str, *, set_number: int | None, budget: int
+) -> int:
+    """Read the rank of players in stored games until each has ``MIN_KNOWN_RANKS`` known, newest
+    game first, within ``budget`` requests. Returns the requests made.
+
+    The rank is the player's current one, read after the game, from the official ladder; it only
+    sorts finished games into elo bands. An unranked player is remembered too, not asked again.
+    """
+    if budget <= 0:
+        return 0
+    known = store.known_players()
+    lookups = 0
+    for match_id in store.matches_short_of_ranks(platform.upper(), set_number, MIN_KNOWN_RANKS, budget):
+        puuids = store.match_puuids(match_id)
+        ranked = store.ranked_count(puuids)
+        for puuid in puuids:
+            if ranked >= MIN_KNOWN_RANKS or lookups >= budget:
+                break
+            if puuid in known or not puuid:
+                continue
+            try:
+                entries = await client.league_by_puuid(platform, puuid)
+            except RiotApiError as exc:
+                if exc.status in (401, 403):
+                    raise
+                log.debug("%s: rank of a player not read: %s", platform, exc)
+                entries = []
+            lookups += 1
+            entry = next((e for e in entries if e.get("queueType") == RANKED_QUEUE), None)
+            store.upsert_players(platform, [{**(entry or {}), "puuid": puuid}])
+            known.add(puuid)
+            ranked += bool(entry and entry.get("tier"))
+        if lookups >= budget:
+            break
+    return lookups
+
+
 async def crawl_platform(client: RiotClient, store: Store, platform: str, options: CrawlOptions) -> PlatformReport:
     report = PlatformReport(platform)
     region = region_for(platform)
@@ -197,6 +239,11 @@ async def crawl_platform(client: RiotClient, store: Store, platform: str, option
                 log.info("%s: %d/%d matches fetched", platform, report.fetched, len(queued))
 
     await asyncio.gather(*(fetch(m) for m in queued))
+    report.ranks_read = await fill_lobby_ranks(
+        client, store, platform, set_number=options.set_number, budget=options.rank_lookups_per_platform
+    )
+    if report.ranks_read:
+        log.info("%s: read the rank of %d players in the stored games", platform, report.ranks_read)
     log.info("%s: done, %d matches kept", platform, report.kept)
     return report
 

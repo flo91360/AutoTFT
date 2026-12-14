@@ -165,7 +165,8 @@ Useful options for `update` and `crawl`:
 | `--all-patches` | off | Also fetch games from before the current patch |
 
 Other commands: `autotft tierlist` prints the tier list, `autotft planner-code Ahri Jinx ...`
-builds a Team Planner code, `autotft planner-code --decode <code>` reads one.
+builds a Team Planner code, `autotft planner-code --decode <code>` reads one, and
+`autotft fields` lists the fields Riot's match payloads carry in the stored games.
 
 ### Early game
 
@@ -239,7 +240,10 @@ and analyses it at once.
    take turns, so every rank gets its games even when `--max-matches` cuts the run short.
    Riot's match data has no rank: a game's rank is the middle rank of the collected players
    who played in it (the lower one when two are in the middle), as matchmaking puts
-   players of the same level together.
+   players of the same level together. After each crawl AutoTFT reads, from TFT-LEAGUE-V1,
+   the rank of other players in the stored games (300 per platform and run, newest games
+   first) until each game has four ranks known. How each player's game ended (round, gold
+   left, damage, players eliminated, level, game length) is kept in a table of its own.
 4. **Stats** (`autotft stats`): the newest patch is used alone once it has 300 games;
    before that the previous patch fills in, and the page says so. Each final board is
    tagged with its main carry (most items) and main trait, frequent pairs become comps,

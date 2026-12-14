@@ -144,3 +144,34 @@ def test_my_tier_comes_from_the_last_rank_read(tmp_path):
     assert my_tier(settings) is None
     settings.my_matches_path.write_text(json.dumps({"lp_history": [{"tier": "GOLD"}, {"tier": "platinum"}]}))
     assert my_tier(settings) == "PLATINUM"
+
+
+def test_lobby_ranks_are_read_until_each_game_has_enough():
+    from autotft.riot.crawler import MIN_KNOWN_RANKS, fill_lobby_ranks
+
+    ranked = synthetic_matches(2)
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        found = re.search(r"/tft/league/v1/by-puuid/([^/]+)$", request.url.path)
+        if found:
+            asked.append(found.group(1))
+            if len(asked) == 2:  # one unranked player: remembered, not asked again
+                return httpx.Response(200, json=[])
+            return httpx.Response(200, json=[{"queueType": "RANKED_TFT", "tier": "PLATINUM", "rank": "I", "leaguePoints": 3}])
+        return httpx.Response(404)
+
+    async def main(store: Store, budget: int):
+        async with fake_riot_client(handler) as client:
+            return await fill_lobby_ranks(client, store, "euw1", set_number=None, budget=budget)
+
+    with Store(":memory:") as store:
+        for match in ranked:
+            store.add_match(match, "europe")
+        assert asyncio.run(main(store, 3)) == 3  # the budget caps the requests
+        done = asyncio.run(main(store, 100))
+        assert 3 + done == 2 * MIN_KNOWN_RANKS + 1  # four ranked per game, plus one unranked player on the way
+        assert asyncio.run(main(store, 100)) == 0  # every game has enough
+        assert len(set(asked)) == len(asked)
+        tiers = {t for _, t in store.player_tiers(ranked[0]["info"]["tft_set_number"])}
+        assert tiers == {"PLATINUM"}
