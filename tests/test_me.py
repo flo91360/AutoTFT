@@ -190,3 +190,10 @@ def test_my_games_page(tmp_path, stats, gamedata):
     page = html.unescape(client.get("/me").text)
     assert 'class="champ ' in page and "tft_item_" in page  # each carry and its items, with their icons
     assert json.loads(settings.me_path.read_text())["summary"]["games"] == 6
+
+
+def test_coach_speaks_of_the_chosen_rank(stats, gamedata):
+    report = analyze_my_games(my_matches(), {**stats, "coach_ref": "Master+"}, gamedata)
+    assert report["coach_ref"] == "Master+"
+    texts = " ".join([*report["insights"], *report["strengths"], *(t["evidence"] for t in report["coach"])])
+    assert "Diamond+" not in texts

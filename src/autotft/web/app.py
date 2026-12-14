@@ -26,6 +26,7 @@ from autotft.meta.augment_tiers import MIN_GAMES as AUGMENT_MIN_GAMES
 from autotft.meta.augment_tiers import TIER_MEANING as AUGMENT_TIER_MEANING
 from autotft.meta.augment_tiers import augment_tier_list, load_augment_stats, measured_source
 from autotft.meta.augments import METATFT_URL, augment_guide, comp_augments, guide_entries, language_name
+from autotft.meta.elo import band_label
 from autotft.meta.items import item_guide
 from autotft.meta.openers import comps_for_picks, pickable
 from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
@@ -138,6 +139,7 @@ def create_app(
     templates.env.globals["augment_tier_meaning"] = AUGMENT_TIER_MEANING
     templates.env.globals["list_meaning"] = AUGMENT_LIST_MEANING
     templates.env.globals["version"] = __version__
+    templates.env.globals["coach_tiers"] = [(t, band_label(t)) for t in RANKED_TIERS[:7]]  # Challenger to Platinum
     # Every page shows the background update's state (running, failed, next run).
     def current_status() -> dict:
         return updater.status() if updater is not None else read_status(settings.status_path)
@@ -397,6 +399,9 @@ def create_app(
         api_key = form.get("api_key") or settings.api_key
         riot_id = form.get("riot_id") or None
         platform = (form.get("my_platform") or settings.my_platform).lower()
+        coach_tier = (form.get("coach_tier") or settings.coach_tier).upper()
+        if coach_tier not in RANKED_TIERS:
+            errors.append(f"Unknown rank {coach_tier!r}")
         if riot_id:
             try:
                 split_riot_id(riot_id)
@@ -421,9 +426,15 @@ def create_app(
             )
         save_dotenv(
             settings.env_file or Path(".env"),
-            {"RIOT_API_KEY": api_key, "AUTOTFT_RIOT_ID": riot_id, "AUTOTFT_MY_PLATFORM": platform},
+            {
+                "RIOT_API_KEY": api_key,
+                "AUTOTFT_RIOT_ID": riot_id,
+                "AUTOTFT_MY_PLATFORM": platform,
+                "AUTOTFT_COACH_TIER": coach_tier,
+            },
         )
         key_changed = bool(form.get("api_key"))
+        settings.coach_tier = coach_tier
         settings.api_key, settings.riot_id, settings.my_platform = api_key, riot_id, platform
         key_check = await key_checker(api_key, platform) if key_changed and api_key else None
         if updater is not None and api_key and key_check != "rejected":

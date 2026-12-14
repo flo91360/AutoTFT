@@ -219,7 +219,12 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
     puuid = my_games.get("puuid")
     comps = stats.get("comps", [])
     by_id = {c["id"]: c for c in comps}
-    baseline = {int(k): v for k, v in (stats.get("level_baseline") or {}).items()}
+    ref = stats.get("coach_ref") or "Diamond+"
+    coach_base = stats.get("coach_baseline") or {}
+    # Your level against the reference players' at the same place; the stats band's when unknown.
+    baseline = {int(k): v["level"] for k, v in coach_base.items() if k.isdigit() and v.get("level")} or {
+        int(k): v for k, v in (stats.get("level_baseline") or {}).items()
+    }
     names = {c["id"]: c for c in comps}
 
     games = []
@@ -275,9 +280,10 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
         "history": summarize(games),
         "by_comp": by_comp(games, by_id),
         "rank": rank_card(history, recent),
-        "insights": insights(recent, summary, recent_comps, names),
-        "coach": coach_tips(recent, stats.get("coach_baseline"), recent_comps),
-        "strengths": coach_strengths(recent, stats.get("coach_baseline")),
+        "coach_ref": ref,
+        "insights": insights(recent, summary, recent_comps, names, ref=ref),
+        "coach": coach_tips(recent, stats.get("coach_baseline"), recent_comps, ref=ref),
+        "strengths": coach_strengths(recent, stats.get("coach_baseline"), ref=ref),
     }
 
 
@@ -355,7 +361,9 @@ def by_comp(games: Sequence[dict], comps: dict[str, dict]) -> list[dict]:
     return rows
 
 
-def insights(games: Sequence[dict], summary: dict, comps: Sequence[dict], names: dict[str, Any]) -> list[str]:
+def insights(
+    games: Sequence[dict], summary: dict, comps: Sequence[dict], names: dict[str, Any], *, ref: str = "Diamond+"
+) -> list[str]:
     """A few plain findings, the strongest first. Rules of thumb, not verdicts: samples are small."""
     out: list[str] = []
     n = summary["games"]
@@ -371,7 +379,7 @@ def insights(games: Sequence[dict], summary: dict, comps: Sequence[dict], names:
     delta = summary["level_delta"]
     if delta is not None and delta <= -0.25:
         out.append(
-            f"You end {-delta:.1f} level below the Diamond+ players who finish at the same place: "
+            f"You end {-delta:.1f} level below the {ref} players who finish at the same place: "
             "level up earlier, especially to 8 at 4-1."
         )
     elif delta is not None and delta >= 0.25:

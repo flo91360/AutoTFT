@@ -14,7 +14,7 @@
   <div>
     <h1>My games{% if me and me.riot_id %} <span class="muted">· {{ me.riot_id }}</span>{% endif %}</h1>
     {% if me %}
-    <p class="sub">Your last {{ me.summary.games }} ranked games of the set, compared with the Diamond+ games, after they ended{% if me.history and me.history.games > me.summary.games %}; the comp table and the game list cover all {{ me.history.games }}{% endif %}.
+    <p class="sub">Your last {{ me.summary.games }} ranked games of the set, compared with the {{ me.coach_ref or 'Diamond+' }} games, after they ended{% if me.history and me.history.games > me.summary.games %}; the comp table and the game list cover all {{ me.history.games }}{% endif %}.
     Updated <time datetime="{{ me.generated_at }}" data-ago>{{ me.generated_at | ago }}</time>. Small samples: read these as hints, not verdicts.
     While AutoTFT runs, each game you finish is analysed within a few minutes.</p>
     {% endif %}
@@ -51,8 +51,8 @@
     <span class="label">On meta comps</span><span class="value">{{ s.meta_games }} <small class="muted" style="font-size: 14px">games</small></span>
     <span class="ref">avg {{ s.meta_avg | placement }} · off-meta: {{ s.off_meta_games }}{% if s.off_meta_games %}, avg {{ s.off_meta_avg | placement }}{% endif %}</span>
   </div>
-  <div class="kpi {{ 'good' if s.level_delta is not none and s.level_delta >= -0.1 else ('bad' if s.level_delta is not none and s.level_delta <= -0.25) }}" title="Your final level minus the Diamond+ average at the same place">
-    <span class="label">Level vs same place</span><span class="value">{{ s.level_delta | delta }}</span><span class="ref">against Diamond+ at the same place</span>
+  <div class="kpi {{ 'good' if s.level_delta is not none and s.level_delta >= -0.1 else ('bad' if s.level_delta is not none and s.level_delta <= -0.25) }}" title="Your final level minus the {{ me.coach_ref or 'Diamond+' }} average at the same place">
+    <span class="label">Level vs same place</span><span class="value">{{ s.level_delta | delta }}</span><span class="ref">against {{ me.coach_ref or 'Diamond+' }} at the same place</span>
   </div>
   <div class="kpi {{ 'good' if s.item_match is not none and s.item_match >= 2 else ('bad' if s.item_match is not none and s.item_match < 1.5) }}" title="Meta top 3 items your carry held, out of 3">
     <span class="label">Carry items</span><span class="value">{% if s.item_match is not none %}{{ '%.1f' | format(s.item_match) }}/3{% else %}–{% endif %}</span><span class="ref">of the meta's top 3 on your carry</span>
@@ -71,7 +71,7 @@
 {% if me.coach %}
 <div class="coach-grid">
   <section class="coach">
-    <div class="section-title"><h2>Coach: what costs you the most</h2><span class="muted">worst habit first, measured like the Diamond+ games at the same places</span></div>
+    <div class="section-title"><h2>Coach: what costs you the most</h2><span class="muted">worst habit first, measured like the {{ me.coach_ref or 'Diamond+' }} games at the same places</span></div>
     <ol class="tips">
     {% for tip in me.coach %}
       <li class="tip">
@@ -85,7 +85,7 @@
     </ol>
   </section>
   <section class="panel">
-    <h2 class="good">Already at Diamond+ level</h2>
+    <h2 class="good">Already at {{ me.coach_ref or 'Diamond+' }} level</h2>
     {% if me.strengths %}
     <ul class="strengths">{% for line in me.strengths %}<li>{{ line }}</li>{% endfor %}</ul>
     {% else %}

@@ -16,7 +16,7 @@ from collections.abc import Collection, Iterable, Sequence
 
 from autotft.gamedata.models import GameData
 
-METRICS = ("gold_left", "last_round", "empty_slots", "items", "components", "upgraded")
+METRICS = ("gold_left", "last_round", "empty_slots", "items", "components", "upgraded", "level")
 MIN_GAMES = 5  # your games before any tip
 COACH_TIER = "DIAMOND"  # your games are measured against the games of this rank and above
 MAX_TIPS = 6
@@ -114,7 +114,9 @@ def _round_label(last_round: float) -> str:
     return f"{stage + 2}-{rnd + 1}"
 
 
-def coach_tips(games: Sequence[dict], base: dict | None, comps_report: Sequence[dict] = ()) -> list[dict]:
+def coach_tips(
+    games: Sequence[dict], base: dict | None, comps_report: Sequence[dict] = (), *, ref: str = "Diamond+"
+) -> list[dict]:
     """The habits that cost you the most, worst first. Each tip: title, evidence, advice, weight."""
     if len(games) < MIN_GAMES or not base:
         return []
@@ -134,7 +136,7 @@ def coach_tips(games: Sequence[dict], base: dict | None, comps_report: Sequence[
                 (gold_bottom - base_bottom) / 10 * len(bottom) / n * 4,
                 "You die with gold in the bank",
                 f"In your {len(bottom)} bottom-4 games you were knocked out with {gold_bottom:.0f} gold on average; "
-                f"Diamond+ players who finish 5th-8th keep {base_bottom:.0f}.",
+                f"{ref} players who finish 5th-8th keep {base_bottom:.0f}.",
                 "Gold is worth nothing once you are out. Below 40 HP, stop saving: level or roll until the board "
                 "is strong enough to win fights, and roll down fully when one more loss can kill you.",
             )
@@ -148,7 +150,7 @@ def coach_tips(games: Sequence[dict], base: dict | None, comps_report: Sequence[
                 -gap / 3 * len(bottom) / n * 4,
                 "You go out early when the game goes wrong",
                 f"In your bottom-4 games you are out around round {_round_label(mine)}, {-gap:.0f} rounds before "
-                "Diamond+ players at the same places.",
+                f"{ref} players at the same places.",
                 "Stabilize sooner: from stage 3 put your strongest units on the board, even if they are not your "
                 "final comp, and slam items instead of holding components. Lose streaks are fine before 3-2, "
                 "not after.",
@@ -161,7 +163,7 @@ def coach_tips(games: Sequence[dict], base: dict | None, comps_report: Sequence[
             empty * 2.5,
             "Your board has empty slots",
             f"You end games with {empty:.1f} empty slot{'s' if empty >= 1.5 else ''} on average "
-            f"(Diamond+ top 4: {base['top4']['empty_slots'] or 0:.1f}).",
+            f"({ref} top 4: {base['top4']['empty_slots'] or 0:.1f}).",
             "Every level is one more unit. Fill each slot, even with a 1-star unit that only adds a trait or a "
             "body to tank: an empty hex never helps a fight. Check the board after every level up.",
         )
@@ -172,7 +174,7 @@ def coach_tips(games: Sequence[dict], base: dict | None, comps_report: Sequence[
         add(
             components * 2,
             "You hold components instead of finishing items",
-            f"You end with {components:.1f} more unfinished components than Diamond+ players at the same places.",
+            f"You end with {components:.1f} more unfinished components than {ref} players at the same places.",
             "A finished item wins more fights than two components on the bench. Slam the best item your "
             "components make for a unit you will keep, and check the Items page for what your comp wants.",
         )
@@ -183,7 +185,7 @@ def coach_tips(games: Sequence[dict], base: dict | None, comps_report: Sequence[
         add(
             -items * 1.5,
             "You finish games with fewer items",
-            f"You end with {-items:.1f} completed items fewer than Diamond+ players at the same places.",
+            f"You end with {-items:.1f} completed items fewer than {ref} players at the same places.",
             "Pick up the item orbs and carousel items, take item augments when your board is weak, and "
             "put the items on units you will keep so they are never stuck on the bench.",
         )
@@ -205,7 +207,7 @@ def coach_tips(games: Sequence[dict], base: dict | None, comps_report: Sequence[
         add(
             -upgraded * 12,
             "Your units are less upgraded",
-            f"{-upgraded * 100:.0f}% fewer of your units are 2-star or better than Diamond+ players at the same places.",
+            f"{-upgraded * 100:.0f}% fewer of your units are 2-star or better than {ref} players at the same places.",
             "Before you level, buy the pairs you already hold. A 2-star carry beats one more 1-star unit. "
             "When you roll, stop at the gold you need to keep levelling on time.",
         )
@@ -216,7 +218,7 @@ def coach_tips(games: Sequence[dict], base: dict | None, comps_report: Sequence[
         add(
             -_mean(levels) * 4,
             "You level too late",
-            f"You end {-_mean(levels):.1f} level below Diamond+ players at the same places.",
+            f"You end {-_mean(levels):.1f} level below {ref} players at the same places.",
             "Level to 8 at 4-1 (4-2 at the latest) unless you play a reroll comp, and to 9 when the comp "
             "needs a 5-cost carry. Keep 50 gold from stage 3 so you level without breaking your economy.",
         )
@@ -273,23 +275,23 @@ def coach_tips(games: Sequence[dict], base: dict | None, comps_report: Sequence[
     return tips[:MAX_TIPS]
 
 
-def coach_strengths(games: Sequence[dict], base: dict | None) -> list[str]:
-    """What already matches the Diamond+ players: worth keeping, and not worth worrying about."""
+def coach_strengths(games: Sequence[dict], base: dict | None, *, ref: str = "Diamond+") -> list[str]:
+    """What already matches the reference players: worth keeping, and not worth worrying about."""
     if len(games) < MIN_GAMES or not base:
         return []
     out = []
     bottom = [g for g in games if g["placement"] > 4]
     if bottom and (gap := _gap(bottom, base, "gold_left")) is not None and gap <= 2:
-        out.append("You spend your gold before going out, like Diamond+ players.")
+        out.append(f"You spend your gold before going out, like {ref} players.")
     if bottom and (gap := _gap(bottom, base, "last_round")) is not None and gap >= -1:
-        out.append("When a game goes wrong you survive as long as Diamond+ players at the same places.")
+        out.append(f"When a game goes wrong you survive as long as {ref} players at the same places.")
     if (gap := _gap(games, base, "upgraded")) is not None and gap >= -0.05:
-        out.append("Your units are as upgraded as Diamond+ players' at the same places.")
+        out.append(f"Your units are as upgraded as {ref} players' at the same places.")
     if (empty := _mean(g["metrics"]["empty_slots"] for g in games)) is not None and empty < 0.4:
         out.append("Your board is full at the end of your games.")
     if (gap := _gap(games, base, "components")) is not None and gap < 0.3:
         out.append("You finish your items instead of holding components.")
     levels = [g["level_delta"] for g in games if g.get("level_delta") is not None]
     if levels and abs(_mean(levels)) < 0.3:
-        out.append("You reach the same level as Diamond+ players at the same places.")
+        out.append(f"You reach the same level as {ref} players at the same places.")
     return out
