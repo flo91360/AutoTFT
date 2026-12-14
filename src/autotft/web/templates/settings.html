@@ -29,7 +29,7 @@
       <input type="password" name="api_key" autocomplete="off" placeholder="{{ 'Saved (leave empty to keep it)' if settings.api_key else 'RGAPI-...' }}">
       <span class="hint">Get one at <a href="https://developer.riotgames.com/" target="_blank" rel="noopener">developer.riotgames.com</a>
       (sign in with your Riot account). A development key expires every 24 hours: paste the new one here when the update says so.
-      The key stays on this computer, in <code>{{ settings.env_file or '.env' }}</code>.</span>
+      {% if settings.key_in_store %}The key stays on this computer, encrypted by Windows in the Credential Manager ("AutoTFT/RiotApiKey"), not in a file.{% else %}The key stays on this computer, in <code>{{ settings.env_file or '.env' }}</code>.{% endif %}</span>
     </label>
 
     <div style="border-top: 1px solid var(--line); padding-top: 14px">

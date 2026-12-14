@@ -299,3 +299,26 @@ def fake_riot_client(handler, api_key: str | None = "RGAPI-test") -> RiotClient:
         sleep=clock.sleep,
         limiter_factory=lambda: RateLimiter(clock=clock, sleep=clock.sleep),
     )
+
+
+@pytest.fixture(autouse=True)
+def no_real_credential_store(monkeypatch):
+    """Tests never touch the Windows Credential Manager of the machine running them (it may hold
+    the real key); a test that needs a store installs a fake one."""
+    from autotft import keystore
+
+    monkeypatch.setattr(keystore, "backend", lambda: None)
+
+
+class FakeCredentials:
+    def __init__(self):
+        self.saved: dict[str, str] = {}
+
+    def read(self, target):
+        return self.saved.get(target)
+
+    def write(self, target, secret):
+        self.saved[target] = secret
+
+    def delete(self, target):
+        self.saved.pop(target, None)

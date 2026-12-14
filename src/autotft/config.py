@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from autotft import keystore
+
 DEFAULT_PLATFORMS = ("euw1", "kr", "na1")
 APEX_TIERS = ("CHALLENGER", "GRANDMASTER", "MASTER")
 DIVISION_TIERS = ("DIAMOND", "EMERALD", "PLATINUM", "GOLD", "SILVER", "BRONZE", "IRON")
@@ -28,6 +30,30 @@ def load_dotenv(path: Path) -> dict[str, str]:
             value = value[1:-1]
         values[key.strip()] = value
     return values
+
+
+def save_api_key(settings: "Settings", key: str | None) -> dict[str, str | None]:
+    """Where a new key goes: the Windows Credential Manager when the app uses it (the file then
+    keeps no key), else the settings file. Returns the file updates to make."""
+    if key and settings.key_in_store and keystore.write_key(key):
+        return {"RIOT_API_KEY": None, keystore.MARKER: keystore.WINDOWS}
+    return {"RIOT_API_KEY": key}
+
+
+def move_key_to_store(path: Path) -> bool:
+    """AutoTFT.exe at launch: a key kept in plain text in settings.env moves to the Windows
+    Credential Manager, and the file only keeps the marker. Nothing changes if Windows cannot
+    store it or read it back. Returns whether the file changed."""
+    if not keystore.available():
+        return False
+    values = load_dotenv(path)
+    key = values.get("RIOT_API_KEY")
+    if values.get(keystore.MARKER) == keystore.WINDOWS and not key:
+        return False
+    if key and not keystore.write_key(key):
+        return False
+    save_dotenv(path, {"RIOT_API_KEY": None, keystore.MARKER: keystore.WINDOWS})
+    return True
 
 
 def save_dotenv(path: Path, updates: dict[str, str | None]) -> None:
@@ -72,6 +98,7 @@ class Settings:
     reference_players: tuple[str, ...] = ()
     # The settings file this came from; the Settings page writes to it.
     env_file: Path | None = None
+    key_in_store: bool = False  # the key lives in the Windows Credential Manager (see autotft.keystore)
 
     @property
     def db_path(self) -> Path:
@@ -113,6 +140,11 @@ class Settings:
         return self.data_dir / "api_usage.json"
 
     @property
+    def unlocks_path(self) -> Path:
+        """The quests that unlock the locked champions, read from Data Dragon."""
+        return self.data_dir / "unlocks.json"
+
+    @property
     def favorites_path(self) -> Path:
         """The comps you starred: the tier list shows them first."""
         return self.data_dir / "favorites.json"
@@ -138,6 +170,9 @@ class Settings:
         if data_dir := get("AUTOTFT_DATA_DIR"):
             settings.data_dir = Path(data_dir)
         settings.api_key = get("RIOT_API_KEY")
+        if file_values.get(keystore.MARKER) == keystore.WINDOWS:
+            settings.key_in_store = True
+            settings.api_key = os.environ.get("RIOT_API_KEY") or keystore.read_key() or settings.api_key
         if platforms := get("AUTOTFT_PLATFORMS"):
             settings.platforms = tuple(p.strip().lower() for p in platforms.split(",") if p.strip())
         if min_tier := get("AUTOTFT_MIN_TIER"):

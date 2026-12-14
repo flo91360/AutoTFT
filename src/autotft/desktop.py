@@ -19,7 +19,7 @@ import webbrowser
 from pathlib import Path
 
 from autotft import __version__
-from autotft.config import Settings
+from autotft.config import Settings, move_key_to_store
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -38,6 +38,8 @@ def app_home() -> Path:
 
 
 def load_settings(home: Path) -> Settings:
+    if move_key_to_store(home / "settings.env"):
+        log.info("Riot API key moved to the Windows Credential Manager")
     settings = Settings.from_env(home / "settings.env")
     if not os.environ.get("AUTOTFT_DATA_DIR") and "AUTOTFT_DATA_DIR" not in _file_keys(home / "settings.env"):
         settings.data_dir = home / "data"
