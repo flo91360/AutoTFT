@@ -13,7 +13,7 @@ from pathlib import Path
 
 import httpx
 
-from autotft.config import RANKED_TFT_QUEUE_ID, Settings
+from autotft.config import RANKED_TFT_QUEUE_ID, TIER_ORDER, Settings
 from autotft.gamedata.cdragon import fetch_gamedata
 from autotft.gamedata.ddragon import add_local_augment_texts, same_language
 from autotft.gamedata.models import GameData
@@ -142,10 +142,22 @@ def crawl_since(settings: Settings, args: argparse.Namespace, gamedata: GameData
     return since
 
 
+def my_tier(settings: Settings) -> str | None:
+    """The player's tier from the last rank My games read, if any."""
+    history = load_cache(settings.my_matches_path).get("lp_history") or []
+    tier = history[-1].get("tier") if history else None
+    return tier.upper() if tier and tier.upper() in TIER_ORDER else None
+
+
 async def _crawl(settings: Settings, args: argparse.Namespace, gamedata: GameData) -> None:
+    min_tier = (args.min_tier or settings.min_tier).upper()
+    focus = my_tier(settings)
+    if focus and not args.min_tier and TIER_ORDER.index(focus) > TIER_ORDER.index(min_tier):
+        min_tier = focus  # your own games are compared with players of your rank too
     options = CrawlOptions(
         platforms=tuple(args.platforms or settings.platforms),
-        min_tier=(args.min_tier or settings.min_tier).upper(),
+        min_tier=min_tier,
+        focus_tier=focus,
         players_per_platform=args.players,
         matches_per_player=args.per_player,
         max_new_matches_per_platform=args.max_matches,
@@ -515,9 +527,9 @@ def build_parser() -> argparse.ArgumentParser:
     serve_parser.add_argument(
         "--update-every",
         type=float,
-        default=3.0,
+        default=1.0,
         metavar="HOURS",
-        help="Run `update` in the background every N hours, and at start if the data is older (0: never; default: 3)",
+        help="Run `update` in the background every N hours, and at start if the data is older (0: never; default: 1)",
     )
     serve_parser.add_argument(
         "--watch-every",

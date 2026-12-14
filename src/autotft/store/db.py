@@ -57,6 +57,10 @@ CREATE TABLE IF NOT EXISTS players (
     league_points INTEGER,
     updated_at    INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS crawled (
+    puuid TEXT PRIMARY KEY,
+    at    INTEGER NOT NULL
+);
 """
 
 
@@ -178,6 +182,15 @@ class Store:
                     if e.get("puuid")
                 ],
             )
+
+    def mark_crawled(self, puuids: Iterable[str], *, at: int | None = None) -> None:
+        """Remember when each player's match list was last read, so the next run starts with others."""
+        at = int(time.time()) if at is None else at
+        with self.conn:
+            self.conn.executemany("INSERT OR REPLACE INTO crawled VALUES (?, ?)", [(p, at) for p in puuids])
+
+    def last_crawled(self) -> dict[str, int]:
+        return dict(self.conn.execute("SELECT puuid, at FROM crawled").fetchall())
 
     # -- reads -----------------------------------------------------------------
     def patch_counts(self, set_number: int, queue_id: int = RANKED_TFT_QUEUE_ID) -> list[tuple[str, int]]:
