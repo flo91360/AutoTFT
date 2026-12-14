@@ -22,7 +22,7 @@ from autotft.config import Settings
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
-UPDATE_EVERY_HOURS = 3.0
+UPDATE_EVERY_HOURS = 1.0  # each run reads players the previous runs did not: the sample keeps growing
 
 log = logging.getLogger("autotft")
 

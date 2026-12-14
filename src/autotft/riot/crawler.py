@@ -28,6 +28,7 @@ class CrawlOptions:
     queue_id: int = RANKED_TFT_QUEUE_ID
     set_number: int | None = None
     concurrency: int = 6
+    focus_tier: str | None = None  # the player's own tier: its group and the next ones get more players
 
     def since_epoch(self) -> int:
         since = self.since or datetime.now(timezone.utc) - timedelta(days=10)
@@ -44,21 +45,42 @@ class PlatformReport:
     errors: list[str] = field(default_factory=list)
 
 
-def _interleave(groups: Sequence[Sequence[dict]], limit: int) -> list[dict]:
-    """One entry of each group in turn: equal shares, and a short group leaves its share to the others."""
+FOCUS_WEIGHT = 3  # players taken from the focus tier's group for one of the other groups
+NEAR_WEIGHT = 2  # the groups just above and below it
+
+
+def _interleave(groups: Sequence[Sequence[dict]], limit: int, weights: Sequence[int] | None = None) -> list[dict]:
+    """``weights[i]`` entries of group ``i`` in turn (one each by default): shares in proportion to the
+    weights, and a short group leaves its share to the others."""
     out: list[dict] = []
-    queues = [list(g) for g in groups if g]
-    position = 0
+    weights = list(weights) if weights is not None else [1] * len(groups)
+    queues = [(list(g), max(1, w), [0]) for g, w in zip(groups, weights) if g]
     while queues and len(out) < limit:
-        for queue in list(queues):
-            if position < len(queue):
-                out.append(queue[position])
-                if len(out) >= limit:
+        for entry in list(queues):
+            queue, weight, position = entry
+            for _ in range(weight):
+                if position[0] >= len(queue) or len(out) >= limit:
                     break
-            else:
-                queues.remove(queue)
-        position += 1
+                out.append(queue[position[0]])
+                position[0] += 1
+            if position[0] >= len(queue):
+                queues.remove(entry)
+            if len(out) >= limit:
+                break
     return out
+
+
+def focus_weights(group_tiers: Sequence[Sequence[str]], focus_tier: str | None) -> list[int]:
+    """More players near ``focus_tier``: its group weighs FOCUS_WEIGHT, the adjacent ones NEAR_WEIGHT."""
+    focus = next((i for i, tiers in enumerate(group_tiers) if focus_tier and focus_tier.upper() in tiers), None)
+    if focus is None:
+        return [1] * len(group_tiers)
+    return [FOCUS_WEIGHT if i == focus else NEAR_WEIGHT if abs(i - focus) == 1 else 1 for i in range(len(group_tiers))]
+
+
+def _least_recent_first(players: list[dict], crawled: dict[str, int]) -> list[dict]:
+    """Players never read first, then the ones read longest ago; the order is kept otherwise."""
+    return sorted(players, key=lambda e: crawled.get(e.get("puuid") or "", 0))
 
 
 async def _apex_players(client: RiotClient, platform: str, tiers: Sequence[str], limit: int) -> list[dict]:
@@ -83,22 +105,37 @@ async def _tier_players(client: RiotClient, platform: str, tier: str) -> list[di
     return _interleave(divisions, sum(len(d) for d in divisions))
 
 
-async def collect_players(client: RiotClient, platform: str, min_tier: str, limit: int) -> list[dict]:
+async def collect_players(
+    client: RiotClient,
+    platform: str,
+    min_tier: str,
+    limit: int,
+    *,
+    focus_tier: str | None = None,
+    crawled: dict[str, int] | None = None,
+) -> list[dict]:
     """Players of every rank from ``min_tier`` up, so each elo band gets its own games.
 
     Master and above count as one group (their lobbies mix), each tier below is a group
-    of its own. The groups share ``limit`` equally and the list takes one player of each
-    group in turn, so a cap on new matches still covers every rank.
+    of its own. The groups share ``limit`` (more for ``focus_tier`` and its neighbours) and
+    the list takes from each group in turn, so a cap on new matches still covers every rank.
+    Within a group, players whose games were read longest ago (``crawled``) come first, so
+    successive runs reach new players instead of the same top of each ladder.
     """
     tiers = tiers_at_or_above(min_tier)
     apex = [t for t in tiers if t in APEX_TIERS]
     groups: list[list[dict]] = []
+    group_tiers: list[list[str]] = []
     if apex:
-        groups.append(await _apex_players(client, platform, apex, limit))
+        groups.append(await _apex_players(client, platform, apex, max(limit, 1000)))
+        group_tiers.append(apex)
     for tier in tiers:
         if tier not in APEX_TIERS:
             groups.append(await _tier_players(client, platform, tier))
-    players = _interleave(groups, limit)
+            group_tiers.append([tier])
+    if crawled:
+        groups = [_least_recent_first(g, crawled) for g in groups]
+    players = _interleave(groups, limit, focus_weights(group_tiers, focus_tier))
     for entry in players:
         if not entry.get("puuid") and entry.get("summonerId"):
             summoner = await client.summoner_by_id(platform, entry["summonerId"])
@@ -110,7 +147,14 @@ async def collect_players(client: RiotClient, platform: str, min_tier: str, limi
 async def crawl_platform(client: RiotClient, store: Store, platform: str, options: CrawlOptions) -> PlatformReport:
     report = PlatformReport(platform)
     region = region_for(platform)
-    players = await collect_players(client, platform, options.min_tier, options.players_per_platform)
+    players = await collect_players(
+        client,
+        platform,
+        options.min_tier,
+        options.players_per_platform,
+        focus_tier=options.focus_tier,
+        crawled=store.last_crawled(),
+    )
     report.players = len(players)
     store.upsert_players(platform, players)
     log.info("%s: %d players at %s or above", platform, len(players), options.min_tier)
@@ -118,14 +162,17 @@ async def crawl_platform(client: RiotClient, store: Store, platform: str, option
     since = options.since_epoch()
     queued: list[str] = []
     seen: set[str] = set()
+    read: list[str] = []
     for player in players:
         if len(queued) >= options.max_new_matches_per_platform:
             break
         ids = await client.match_ids(region, player["puuid"], count=options.matches_per_player, start_time=since)
+        read.append(player["puuid"])
         for match_id in ids:
             if match_id not in seen and not store.has_match(match_id):
                 seen.add(match_id)
                 queued.append(match_id)
+    store.mark_crawled(read)
     queued = queued[: options.max_new_matches_per_platform]
     report.new_match_ids = len(queued)
     log.info("%s: %d new matches to fetch", platform, len(queued))

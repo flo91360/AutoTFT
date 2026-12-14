@@ -140,9 +140,12 @@ uv run autotft serve --open  # opens http://127.0.0.1:8765 and keeps the data fr
 ```
 
 Drag the browser window to your second screen and leave it open. While it runs,
-AutoTFT updates itself in the background: right away if the data is older than 3 hours,
-then every 3 hours (`--update-every 6` for every 6 hours, `--update-every 0` to turn it
-off). The **Update now** button in the top bar starts one at once, for example right
+AutoTFT updates itself in the background: right away if the data is older than an hour,
+then every hour (`--update-every 3` for every 3 hours, `--update-every 0` to turn it
+off). Each run starts with the players whose games it read longest ago, so the sample keeps
+growing instead of reading the top of each ladder again, and once My games knows your rank,
+your tier and the ones next to it get more players (and a tier below `AUTOTFT_MIN_TIER` is
+added if that is where you play). The **Update now** button in the top bar starts one at once, for example right
 after a patch. A failed update (an expired API key, say) shows a red banner; AutoTFT
 reads `.env` again at each update, so a new key works without a restart.
 

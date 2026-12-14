@@ -89,3 +89,58 @@ def test_crawl_stores_ranked_games_of_the_current_set():
         # A second run finds nothing new.
         (again,) = asyncio.run(main(store))
         assert again.new_match_ids == 0
+
+
+def test_focus_tier_gets_more_players_and_runs_rotate_players():
+    async def main(limit: int, **kwargs):
+        async with fake_riot_client(fake_riot({}, euw_players=6)) as client:
+            return await collect_players(client, "euw1", "EMERALD", limit=limit, **kwargs)
+
+    # Diamond is the focus: three of its players a turn, two for the groups next to it (Master+ and
+    # Emerald); Master+ has only two players, so Diamond takes the rest.
+    players = asyncio.run(main(9, focus_tier="DIAMOND"))
+    tiers = [p.get("tier") for p in players]
+    assert tiers[:7] == ["CHALLENGER", "MASTER", "DIAMOND", "DIAMOND", "DIAMOND", "EMERALD", "EMERALD"]
+    assert tiers.count("DIAMOND") == 5
+
+    # Players read longest ago (or never) come first in their group.
+    crawled = {"dia-5": 300, "dia-4": 200, "dia-3": 100}
+    players = asyncio.run(main(9, crawled=crawled))
+    dia = [p["puuid"] for p in players if p.get("tier") == "DIAMOND"]
+    assert dia[:3] == ["dia-2", "dia-1", "dia-0"]  # never read
+    assert dia[3:] == ["dia-3"]
+
+
+def test_focus_weights():
+    from autotft.riot.crawler import focus_weights
+
+    groups = [["CHALLENGER", "GRANDMASTER", "MASTER"], ["DIAMOND"], ["EMERALD"], ["PLATINUM"]]
+    assert focus_weights(groups, "emerald") == [1, 2, 3, 2]
+    assert focus_weights(groups, "MASTER") == [3, 2, 1, 1]
+    assert focus_weights(groups, None) == focus_weights(groups, "IRON") == [1, 1, 1, 1]
+
+
+def test_crawl_remembers_whose_games_it_read():
+    async def main(store: Store):
+        async with fake_riot_client(fake_riot({})) as client:
+            options = CrawlOptions(platforms=("euw1",), min_tier="DIAMOND", players_per_platform=3)
+            return await crawl(client, store, options)
+
+    with Store(":memory:") as store:
+        asyncio.run(main(store))
+        first = set(store.last_crawled())
+        assert len(first) == 3
+        asyncio.run(main(store))
+        assert set(store.last_crawled()) - first  # the second run reached other players
+
+
+def test_my_tier_comes_from_the_last_rank_read(tmp_path):
+    import json
+
+    from autotft.cli import my_tier
+    from autotft.config import Settings
+
+    settings = Settings(data_dir=tmp_path)
+    assert my_tier(settings) is None
+    settings.my_matches_path.write_text(json.dumps({"lp_history": [{"tier": "GOLD"}, {"tier": "platinum"}]}))
+    assert my_tier(settings) == "PLATINUM"
