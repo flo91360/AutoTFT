@@ -270,6 +270,9 @@ uv sync
 uv run pytest
 ```
 
+The tests fail if a Riot API key (`RGAPI-` and a UUID) is in any tracked file. To block such a
+commit before it happens, turn on the repository's hook once: `git config core.hooksPath scripts/hooks`.
+
 Settings can also come from environment variables: `AUTOTFT_DATA_DIR`,
 `AUTOTFT_PLATFORMS`, `AUTOTFT_MIN_TIER`, `AUTOTFT_LOCALE`, `AUTOTFT_CDRAGON_CHANNEL`, `AUTOTFT_RIOT_ID`, `AUTOTFT_MY_PLATFORM`,
 and `AUTOTFT_GAME_LOCALE`: the language of your game client (`fr_fr` by default, `en_us` for none),

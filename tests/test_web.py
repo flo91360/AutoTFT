@@ -212,3 +212,12 @@ def test_elo_menu(settings, gamedata):
     # An unknown choice changes nothing; a band without its file shows the default band.
     assert "from 40 Gold+ games" in text(client.get("/?elo=bronze-ish"))
     assert "from 60 Diamond+ games" in text(client.get("/?elo=platinum"))
+
+
+def test_pages_show_riot_legal_notice(tmp_path):
+    from autotft.web.app import create_app
+    from fastapi.testclient import TestClient
+
+    settings = Settings(data_dir=tmp_path)
+    client = TestClient(create_app(settings))
+    assert "isn't endorsed by Riot Games" in client.get("/settings").text
