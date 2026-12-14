@@ -264,3 +264,35 @@ def test_fetch_stops_at_the_previous_set():
     result = asyncio.run(run())
     assert len(result["matches"]) == 40 and "EUW1_40" not in result["matches"]
     assert len(fetched) == 41  # one game of Set 18 tells where to stop
+
+
+def test_mastery_and_week_plan(stats, gamedata):
+    from autotft.me import make_week_plan, mastery, week_of, week_review
+
+    assert mastery(3, 2.0, 4.0, 0.5) == "learning"  # too few games
+    assert mastery(8, 3.0, 4.0, 1.0) == "mastered"
+    assert mastery(8, 3.9, 4.0, 1.5) == "solid"
+    assert mastery(8, 5.0, 4.0, 1.0) == "learning"
+
+    report = analyze_my_games(my_matches(), stats, gamedata)
+    row = report["by_comp"][0]
+    assert row["mastery"] in ("learning", "solid", "mastered") and row["margin"] > 0
+    plan = report["week_plan"]
+    assert plan["week"] == week_of(datetime.now(timezone.utc)) and plan["goal_top4"] >= 0.5
+    assert 1 <= len(plan["comps"]) <= 3 and all(c["tier"] in ("S", "A", "B") for c in plan["comps"])
+
+    # The plan is kept all week, even when the comps' numbers move.
+    kept = analyze_my_games({**my_matches(), "week_plan": {**plan, "comps": plan["comps"][:1]}}, stats, gamedata)
+    assert kept["week_plan"]["comps"] == plan["comps"][:1]
+    old = analyze_my_games({**my_matches(), "week_plan": {**plan, "week": "2020-W01"}}, stats, gamedata)
+    assert old["week_plan"]["week"] != "2020-W01"
+
+    now = datetime.now(timezone.utc).isoformat(timespec="minutes")
+    games = [
+        {"played_at": now, "placement": 2, "comp": {"id": plan["comps"][0]["id"]}, "lp_delta": 30},
+        {"played_at": now, "placement": 7, "comp": None, "lp_delta": -20},
+        {"played_at": "2020-01-01T10:00+00:00", "placement": 1, "comp": None},
+    ]
+    review = week_review(plan, games)
+    assert review["games"] == 2 and review["on_plan"] == 1 and review["lp"] == 10 and review["top4_rate"] == 0.5
+    assert make_week_plan([], {"comps": [], "learn_first": []}, {}, datetime.now(timezone.utc))["comps"] == []
