@@ -119,7 +119,10 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_update and not os.environ.get("AUTOTFT_NO_UPDATE"):
         # Hidden, nobody can answer: update without asking, as a click on "Y" would.
         confirm = (lambda _question: True) if args.background else selfupdate.ask
-        if selfupdate.offer_update(sys.argv[1:] if argv is None else argv, confirm=confirm):
+        from autotft.backup import backup_before_update
+
+        if selfupdate.offer_update(sys.argv[1:] if argv is None else argv, confirm=confirm,
+                                   before_install=lambda build: backup_before_update(settings, build)):
             return 0  # the new version is starting in its own window
 
     from autotft.cli import start_augments_refresh

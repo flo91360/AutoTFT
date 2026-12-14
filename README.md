@@ -121,7 +121,10 @@ your Windows login, and moves there a key an older version saved in `settings.en
 At each launch, AutoTFT.exe asks GitHub whether a newer AutoTFT.exe was published (each change
 merged into `main` publishes one). If so, the black window asks `Update now? [Y/n]`: press Enter
 to download it, replace the exe in place and restart, or type `n` to start the current version.
-Settings, the API key and the data are kept. Without internet, AutoTFT just starts as it is.
+Settings, the API key and the data are kept: before installing, AutoTFT copies the database and
+your own files (My games, journal, favourites) to `data\backups\`, checks the copy (SQLite
+integrity check, JSON read back) and keeps the last 5 copies. If the copy fails, the update
+waits for the next launch. Without internet, AutoTFT just starts as it is.
 `AutoTFT.exe --no-update` (or `AUTOTFT_NO_UPDATE=1`) skips the check.
 A development key expires every 24 hours: paste the new one on the Settings page.
 
