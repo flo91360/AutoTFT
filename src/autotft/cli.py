@@ -321,7 +321,9 @@ def _refresh_my_games(settings: Settings, *, count: int) -> dict | None:
 
     async def fetch() -> dict:
         async with RiotClient(settings.api_key) as client:
-            return await fetch_my_games(client, settings.riot_id or "", settings.my_platform, cache, count=count)
+            return await fetch_my_games(
+                client, settings.riot_id or "", settings.my_platform, cache, count=count, set_number=stats.get("set_number")
+            )
 
     my_games = asyncio.run(fetch())
     save_json(my_games, settings.my_matches_path)
