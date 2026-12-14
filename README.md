@@ -218,6 +218,13 @@ are over. The coach compares you with Diamond+ players by default; pick the rank
 (Master+, say) on the Settings page or with `AUTOTFT_COACH_TIER=MASTER`. Until AutoTFT has 100
 games of that rank, it keeps comparing with Diamond+.
 
+Each game sheet has a short journal to fill in after the game (your 3 augments, opener, streak,
+pivot): My games turns the notes into your own stats by augment and opener. The **Revision**
+page puts your trusted comps on one printable page, with the patch review below. To learn from
+a few players you choose, list their Riot IDs in Settings (or
+`AUTOTFT_REFERENCE_PLAYERS=Name#TAG,Other#TAG`): the **References** page shows the final boards
+of their last finished games, and `autotft refs` fetches them by hand.
+
 AutoTFT keeps every game it has fetched, so the comp table and the game list cover the whole
 set, while the key numbers and the coach read your last 30 games. It also reads your rank and
 shows the LP each game won or lost. While `autotft serve` (or AutoTFT.exe) runs, it looks for a

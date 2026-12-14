@@ -59,6 +59,10 @@
         </select>
       </label>
     </div>
+    <label class="field" title="Up to 5 Riot IDs, separated by commas: for example Challenger players of your server who play your comps. Their last finished games show on the References page.">
+      <span>Players you learn from <span class="muted">optional</span></span>
+      <input type="text" name="reference_players" value="{{ settings.reference_players | join(', ') }}" placeholder="Name#TAG, Other#TAG">
+    </label>
     {% set autostart = start_with_windows() %}
     {% if autostart is not none %}
     <label class="field check">

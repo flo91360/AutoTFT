@@ -40,6 +40,7 @@ from autotft.meta.hotfix import detect_hotfix
 from autotft.meta.trends import attach_trends
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
 from autotft.planner import decode_team, encode_team
+from autotft.references import fetch_references, load_references
 from autotft.riot.client import RiotApiError, RiotClient
 from autotft.riot.crawler import CrawlOptions, crawl
 from autotft.riot.routing import region_for
@@ -365,6 +366,7 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         "current_matches": counts.get(newest, 0),
         "min_matches": options.min_patch_matches,
         "hotfix_hint": hotfix_hint,
+        "previous": older[0] if older else None,
         "started_at": (
             current.started_at.isoformat(timespec="seconds")
             if current is not None and current.label == newest and current.started_at
@@ -425,7 +427,34 @@ def run_update(settings: Settings, args: argparse.Namespace) -> int:
             refresh_my_games(settings, count=RECENT_GAMES)
         except (RiotApiError, RiotIdError) as exc:  # the meta update still counts as done
             log.warning("My games not refreshed: %s", exc)
+    if code == 0 and settings.reference_players:
+        refresh_references(settings)
     return code
+
+
+def refresh_references(settings: Settings) -> dict:
+    """The last games of the players you learn from (Settings > Reference players)."""
+    gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
+
+    async def fetch() -> dict:
+        async with RiotClient(settings.api_key) as client:
+            return await fetch_references(
+                client, settings.reference_players, settings.my_platform, load_references(settings.references_path),
+                set_number=gamedata.set_number if gamedata else None,
+            )
+
+    refs = asyncio.run(fetch())
+    save_json(refs, settings.references_path)
+    log.info("Reference players: %d games read", sum(len(p["games"]) for p in refs["players"].values()))
+    return refs
+
+
+def cmd_refs(settings: Settings, args: argparse.Namespace) -> int:
+    if not settings.reference_players:
+        print("No reference players: set AUTOTFT_REFERENCE_PLAYERS=Name#TAG,Other#TAG or use the Settings page.")
+        return 1
+    refresh_references(settings)
+    return 0
 
 
 def refresh_my_games(settings: Settings, *, count: int) -> dict | None:
@@ -666,6 +695,7 @@ def build_parser() -> argparse.ArgumentParser:
     crawl_parser = sub.add_parser("crawl", help="Fetch recent ranked matches, from --min-tier up to Challenger")
     crawl_args(crawl_parser)
     crawl_parser.set_defaults(func=cmd_crawl)
+    sub.add_parser("refs", help="Fetch the last games of your reference players").set_defaults(func=cmd_refs)
     stats_parser = sub.add_parser("stats", help="Recompute comps and the tier list of each elo band")
     stats_parser.add_argument("--force", action="store_true", help="Recompute even when no new games came in")
     stats_parser.set_defaults(func=cmd_stats)
