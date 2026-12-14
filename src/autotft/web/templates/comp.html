@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import augment_chip, champ, early_boards_panel, early_holder, hero_callout, item, lock_icon, place, plan, planner, stars, tier, trait, unit, unlock_warning %}
+{% from "_macros.html" import augment_chip, champ, early_boards_panel, early_holder, gap, hero_callout, item, lock_icon, place, plan, planner, stars, tier, trait, unit, unlock_warning %}
 {% block title %}AutoTFT · {{ comp.name }}{% endblock %}
 {% block content %}
 <a class="back" href="/">&larr; All comps</a>
@@ -90,6 +90,7 @@
           <div class="items">
             {%- for i in k['items'][:3] %}{{ item(i) }}{% else %}<span class="muted">no usual items</span>{% endfor -%}
           </div>
+          {% if k.by_stars and k.by_stars | length > 1 %}<div class="star-split small">{% for r in k.by_stars %}<span>{{ r.stars }}★ <span class="muted">{{ r.share | percent }}</span> {{ gap(r) }}</span>{% endfor %}</div>{% endif %}
         </div>
         {% endfor %}
       </div>
@@ -113,13 +114,14 @@
       <h2>Carry items: {{ comp.carry.name }} <span class="muted">3-star in {{ comp.carry.three_star_rate | percent }} of games</span></h2>
       {% if comp.carry['items'] %}
       <table class="carry-table">
-        <thead><tr><th>Item</th><th>Built in</th><th>Avg place</th></tr></thead>
+        <thead><tr><th>Item</th><th>Built in</th><th>Avg place</th><th title="Average place with the item minus the comp's average: negative is better. A ? means the 95% margin still reaches 0.">Impact</th></tr></thead>
         <tbody>
         {% for i in comp.carry['items'] %}
           <tr>
             <td>{{ item(i) }}</td>
             <td><span class="bar-cell"><span class="bar" style="width: {{ (i.frequency * 90) | round(0) }}px"></span>{{ i.frequency | percent }}</span></td>
             <td><span class="place-value {{ i.avg_placement | place_class }}" style="font-size: 15px">{{ i.avg_placement | placement }}</span></td>
+            <td>{% if i.delta is defined %}{{ gap(i) }}{% endif %}</td>
           </tr>
         {% endfor %}
         </tbody>
@@ -185,6 +187,18 @@
     <section class="panel">
       <h2>Traits <span class="muted">active on most final boards</span></h2>
       <div class="traits">{% for t in comp.traits %}{{ trait(t, count=t.units, active=True, title=('active in %d%% of the boards' | format(t.frequency * 100))) }}{% endfor %}</div>
+      {% set split = comp.traits | selectattr('tiers') | list %}{% set emblems = comp.traits | selectattr('emblem') | list %}
+      {% if split or emblems %}
+      <table class="tier-split small">
+        <thead><tr><th>Trait</th><th>By tier <span class="muted">share of games · gap to the comp's average</span></th><th>With an emblem</th></tr></thead>
+        <tbody>{% for t in comp.traits if t.tiers or t.emblem %}
+          <tr><td>{{ t.name }}</td>
+            <td>{% for r in t.tiers %}<span class="tier-cell">{{ r.units }} <span class="muted">{{ r.share | percent }}</span> {{ gap(r) }}</span>{% else %}<span class="muted">one tier only</span>{% endfor %}</td>
+            <td>{% if t.emblem %}<span class="muted">{{ t.emblem.share | percent }}</span> {{ gap(t.emblem) }}{% else %}<span class="muted">–</span>{% endif %}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+      <p class="muted small">Negative is better. A ? means the 95% margin still reaches 0: not sure yet.</p>
+      {% endif %}
     </section>
     {% endif %}
 

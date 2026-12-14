@@ -287,3 +287,8 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
 </section>
 {%- endif %}
 {%- endmacro %}
+
+{# A gap to the comp's own average place: green when it helps, orange when it hurts; faded when the margin reaches 0. #}
+{% macro gap(row) -%}
+<span class="gap {{ ('good' if row.delta < 0 else 'bad') if row.sure else 'unsure' }}" title="{{ row.games }} games · {{ row.delta | delta }} {{ row.margin | margin }} against the comp's average · {{ 'sure' if row.sure else 'not sure yet: the margin reaches 0' }}">{{ row.delta | delta }}{% if not row.sure %}?{% endif %}</span>
+{%- endmacro %}

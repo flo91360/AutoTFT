@@ -353,3 +353,28 @@ def test_winning_boards(gamedata):
     assert len(rows) == 3 and [r["played_at"] for r in rows] == [8000, 6000, 4000]
     assert "secret-puuid" not in str(rows)  # the board only, no player
     assert rows[0]["units"][0]["stars"] == 2
+
+
+def test_item_impact_star_value_and_trait_tiers(gamedata):
+    from autotft.meta.boards import Board, TraitState, Unit
+    from autotft.meta.stats import place_versus, star_value, trait_tiers
+
+    row = place_versus([1, 1, 2, 2, 1, 2, 1, 2, 1, 2] * 3, 4.5, 0)
+    assert row["delta"] == -3.0 and row["sure"]
+    assert not place_versus([3, 6], 4.5, 0)["sure"]
+
+    def board(i, stars, n_units, placement):
+        units = (Unit("TFT19_Karthus", stars), Unit("TFT19_Mordekaiser", 1))
+        trait = TraitState("TFT19_Pentakill", n_units, 1, 1, 3)
+        return Board(f"M{i}", "p", placement, 8, "x", (), units, (trait,))
+
+    boards = [board(i, 3, 2, 1 + i % 2) for i in range(10)] + [board(i, 2, 3, 5 + i % 3) for i in range(10, 20)]
+    stars = star_value(boards, "TFT19_Karthus", 3.6, 0)
+    assert [r["stars"] for r in stars] == [2, 3] and stars[1]["delta"] < 0 < stars[0]["delta"]
+    assert star_value(boards[:15], "TFT19_Karthus", 3.6, 0)[0]["stars"] == 3  # 5 two-stars: no line
+
+    split = trait_tiers(boards, "TFT19_Pentakill", 3.6, 0, gamedata)
+    assert [t["units"] for t in split["tiers"]] == [2, 3]
+    # Both champions are Pentakill in the test data: 3 counted on a 2-unit board is an emblem.
+    assert gamedata.champion_traits("TFT19_Karthus") and split["emblem"] is not None
+    assert split["emblem"]["games"] == 10 and split["emblem"]["delta"] > 0

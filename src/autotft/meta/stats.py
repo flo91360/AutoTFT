@@ -296,11 +296,74 @@ def item_table(boards: Sequence[Board], holder: str, comp_avg: float, prior_n: f
                 **info,
                 "games": len(placements),
                 "frequency": round(len(placements) / len(held), 4) if held else 0.0,
-                "avg_placement": round(shrunk_mean(sum(placements), len(placements), comp_avg, prior_n), 3),
+                **place_versus(placements, comp_avg, prior_n),
             }
         )
     rows.sort(key=lambda r: (-r["games"], r["avg_placement"]))
     return rows
+
+
+def place_versus(placements: Sequence[int], comp_avg: float, prior_n: float) -> dict:
+    """Average place of a subset of a comp's games against the comp's own: the gap, its 95%
+    margin, and whether the gap is sure (the margin does not reach 0)."""
+    avg = shrunk_mean(sum(placements), len(placements), comp_avg, prior_n)
+    margin = margin95(placements)
+    delta = avg - comp_avg
+    return {
+        "avg_placement": round(avg, 3),
+        "delta": round(delta, 3),
+        "margin": round(margin, 3),
+        "sure": abs(delta) > margin,
+    }
+
+
+MIN_SPLIT_GAMES = 8  # games at a star level or a trait tier before it gets a line
+
+
+def star_value(boards: Sequence[Board], unit_id: str, comp_avg: float, prior_n: float) -> list[dict]:
+    """Average place by the unit's star level in the comp's games (2-star against 3-star)."""
+    by_stars: dict[int, list[int]] = defaultdict(list)
+    for board in boards:
+        unit = next((u for u in board.units if u.character_id == unit_id), None)
+        if unit is not None:
+            by_stars[unit.stars].append(board.placement)
+    total = sum(len(p) for p in by_stars.values())
+    return [
+        {"stars": stars, "games": len(p), "share": round(len(p) / total, 4), **place_versus(p, comp_avg, prior_n)}
+        for stars, p in sorted(by_stars.items())
+        if len(p) >= MIN_SPLIT_GAMES
+    ]
+
+
+def trait_tiers(
+    boards: Sequence[Board], trait: str, comp_avg: float, prior_n: float, gamedata: GameData | None
+) -> dict:
+    """Average place by the trait's active tier in the comp's games, and with or without an
+    emblem (more units counted than the champions on the board carry the trait)."""
+    by_units: dict[int, list[int]] = defaultdict(list)
+    emblem: list[int] = []
+    plain: list[int] = []
+    for board in boards:
+        state = next((t for t in board.traits if t.name == trait), None)
+        if state is None or not state.active:
+            continue
+        by_units[state.num_units].append(board.placement)
+        known = gamedata is not None and all(gamedata.champion_traits(u.character_id) for u in board.units)
+        if known:
+            carriers = sum(1 for u in board.units if trait in gamedata.champion_traits(u.character_id))
+            (emblem if state.num_units > carriers else plain).append(board.placement)
+    total = sum(len(p) for p in by_units.values())
+    tiers = [
+        {"units": n, "games": len(p), "share": round(len(p) / total, 4), **place_versus(p, comp_avg, prior_n)}
+        for n, p in sorted(by_units.items())
+        if len(p) >= MIN_SPLIT_GAMES
+    ]
+    with_emblem = (
+        {"games": len(emblem), "share": round(len(emblem) / total, 4), **place_versus(emblem, comp_avg, prior_n)}
+        if len(emblem) >= MIN_SPLIT_GAMES and len(plain) >= MIN_SPLIT_GAMES
+        else None
+    )
+    return {"tiers": tiers if len(tiers) > 1 else [], "emblem": with_emblem}
 
 
 WINNING_BOARDS = 3
@@ -436,6 +499,7 @@ def describe_comp(
             "three_star_rate": round(three_star_rate, 4),
             "items": item_table(boards, comp.carry, comp_avg, options.prior_boards, names)[:8],
             "builds": build_table(boards, comp.carry, comp_avg, options.prior_boards, names),
+            "by_stars": star_value(boards, comp.carry, comp_avg, options.prior_boards),
         }
 
     holder_counts: Counter[str] = Counter()
@@ -468,6 +532,7 @@ def describe_comp(
                 "stars": typical_stars(stars),
                 "three_star_rate": round(sum(1 for s in stars if s >= 3) / len(stars), 4),
                 "items": item_table(boards, api_name, comp_avg, options.prior_boards, names)[:3],
+                "by_stars": star_value(boards, api_name, comp_avg, options.prior_boards),
             }
         )
 
@@ -488,7 +553,12 @@ def describe_comp(
         if name not in best_trait_levels or n > best_trait_levels[name][1]:
             best_trait_levels[name] = (num_units, n)
     traits = [
-        {**names.trait(name), "units": num_units, "frequency": round(n / len(boards), 4)}
+        {
+            **names.trait(name),
+            "units": num_units,
+            "frequency": round(n / len(boards), 4),
+            **trait_tiers(boards, name, comp_avg, options.prior_boards, gamedata),
+        }
         for name, (num_units, n) in sorted(
             best_trait_levels.items(), key=lambda kv: (-kv[1][0], -kv[1][1], kv[0])
         )
