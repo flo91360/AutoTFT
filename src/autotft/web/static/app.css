@@ -888,3 +888,31 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
   .sheet-grid { grid-template-columns: 1fr 1fr; }
   a { color: #000; }
 }
+
+/* Second-screen focus view: one comp, compact, readable at a glance. */
+.page-focus { font-size: 15px; }
+.focus-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--line, #263241); }
+.focus-bar .brand { font-weight: 700; color: inherit; text-decoration: none; }
+.focus-bar select { font: inherit; padding: 4px 8px; background: #121a24; color: inherit; border: 1px solid #2b3a4c; border-radius: 6px; max-width: 60vw; }
+.focus { padding: 12px 16px; max-width: 1100px; }
+.focus h1 { font-size: 22px; margin: 0 0 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.focus-board { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 14px; }
+.focus-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; align-items: center; margin: 0; }
+.focus-facts dt { color: var(--muted, #8a98a8); font-size: 13px; }
+.focus-facts dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.focus-facts .early-holder { margin: 0; }
+.focus-build { display: inline-flex; gap: 3px; align-items: center; padding: 2px 6px; border: 1px solid #263241; border-radius: 6px; }
+
+/* Tier list: style filter and favourite stars. */
+.style-filter { display: flex; gap: 6px; flex-wrap: wrap; }
+.style-filter .chip { color: var(--text, inherit); text-decoration: none; }
+.style-filter .chip.on { border-color: var(--accent, #e0b354); background: var(--accent-bg, rgba(224,179,84,.12)); }
+.cr-title { display: flex; align-items: center; gap: 6px; }
+.star-form { display: inline; margin: 0; }
+.star-btn { background: none; border: 0; padding: 0 4px; font-size: 18px; line-height: 1; color: var(--faint, #6b7785); cursor: pointer; }
+.star-btn:hover, .star-btn.on { color: var(--accent, #e0b354); }
+.favorites .rank { color: var(--accent, #e0b354); }
+
+/* Data and quota page. */
+.data-table th.num, .data-table td.num { text-align: right; }
+.data-table td.bad { color: var(--bad, #e5705f); font-weight: 600; }

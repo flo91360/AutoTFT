@@ -227,3 +227,63 @@ def test_pages_show_riot_legal_notice(tmp_path):
     settings = Settings(data_dir=tmp_path)
     client = TestClient(create_app(settings))
     assert "isn't endorsed by Riot Games" in client.get("/settings").text
+
+
+def test_names_as_the_game_client_shows_them(client, settings, gamedata):
+    from dataclasses import replace
+
+    french = replace(
+        gamedata,
+        traits={**gamedata.traits, "TFT19_Pentakill": replace(gamedata.traits["TFT19_Pentakill"], local_name="Pentakill")},
+        champions={**gamedata.champions, "TFT19_Karthus": replace(gamedata.champions["TFT19_Karthus"], local_name="Karthus le Liche")},
+        items={
+            **gamedata.items,
+            "TFT_Item_RabadonsDeathcap": replace(gamedata.items["TFT_Item_RabadonsDeathcap"], local_name="Coiffe de Rabadon"),
+        },
+    )
+    page = text(client.get("/"))
+    assert "Karthus le Liche" not in page  # no client names saved yet: English everywhere
+    french.save(settings.gamedata_path)
+    page = text(client.get("/"))
+    assert "Pentakill Karthus le Liche" in page  # comp names use the client's words
+    assert 'title="Coiffe de Rabadon · Rabadon\'s Deathcap"' in page  # the English name stays in the tooltip
+    search = page.split('id="pentakill-karthus"')[1].split('data-search="')[1].split('"')[0]
+    assert search.startswith("pentakill karthus ") and "pentakill karthus le liche" in search  # both names find it
+    assert client.get("/comp/pentakill-karthus").status_code == 200  # comp ids keep the English names
+
+
+def test_focus_view_keeps_the_comp_picked(client):
+    page = text(client.get("/focus"))
+    assert "Pick your comp" in page and "Pentakill Karthus" in page  # the picker lists the comps
+    response = client.get("/focus?comp=pentakill-karthus")
+    page = text(response)
+    assert "<h1>" in page and "Levels" in page and "Carry build" in page
+    assert response.cookies.get("focus_comp") == "pentakill-karthus"
+    again = text(client.get("/focus"))  # the cookie brings it back
+    assert "Pick your comp" not in again and 'value="pentakill-karthus" selected' in again
+    assert "never reads a game in progress" in again
+    assert 'href="/focus?comp=pentakill-karthus"' in text(client.get("/comp/pentakill-karthus"))
+
+
+def test_style_filter_and_favourites_first(client, settings):
+    page = text(client.get("/"))
+    assert "All styles" in page and "Fast 9" in page and "Your favourites" not in page
+    styles = {c["id"]: c["plan"]["style"] for c in client.get("/api/stats").json()["comps"]}
+    assert "reroll" in styles.values() and set(styles.values()) != {"reroll"}  # the filter has work to do
+    page = text(client.get("/?style=reroll"))
+    for comp_id, style in styles.items():
+        assert (f'id="{comp_id}"' in page) == (style == "reroll")
+    assert text(client.get("/?style=bogus")).count('data-filter-item="comps"') == text(client.get("/")).count('data-filter-item="comps"')
+
+    origin = {"origin": "http://testserver"}
+    response = client.post("/favorites/sniper-kai-sa", data={"next": "/#sniper-kai-sa"}, headers=origin, follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/#sniper-kai-sa"
+    page = text(client.get("/"))
+    assert "Your favourites" in page and page.index("Your favourites") < page.index("Learn these first")
+    assert 'aria-pressed="true"' in page
+    assert 'aria-pressed="true"' in text(client.get("/comp/sniper-kai-sa"))
+    client.post("/favorites/sniper-kai-sa", data={"next": "//evil.example"}, headers=origin)
+    assert "Your favourites" not in text(client.get("/"))  # starred twice: unstarred
+    response = client.post("/favorites/x", data={"next": "//evil.example"}, headers=origin, follow_redirects=False)
+    assert response.headers["location"] == "/"
+    assert client.post("/favorites/x", headers={"origin": "http://evil.example"}).status_code == 403

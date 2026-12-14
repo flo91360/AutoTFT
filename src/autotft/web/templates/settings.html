@@ -75,7 +75,7 @@
 
   <div class="stack">
     <section class="panel" id="data">
-      <h2>Data and updates</h2>
+      <h2>Data and updates <a class="small" href="/data">Data and quota page</a></h2>
       {% if stats %}
       <dl class="facts">
         <dt>Set</dt><dd>{{ stats.set_name or 'TFT' }}{% if stats.set_number and stats.set_name != 'Set ' ~ stats.set_number %} (Set {{ stats.set_number }}){% endif %}</dd>

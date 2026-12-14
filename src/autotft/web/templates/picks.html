@@ -27,11 +27,11 @@ with each comp's tier. It reads the same tier list, so prepare your openers befo
     <h3><span>{{ label }}</span>{% set ticked = choices[cost] | selectattr('id', 'in', picks) | list %}<small>{{ ticked | length }} ticked</small></h3>
     <div class="pick-tiles">
       {% for c in choices[cost] %}
-      <label class="pick c{{ c.cost }}{{ ' locked' if c.unlock }}" title="{{ c.name }} ({{ c.cost }}-cost){% if c.unlock %} · starts locked: {{ c.unlock.text }}{% endif %}">
+      <label class="pick c{{ c.cost }}{{ ' locked' if c.unlock }}" title="{{ c.name | game_name }} ({{ c.cost }}-cost){% if c.unlock %} · starts locked: {{ c.unlock.text }}{% endif %}">
         <input type="checkbox" name="u" value="{{ c.id }}"{{ ' checked' if c.id in picks }}>
         <span class="face" data-initials="{{ c.name | initials }}">{% if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span>
         {%- if c.unlock %}<span class="lock">{{ lock_icon() }}</span>{% endif %}
-        <span class="pick-name">{{ c.name }}</span>
+        <span class="pick-name">{{ c.name | game_name }}</span>
       </label>
       {% endfor %}
     </div>
@@ -55,7 +55,7 @@ with each comp's tier. It reads the same tier list, so prepare your openers befo
     {%- set ticked = r.matches | map(attribute='id') | list %}
     <article class="pick-row tier-{{ comp.tier }}">
       <div class="cr-name">
-        <a class="comp-name" href="/comp/{{ comp.id }}">{{ comp.name }}</a>
+        <a class="comp-name" href="/comp/{{ comp.id }}">{{ comp.name | game_text }}</a>
         <div class="cr-meta">{{ tier(comp.tier) }} {{ plan(comp.plan) }}{% if comp.variant_of %} <span class="muted">variant</span>{% endif %}</div>
       </div>
       <div>{{ place(comp.avg_placement, comp.margin) }}</div>

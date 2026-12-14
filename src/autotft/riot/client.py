@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+from pathlib import Path
 from urllib.parse import quote
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -11,8 +13,25 @@ import httpx
 
 from autotft.riot.ratelimit import RateLimiter
 from autotft.riot.routing import platform_host, region_host
+from autotft.riot.usage import ApiUsage, limit_kind
+
+log = logging.getLogger(__name__)
 
 RETRYABLE_STATUS = {500, 502, 503, 504}
+# A 429 from the service behind an endpoint (shared by every key, usually without Retry-After)
+# gets a longer pause than one from this key's own limits.
+SERVICE_BACKOFF = 10.0
+MAX_BACKOFF = 120.0
+
+
+def backoff_delay(status: int, headers, failures: int) -> float:
+    """How long to wait before trying again: Riot's Retry-After when it gives one, else a doubling
+    pause, longer for a service 429."""
+    retry_after = headers.get("Retry-After")
+    given = float(retry_after) if retry_after and retry_after.replace(".", "", 1).isdigit() else 0.0
+    if status == 429 and limit_kind(headers.get("X-Rate-Limit-Type")) == "service":
+        return max(given, min(SERVICE_BACKOFF * 2.0 ** (failures - 1), MAX_BACKOFF))
+    return given or min(2.0**failures, 30.0)
 
 
 class RiotApiError(RuntimeError):
@@ -41,6 +60,7 @@ class RiotClient:
         max_retries: int = 4,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         limiter_factory: Callable[[], RateLimiter] | None = None,
+        usage_path: Path | None = None,
     ):
         headers = {"User-Agent": "AutoTFT/0.1 (personal TFT stats)"}
         if api_key:
@@ -50,6 +70,8 @@ class RiotClient:
         self._limiter_factory = limiter_factory or RateLimiter
         self._max_retries = max_retries
         self._sleep = sleep
+        self.usage = ApiUsage()
+        self._usage_path = usage_path
 
     async def __aenter__(self) -> "RiotClient":
         return self
@@ -59,6 +81,11 @@ class RiotClient:
 
     async def close(self) -> None:
         await self._http.aclose()
+        if self._usage_path is not None:
+            try:
+                self.usage.save(self._usage_path)
+            except OSError as exc:  # the counters are a convenience: never fail a run for them
+                log.warning("API usage not saved (%s)", exc)
 
     def limiter(self, host: str) -> RateLimiter:
         if host not in self._limiters:
@@ -75,6 +102,7 @@ class RiotClient:
             try:
                 response = await self._http.get(url, params=params)
             except httpx.TransportError as exc:
+                self.usage.record(host, 0)
                 failures += 1
                 if failures > self._max_retries:
                     raise RiotApiError(0, url, str(exc)) from exc
@@ -82,6 +110,7 @@ class RiotClient:
                 continue
             limiter.update_from_headers(response.headers, method)
             status = response.status_code
+            self.usage.record(host, status, response.headers)
             if status == 200:
                 return response.json()
             if status == 404:
@@ -90,10 +119,10 @@ class RiotClient:
                 failures += 1
                 if failures > self._max_retries:
                     raise RiotApiError(status, url, response.text[:200])
-                retry_after = response.headers.get("Retry-After")
-                delay = float(retry_after) if retry_after and retry_after.replace(".", "", 1).isdigit() else 0.0
-                delay = delay or min(2.0**failures, 30.0)
+                delay = backoff_delay(status, response.headers, failures)
                 if status == 429:
+                    kind = limit_kind(response.headers.get("X-Rate-Limit-Type"))
+                    log.info("Riot %s rate limit on %s (%s): pausing %.0f s", kind, host, method, delay)
                     limiter.block_for(delay)
                 else:
                     await self._sleep(delay)

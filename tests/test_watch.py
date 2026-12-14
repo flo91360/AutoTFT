@@ -47,7 +47,7 @@ def riot(monkeypatch, tmp_path, gamedata):
         match_id = path.rsplit("/", 1)[-1]
         return httpx.Response(200, json=make_match(match_id, [make_participant(rng, "pentakill", ME)]))
 
-    monkeypatch.setattr(cli, "RiotClient", lambda key: fake_riot_client(handler, key))
+    monkeypatch.setattr(cli, "RiotClient", lambda key, **_: fake_riot_client(handler, key))
     return state, settings
 
 

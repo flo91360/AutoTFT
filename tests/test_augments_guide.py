@@ -186,6 +186,13 @@ FR_AUGMENTS = {
 }
 
 
+FR_NAMES = {
+    "tft-champion": {"data": {"TFT19_Ahri": {"name": "Ahri"}}},
+    "tft-trait": {"data": {"TFT19_Mystic": {"name": "Mystique"}}},
+    "tft-item": {"data": {"TFT_Item_BFSword": {"name": "Épée longue"}}},
+}
+
+
 def ddragon_client(calls: list[str], status: int = 200) -> httpx.Client:
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(str(request.url))
@@ -193,6 +200,9 @@ def ddragon_client(calls: list[str], status: int = 200) -> httpx.Client:
             return httpx.Response(200, json=["16.24.1"])
         if str(request.url).endswith("/fr_FR/tft-augments.json"):
             return httpx.Response(status, json=FR_AUGMENTS)
+        for file, body in FR_NAMES.items():
+            if str(request.url).endswith(f"/fr_FR/{file}.json"):
+                return httpx.Response(status, json=body)
         return httpx.Response(404)
 
     return CLIENT(transport=httpx.MockTransport(handler))
@@ -204,12 +214,20 @@ def test_local_names_come_from_data_dragon(gamedata):
     calls: list[str] = []
     with ddragon_client(calls) as client:
         french = add_local_augment_texts(english, client, "fr_fr")
-    assert calls == ["https://ddragon.leagueoflegends.com/cdn/16.24.1/data/fr_FR/tft-augments.json"]
+    assert calls == [
+        f"https://ddragon.leagueoflegends.com/cdn/16.24.1/data/fr_FR/{file}.json"
+        for file in ("tft-augments", "tft-champion", "tft-trait", "tft-item")
+    ]
     circlet = french.augments["DA_19_KDACirclet"]
     assert circlet.name == "K/DA Circlet" and circlet.local_name == "Diadème de K/DA"
     assert circlet.local_description == "Obtenez un emblème."
     assert french.augments["DA_SilverSpoon"].local_name is None  # not in the French file
     assert french.compute_fingerprint() == english.fingerprint  # not a new patch
+    # Champions, traits and items get the client's names too; English names stay for the stats.
+    assert french.items["TFT_Item_BFSword"].local_name == "Épée longue"
+    assert french.champions["TFT19_Ahri"].local_name == "Ahri"
+    assert french.local_names() == {"B.F. Sword": "Épée longue", "Mystic": "Mystique"}
+    assert french.item_name("TFT_Item_BFSword") == "B.F. Sword"
 
     calls.clear()
     with ddragon_client(calls) as client:
@@ -220,6 +238,7 @@ def test_local_names_come_from_data_dragon(gamedata):
 
     saved = GameData.from_dict(json.loads(json.dumps(french.to_dict())))
     assert saved.augments["DA_19_KDACirclet"].local_name == "Diadème de K/DA"
+    assert saved.traits["TFT19_Mystic"].local_name == "Mystique"
     assert localize_augments(english, {}).augments == english.augments
 
 
@@ -231,7 +250,7 @@ def test_names_added_at_start_when_missing(gamedata, tmp_path, monkeypatch):
     assert add_missing_local_names(settings)
     assert GameData.load(settings.gamedata_path).augments["DA_HedgeFund"].local_name == "Spéculation"
     assert not add_missing_local_names(settings)  # already there: nothing fetched again
-    assert len(calls) == 1
+    assert len(calls) == 4  # augments, champions, traits, items, once
     settings.game_locale = "en_us"
     assert not add_missing_local_names(settings)
     assert not list(tmp_path.glob("*.tmp"))

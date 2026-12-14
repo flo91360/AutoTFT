@@ -6,6 +6,8 @@ request, so a fresh ``autotft update`` shows up on the next refresh.
 
 from __future__ import annotations
 
+import re
+
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -25,6 +27,7 @@ from autotft.journal import STREAKS, augment_label, journal_stats, load_journal,
 from autotft.meta.boards import parse_participant
 from autotft.meta.comps import match_comp
 from autotft.references import load_references
+from autotft.favorites import STYLES, comp_style, load_favorites, toggle_favorite
 from autotft.review import patch_review, trusted_comps
 from autotft.me import RiotIdError, level_reference, load_cache, load_me, split_riot_id
 from autotft.meta.augment_tiers import LIST_MEANING as AUGMENT_LIST_MEANING
@@ -37,6 +40,7 @@ from autotft.meta.items import item_guide
 from autotft.meta.openers import comps_for_picks, pickable
 from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
 from autotft.riot.routing import PLATFORM_TO_REGION
+from autotft.riot.usage import usage_report
 from autotft.store import Store
 from autotft.updater import AutoUpdater, read_status
 from autotft.web.format import FILTERS, fresh
@@ -164,6 +168,45 @@ def create_app(
     def gamedata_or_none() -> GameData | None:
         return GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
 
+    names_cache: dict = {"mtime": None, "names": {}}
+
+    def local_names() -> dict[str, str]:
+        """English name -> the game client's name, read again when the game data file changes."""
+        try:
+            mtime = settings.gamedata_path.stat().st_mtime_ns
+        except OSError:
+            return {}
+        if names_cache["mtime"] != mtime:
+            try:
+                names_cache["names"] = GameData.load(settings.gamedata_path).local_names()
+            except (OSError, ValueError, KeyError, TypeError):
+                names_cache["names"] = {}
+            names_cache["mtime"] = mtime
+        return names_cache["names"]
+
+    def game_name(name: object) -> object:
+        """A champion, trait or item name as the game client shows it (French by default)."""
+        return local_names().get(name, name) if isinstance(name, str) else name
+
+    text_cache: dict = {"names": None, "pattern": None}
+
+    def game_text(text: object) -> object:
+        """Every champion, trait and item name in a text (a comp name such as "Pentakill Karthus",
+        a search string) as the game client shows it."""
+        names = local_names()
+        if not isinstance(text, str) or not names:
+            return text
+        if text_cache["names"] is not names:
+            words = sorted(names, key=len, reverse=True)
+            text_cache["pattern"] = re.compile(rf"(?<![\w'])({'|'.join(map(re.escape, words))})(?![\w'])")
+            text_cache["names"] = names
+        return text_cache["pattern"].sub(lambda m: names[m.group(1)], text)
+
+    templates.env.filters["game_name"] = game_name
+    templates.env.filters["game_text"] = game_text
+    # Search strings hold both names, so the English name and the client's name both find a row.
+    templates.env.filters["both_names"] = lambda text: f"{text} {game_text(text)}" if game_text(text) != text else text
+
     # The Augments page lists every augment of the game data, even when Riot's games list none.
     templates.env.globals["has_gamedata"] = lambda: settings.gamedata_path.is_file()
     templates.env.globals["reference_players"] = lambda: settings.reference_players
@@ -207,14 +250,20 @@ def create_app(
         return response
 
     @app.get("/", response_class=HTMLResponse)
-    def tier_list(request: Request, hide_5cost: str | None = None) -> HTMLResponse:
+    def tier_list(request: Request, hide_5cost: str | None = None, style: str = "") -> HTMLResponse:
         stats = stats_or_none(request)
         hide_five = hide_five_choice(request, hide_5cost)
         comps = visible_comps(stats, hide_five)
+        style = style if style in STYLES else ""
+        style_counts = {s: sum(1 for c in comps if not c.get("variant_of") and comp_style(c) == s) for s in STYLES}
+        favorites = load_favorites(settings.favorites_path)
         tiers: dict[str, list[dict]] = {t: [] for t in TIER_ORDER}
         for comp in comps:
-            if not comp.get("variant_of"):  # variants are listed on their lead comp's card
-                tiers.setdefault(comp["tier"], []).append(comp)
+            if comp.get("variant_of") or (style and comp_style(comp) != style):
+                continue  # variants are listed on their lead comp's card
+            tiers.setdefault(comp["tier"], []).append(comp)
+        shown = {c["id"]: c for group in tiers.values() for c in group}
+        starred = [shown[c] for c in favorites if c in shown]
         by_id = {c["id"]: c for c in comps}
         wanted = (stats or {}).get("learn_first", [])
         if hide_five:
@@ -222,6 +271,8 @@ def create_app(
             learn_first = [c for c in comps if not c.get("variant_of")][: len(wanted)]
         else:
             learn_first = [by_id[i] for i in wanted if i in by_id]
+        if style:
+            learn_first = [c for c in learn_first if comp_style(c) == style]
         response = templates.TemplateResponse(
             request,
             "tierlist.html",
@@ -230,6 +281,11 @@ def create_app(
                 "tiers": tiers,
                 "tier_meaning": TIER_MEANING,
                 "learn_first": learn_first,
+                "favorites": favorites,
+                "starred": starred,
+                "styles": STYLES,
+                "style": style,
+                "style_counts": style_counts,
                 "page": "comps",
                 **filter_context(stats, hide_five, "/"),
             },
@@ -265,6 +321,7 @@ def create_app(
                 "heroes": heroes_of(stats, comp_id),
                 "fits": fits,
                 "fits_rated": fits_rated,
+                "starred": comp_id in load_favorites(settings.favorites_path),
                 "language": language_name(settings.game_locale),
                 "metatft_url": METATFT_URL,
                 "page": "comps",
@@ -441,6 +498,55 @@ def create_app(
                 "page": "sheet",
             },
         )
+
+    @app.post("/favorites/{comp_id}")
+    async def star_comp(request: Request, comp_id: str):
+        """Star or unstar a comp, then go back to the page the star was on."""
+        if not _same_origin(request):
+            raise HTTPException(status_code=403, detail="Form posted from another site")
+        toggle_favorite(settings.favorites_path, comp_id)
+        form = {k: v[0] for k, v in parse_qs((await request.body()).decode("utf-8")).items()}
+        back = form.get("next") or "/"
+        if not back.startswith("/") or back.startswith("//"):
+            back = "/"  # only a page of AutoTFT
+        return RedirectResponse(back, status_code=303)
+
+    @app.get("/data", response_class=HTMLResponse)
+    def data_page(request: Request) -> HTMLResponse:
+        """How the key is used and what the database holds: requests and rate limits per day,
+        games per day, per rank and per region."""
+        stats = stats_or_none(request)
+        daily, summary = [], None
+        if settings.db_path.is_file():
+            with Store(settings.db_path) as store:
+                daily = store.daily_matches(14)
+                summary = store.summary()
+        return templates.TemplateResponse(
+            request,
+            "data.html",
+            {
+                "stats": stats,
+                "usage": usage_report(settings.api_usage_path),
+                "daily": daily,
+                "summary": summary,
+                "page": "data",
+            },
+        )
+
+    @app.get("/focus", response_class=HTMLResponse)
+    def focus(request: Request, comp: str = "") -> HTMLResponse:
+        """One comp on one compact screen (a second screen or a phone): board, items, early holder,
+        level plan. A static reference read between rounds; the comp picked is kept in a cookie."""
+        stats = stats_or_none(request)
+        comps = (stats or {}).get("comps", [])
+        wanted = comp or request.cookies.get("focus_comp", "")
+        chosen = next((c for c in comps if c["id"] == wanted), None)
+        response = templates.TemplateResponse(
+            request, "focus.html", {"stats": stats, "comps": comps, "comp": chosen, "page": "focus"}
+        )
+        if chosen and comp:
+            response.set_cookie("focus_comp", chosen["id"], max_age=60 * 60 * 24 * 365, samesite="lax")
+        return response
 
     @app.get("/refs", response_class=HTMLResponse)
     def references_page(request: Request) -> HTMLResponse:

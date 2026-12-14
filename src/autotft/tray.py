@@ -75,4 +75,8 @@ def start_tray(url: str, on_quit: Callable[[], None], *, console_visible: bool =
     )
     icon = pystray.Icon("AutoTFT", icon_image(), "AutoTFT", menu)
     threading.Thread(target=icon.run, name="autotft-tray", daemon=True).start()
+    if getattr(icon, "HAS_NOTIFICATION", False):
+        from autotft.notify import set_sink
+
+        set_sink(lambda title, message: icon.notify(message, title))
     return icon

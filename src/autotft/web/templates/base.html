@@ -51,7 +51,7 @@
     {% endif %}
     {% if stats %}
     {% set state = 'running' if upd.state == 'running' else ('error' if upd.state == 'error' else ('fresh' if stats.generated_at is fresh else 'stale')) %}
-    <a class="data-status {{ state }}" href="/settings#data"
+    <a class="data-status {{ state }}" href="/data"
        title="{{ stats.boards | number }} final boards · updated {{ stats.generated_at | when }}{% if upd.state == 'running' and upd.progress %} · now: {{ upd.progress }}{% endif %}">
       <span class="dot" aria-hidden="true"></span>
       <span class="ds-set">{{ stats.set_name or 'TFT' }}{% if stats.set_number and stats.set_name != 'Set ' ~ stats.set_number %} (Set {{ stats.set_number }}){% endif %}</span>
@@ -94,7 +94,7 @@
 </div>
 {% endif %}
 <main>
-{% if not stats and page != 'settings' %}
+{% if not stats and page not in ('settings', 'data') %}
   <section class="empty-state">
     <svg class="empty-mark" aria-hidden="true" viewBox="0 0 32 32"><path d="M16 2 29 9.5v13L16 30 3 22.5v-13z" fill="currentColor"/><path d="M16 8.5 23.5 13v7.5L16 25l-7.5-4.5V13z" fill="#0b1016"/></svg>
     <h1>No data yet</h1>

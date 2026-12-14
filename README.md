@@ -168,6 +168,16 @@ Useful options for `update` and `crawl`:
 | `--days` | `10` | Ignore games older than this |
 | `--all-patches` | off | Also fetch games from before the current patch |
 
+The tier list filters comps by style (reroll, fast 8, fast 9) and shows the comps you star
+first. **Second screen** on a comp sheet opens that comp alone on a compact page (`/focus`):
+board, items, early holder and level plan, a static reference to read between rounds. Champion,
+trait and item names follow the game client's language (`AUTOTFT_GAME_LOCALE`, French by
+default) while the interface stays in English; tooltips keep the English name. The **Data and
+quota** page (the status chip in the top bar) shows the Riot API requests per day, the
+rate-limit answers by type and the games collected per day, rank and region. AutoTFT.exe also
+shows a Windows notification when a game is analysed, a patch arrives or the first tier list
+of a patch is ready.
+
 Other commands: `autotft tierlist` prints the tier list, `autotft planner-code Ahri Jinx ...`
 builds a Team Planner code, `autotft planner-code --decode <code>` reads one, and
 `autotft fields` lists the fields Riot's match payloads carry in the stored games.
