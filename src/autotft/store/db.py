@@ -358,6 +358,23 @@ class Store:
         rows.sort(key=lambda r: (r[2] or 0, patch_sort_key(r[0])), reverse=True)
         return [(p, n) for p, n, _ in rows]
 
+    def input_marks(self, set_number: int) -> list:
+        """What the stats are computed from, in a few numbers: the games, the ranks read and the
+        patches. Two equal marks mean the stats would come out the same."""
+        q = self.conn.execute
+        return [
+            q("SELECT COUNT(*), MAX(game_datetime) FROM matches WHERE set_number = ? AND kept = 1", (set_number,)).fetchone(),
+            q("SELECT COUNT(*), MAX(updated_at), COUNT(tier) FROM players").fetchone(),
+            q("SELECT COUNT(*) FROM player_ranks").fetchone(),
+            q("SELECT label, start_ms FROM patches WHERE set_number = ? ORDER BY start_ms", (set_number,)).fetchall(),
+        ]
+
+    def count_boards(self, set_number: int) -> int:
+        return self.conn.execute(
+            "SELECT COUNT(*) FROM boards b JOIN matches m ON m.match_id = b.match_id WHERE m.set_number = ? AND m.kept = 1",
+            (set_number,),
+        ).fetchone()[0]
+
     # -- game data versions ("patches") ------------------------------------------
     def _patch_rows(self, set_number: int) -> list[Patch]:
         rows = self.conn.execute(

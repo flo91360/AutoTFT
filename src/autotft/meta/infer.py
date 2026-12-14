@@ -39,19 +39,33 @@ def infer_champion_traits(
     # Champions often played together share every trait in that test. Keep, for each
     # trait, the champions whose count matches the board's unit count most often
     # (emblems and special mechanics make some boards miss either way).
-    board_units = [{u.character_id for u in board.units} for board in boards]
-    board_counts = [{t.name: t.num_units for t in board.traits} for board in boards]
     members_of: dict[str, set[str]] = defaultdict(set)
     for unit, traits in candidates.items():
         for trait in traits:
             members_of[trait].add(unit)
 
+    # Per trait, only the boards that show the trait or hold one of its candidates: on every
+    # other board both counts are 0 whatever the members, which adds the same to every score.
+    relevant: dict[str, list[tuple[frozenset[str], int]]] = defaultdict(list)
+    unit_traits: dict[str, set[str]] = defaultdict(set)
+    for trait, pool in members_of.items():
+        for unit in pool:
+            unit_traits[unit].add(trait)
+    for board in boards:
+        counts = {t.name: t.num_units for t in board.traits}
+        units = {u.character_id for u in board.units}
+        touched = {t for t in counts if t in members_of}
+        for unit in units:
+            touched |= unit_traits.get(unit, set())
+        for trait in touched:
+            relevant[trait].append((frozenset(units & members_of[trait]), counts.get(trait, 0)))
+
     def matches(trait: str, members: set[str]) -> int:
         # Emblems and some trait mechanics add to a trait's count, so a board may show
         # more units than its champions explain, never fewer: count those hard.
         score = 0
-        for units, counts in zip(board_units, board_counts):
-            predicted, observed = len(units & members), counts.get(trait, 0)
+        for units, observed in relevant[trait]:
+            predicted = len(units & members)
             if predicted == observed:
                 score += 1
             elif predicted > observed:
