@@ -123,6 +123,7 @@ svg { flex: none; }
 
 main { padding: 22px 24px 48px; max-width: 1480px; margin: 0 auto; }
 .footer { color: var(--faint); font-size: 12px; padding: 18px 24px 28px; text-align: center; border-top: 1px solid var(--line); }
+.footer .legal { margin: 8px auto 0; max-width: 760px; font-size: 11px; }
 
 /* ---------------------------------------------------------------- page head */
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; margin-bottom: 16px; }
