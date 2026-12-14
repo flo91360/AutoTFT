@@ -211,6 +211,17 @@ def localize_augments(gamedata: GameData, texts: dict[str, tuple[str, str | None
     return replace(gamedata, augments=augments)
 
 
+def fetch_unlockables(client: httpx.Client, locale: str, version: str | None = None) -> dict | None:
+    """``tft-unlockable.json``: the quests of the locked champions (since Set 19); ``None`` when
+    this version has no such file."""
+    response = client.get(data_url(version or latest_version(client), "tft-unlockable", _ddragon_locale(locale)))
+    if response.status_code in (403, 404):
+        return None
+    response.raise_for_status()
+    data = response.json()
+    return data if isinstance(data, dict) else None
+
+
 def fetch_local_names(client: httpx.Client, locale: str, version: str | None = None) -> dict[str, dict[str, str]]:
     """Champion, trait and item names in another language: ``{"tft-champion": {api_name: name}, ...}``."""
     version = version or latest_version(client)

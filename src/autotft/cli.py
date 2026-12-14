@@ -17,7 +17,14 @@ import httpx
 
 from autotft.config import RANKED_TFT_QUEUE_ID, TIER_ORDER, Settings
 from autotft.gamedata.cdragon import fetch_gamedata
-from autotft.gamedata.ddragon import add_local_augment_texts, has_local_names, same_language
+from autotft.gamedata.ddragon import (
+    add_local_augment_texts,
+    ddragon_version,
+    fetch_unlockables,
+    has_local_names,
+    same_language,
+)
+from autotft.gamedata.unlocks import UNLOCKS, load_unlocks, merge_unlocks, parse_unlockables, save_unlocks, use_fetched
 from autotft.gamedata.models import GameData
 from autotft.meta.infer import carry_inferred, enrich_gamedata
 from autotft.coach import COACH_TIER, baselines_from_store, round_baselines_from_store
@@ -75,12 +82,44 @@ def _load_or_fetch_gamedata(settings: Settings, *, refresh: bool) -> GameData:
                 len(gamedata.augments),
             )
             _record_patch(settings, gamedata)
+            refresh_unlocks(settings, gamedata)
             return gamedata
         except Exception as exc:  # network or format problem: fall back to the last good copy
             if not path.is_file():
                 raise
             log.warning("Could not refresh game data (%s); using the saved copy", exc)
+    load_unlocks(settings.unlocks_path)  # the quests read at the last update, if any
     return GameData.load(path)
+
+
+def refresh_unlocks(settings: Settings, gamedata: GameData, client: httpx.Client | None = None) -> list[str] | None:
+    """Read the quests of the locked champions from Data Dragon, compare them with the hand table
+    and keep the result (unlocks.json). Returns what differs from the hand table, ``None`` when
+    Data Dragon has no quests for this set or cannot be reached: the hand table stays in use."""
+    own = client is None
+    client = client or httpx.Client(timeout=20.0, follow_redirects=True)
+    try:
+        version = ddragon_version(gamedata)
+        data = fetch_unlockables(client, settings.locale, version)
+        local = None
+        if data and not same_language(settings.game_locale, settings.locale):
+            local = fetch_unlockables(client, settings.game_locale, version)
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("Unlock quests not read from Data Dragon (%s); the saved ones stay", exc)
+        return None
+    finally:
+        if own:
+            client.close()
+    names = {c.api_name: (c.name, c.cost) for c in gamedata.champions.values()}
+    fetched = parse_unlockables(data or {}, names, local)
+    if not fetched:
+        return None
+    merged, changes = merge_unlocks(UNLOCKS.get(gamedata.set_number, {}), fetched)
+    for change in changes:
+        log.info("Unlock quest from Data Dragon: %s", change)
+    save_unlocks(settings.unlocks_path, gamedata.set_number, merged, changes)
+    use_fetched(gamedata.set_number, merged)
+    return changes
 
 
 def add_missing_local_names(settings: Settings) -> bool:

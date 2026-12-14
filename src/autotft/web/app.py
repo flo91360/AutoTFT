@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from autotft import __version__, winstart
-from autotft.config import TIER_ORDER as RANKED_TIERS, Settings, parse_reference_players, save_dotenv
+from autotft.config import TIER_ORDER as RANKED_TIERS, Settings, parse_reference_players, save_api_key, save_dotenv
 from autotft.gamedata.models import GameData
 from autotft.gamesheet import game_sheet
 from autotft.journal import STREAKS, augment_label, journal_stats, load_journal, save_entry
@@ -40,6 +40,7 @@ from autotft.meta.items import item_guide
 from autotft.meta.openers import comps_for_picks, pickable
 from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
 from autotft.riot.routing import PLATFORM_TO_REGION
+from autotft.gamedata.unlocks import load_unlocks
 from autotft.riot.usage import usage_report
 from autotft.store import Store
 from autotft.updater import AutoUpdater, read_status
@@ -141,6 +142,7 @@ def create_app(
     key_checker: KeyChecker = check_riot_key,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
+    load_unlocks(settings.unlocks_path)  # the quests read from Data Dragon at the last update
     app = FastAPI(title="AutoTFT", version=__version__, docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
@@ -652,18 +654,18 @@ def create_app(
                 status_code=400,
             )
         refs = parse_reference_players(form.get("reference_players") or "")
+        key_changed = bool(form.get("api_key"))
         save_dotenv(
             settings.env_file or Path(".env"),
             {
                 "AUTOTFT_REFERENCE_PLAYERS": ",".join(refs) or None,
-                "RIOT_API_KEY": api_key,
+                **(save_api_key(settings, api_key) if key_changed else ({} if settings.key_in_store else {"RIOT_API_KEY": api_key})),
                 "AUTOTFT_RIOT_ID": riot_id,
                 "AUTOTFT_MY_PLATFORM": platform,
                 "AUTOTFT_COACH_TIER": coach_tier,
                 "AUTOTFT_STATS_REGION": region,
             },
         )
-        key_changed = bool(form.get("api_key"))
         if winstart.available():
             winstart.set_enabled(form.get("start_with_windows") == "on")
         settings.coach_tier = coach_tier

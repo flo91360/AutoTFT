@@ -88,9 +88,11 @@ Part of each set's champions start every game locked: a quest in the game adds t
 AutoTFT marks them with a padlock, and a comp that needs some opens on an **ATTENTION** reminder
 listing the champions to unlock (its carry, its early item holder, the rest of its final board)
 and what to do for each. The Early game boards around 2-1 do without them; a later board may add
-one, after the boards as strong without it, and says what unlocks it. Riot's data does not list
-these quests, so the table is kept by hand for each set (`gamedata/unlocks.py`, Set 19: 32
-champions as of patch 19.1); the champion's tooltip in the game has the exact numbers.
+one, after the boards as strong without it, and says what unlocks it. Since Set 19, Data Dragon
+publishes these quests (`tft-unlockable.json`): each update reads them, in English and in the
+game client's language, and compares them with the table kept by hand (`gamedata/unlocks.py`).
+The hand wording stays while the numbers and the level agree; a quest a patch changed takes
+Riot's text, and the update log lists every difference. Without that file the hand table is used.
 
 AutoTFT follows Riot's rules for TFT tools: everything it shows is computed before
 your games from public match data. It never reads the game client, never tracks
@@ -112,7 +114,9 @@ clock) opens the page, hides or shows the black window, and quits. On the Settin
 **Start AutoTFT with Windows** starts it hidden at each session (`AutoTFT.exe --background`),
 so the meta and your games stay up to date without opening it; it then installs a new version
 without asking. Settings and data live in
-`%LOCALAPPDATA%\AutoTFT`, so a new AutoTFT.exe keeps them.
+`%LOCALAPPDATA%\AutoTFT`, so a new AutoTFT.exe keeps them. The API key is not in that folder:
+AutoTFT.exe keeps it in the Windows Credential Manager ("AutoTFT/RiotApiKey"), encrypted with
+your Windows login, and moves there a key an older version saved in `settings.env`.
 
 At each launch, AutoTFT.exe asks GitHub whether a newer AutoTFT.exe was published (each change
 merged into `main` publishes one). If so, the black window asks `Update now? [Y/n]`: press Enter

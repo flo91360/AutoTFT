@@ -212,7 +212,7 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
 {% macro unlock_warning(unlocks, compact=False, what="this comp", href=None) -%}
 {%- if unlocks %}
 {%- if compact %}
-<a class="unlock-chip"{% if href %} href="{{ href }}"{% endif %} title="{% for u in unlocks %}{{ u.name }}: {{ u.unlock.text }}{{ '\n' if not loop.last }}{% endfor %}">
+<a class="unlock-chip"{% if href %} href="{{ href }}"{% endif %} title="{% for u in unlocks %}{{ u.name | game_name }}: {{ u.unlock.local or u.unlock.text }}{{ '\n' if not loop.last }}{% endfor %}">
   {{- lock_icon() }}<span>Unlock {% for u in unlocks %}{{ u.name }}{{ ', ' if not loop.last }}{% endfor %}</span></a>
 {%- else %}
 <section class="unlock-warning" id="unlocks" role="note">
@@ -222,7 +222,7 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
     {%- for u in unlocks %}
     <li>{{ champ(u) }}
       {%- if u.role == 'carry' %} <span class="uw-role">the carry</span>{% elif u.role == 'early' %} <span class="uw-role">holds the items early</span>{% endif %}
-      <span class="uw-how">{{ u.unlock.text }}</span>
+      <span class="uw-how">{{ u.unlock.text }}</span>{% if u.unlock.local %} <span class="muted small" lang="fr" title="As the game client says it">({{ u.unlock.local }})</span>{% endif %}
       {%- if u.unlock.note %} <span class="muted small">{{ u.unlock.note }}</span>{% endif %}</li>
     {%- endfor %}
   </ul>
