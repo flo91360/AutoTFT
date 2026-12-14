@@ -20,6 +20,7 @@ from autotft.gamedata.models import GameData
 from autotft.coach import coach_strengths, coach_tips, next_game_focus, participant_metrics
 from autotft.meta.boards import Board, parse_participant
 from autotft.meta.comps import find_carry, item_count, match_comp
+from autotft.meta.stats import margin95
 from autotft.riot.client import RiotApiError, RiotClient
 from autotft.riot.routing import region_for
 
@@ -223,6 +224,15 @@ def _carry_items(board: Board, comp: dict | None, gamedata: GameData | None) -> 
     return holder, []
 
 
+def best_build_match(comp: dict | None, holder: str | None, items: Sequence[str], gamedata: GameData | None) -> int | None:
+    """Items of the comp's best full build (S1) your carry held, out of 3; None without a build."""
+    builds = ((comp or {}).get("carry") or {}).get("builds") or []
+    if not builds or holder != comp["carry"]["id"]:
+        return None
+    best = {i["id"] for i in builds[0]["items"]}
+    return len(best & set(items))
+
+
 def level_reference(stats: dict) -> dict[int, float]:
     """The reference players' average final level at each place; the stats band's when unknown."""
     coach_base = stats.get("coach_baseline") or {}
@@ -271,6 +281,7 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
                 "carry_items": [gamedata.item_name(i) if gamedata else i for i in items],
                 "meta_items": [i["name"] for i in comp["carry"]["items"][:3]] if comp and comp.get("carry") else [],
                 "item_match": item_match,
+                "best_build": best_build_match(comp, holder, items, gamedata),
                 "metrics": participant_metrics(raw, gamedata),
                 "lp_delta": None,
             }
@@ -284,6 +295,12 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
     summary = summarize(recent)
     recent_comps = by_comp(recent, by_id)
     tips = coach_tips(recent, stats.get("coach_baseline"), recent_comps, ref=ref)
+    comps_report = by_comp(games, by_id)
+    now = datetime.now(timezone.utc)
+    plan = my_games.get("week_plan")
+    # A new plan each Monday, kept all week; an empty one (the meta was not known yet) is redone.
+    if not plan or plan.get("week") != week_of(now) or not plan.get("comps"):
+        plan = make_week_plan(comps_report, stats, summary, now)
     return {
         "riot_id": my_games.get("riot_id"),
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -291,7 +308,9 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
         "games": games,
         "summary": summary,
         "history": summarize(games),
-        "by_comp": by_comp(games, by_id),
+        "by_comp": comps_report,
+        "week_plan": plan,
+        "week": week_review(plan, games),
         "rank": rank_card(history, recent),
         "coach_ref": ref,
         "insights": insights(recent, summary, recent_comps, names, ref=ref),
@@ -356,6 +375,14 @@ def by_comp(games: Sequence[dict], comps: dict[str, dict]) -> list[dict]:
         comp = comps.get(comp_id, members[0]["comp"])
         mine = _avg([g["placement"] for g in members])
         lp = [g["lp_delta"] for g in members if g.get("lp_delta") is not None]
+        places = [g["placement"] for g in members]
+        margin = round(margin95(places), 2)
+        oldest_first = places[::-1]
+        half = len(oldest_first) // 2
+        # Getting better on it: the recent half's average against the older half's (negative is better).
+        trend = round(_avg(oldest_first[half:]) - _avg(oldest_first[:half]), 2) if half >= 3 else None
+        best = [g["best_build"] for g in members if g.get("best_build") is not None]
+        builds = ((comp.get("carry") or {}).get("builds") or []) if isinstance(comp, dict) else []
         rows.append(
             {
                 "id": comp_id,
@@ -369,10 +396,82 @@ def by_comp(games: Sequence[dict], comps: dict[str, dict]) -> list[dict]:
                 "meta_items": members[0]["meta_items"],
                 "lp": sum(lp) if lp else None,
                 "lp_games": len(lp),
+                "margin": margin,
+                "trend": trend,
+                "best_build_match": _avg(best),
+                "best_build": [i["name"] for i in builds[0]["items"]] if builds else [],
+                "mastery": mastery(len(members), mine, comp["avg_placement"], margin),
             }
         )
     rows.sort(key=lambda r: (-r["games"], r["my_avg"]))
     return rows
+
+
+MASTERY_GAMES = 5
+
+
+def mastery(games: int, mine: float, meta: float, margin: float) -> str:
+    """"mastered": at least as good as the meta on it with a margin that rules out luck;
+    "solid": as good as the meta; "learning": below it or too few games to say."""
+    if games < MASTERY_GAMES:
+        return "learning"
+    if mine + margin <= meta + 0.5:
+        return "mastered"
+    if mine <= meta:
+        return "solid"
+    return "learning"
+
+
+# -- the week's plan -------------------------------------------------------------
+PLAN_COMPS = 3
+
+
+def week_of(moment: datetime) -> str:
+    year, week, _ = moment.isocalendar()
+    return f"{year}-W{week:02d}"
+
+
+def make_week_plan(by_comp_rows: Sequence[dict], stats: dict, summary: dict, now: datetime) -> dict:
+    """Two or three comps to master this week: strong in the meta (S, A, B) and working for you
+    first, then the meta's best comps you have not learned yet. Plus a number to reach."""
+    comps = {c["id"]: c for c in stats.get("comps", []) if not c.get("variant_of")}
+    picks: list[dict] = []
+    for row in sorted(by_comp_rows, key=lambda r: (r["diff"], -r["games"])):
+        comp = comps.get(row["id"])
+        if comp and comp["tier"] in ("S", "A", "B") and row["games"] >= 2 and row["diff"] <= 0.25:
+            picks.append({"id": comp["id"], "name": comp["name"], "tier": comp["tier"],
+                          "why": f"strong in the meta and it works for you ({row['my_avg']:.2f} over {row['games']} games)"})
+        if len(picks) >= 2:
+            break
+    for comp_id in stats.get("learn_first", []):
+        if len(picks) >= PLAN_COMPS:
+            break
+        comp = comps.get(comp_id)
+        if comp and comp["tier"] in ("S", "A") and all(p["id"] != comp_id for p in picks):
+            picks.append({"id": comp["id"], "name": comp["name"], "tier": comp["tier"],
+                          "why": f"{comp['tier']} tier in the meta ({comp['avg_placement']:.2f}): worth learning"})
+    top4 = summary.get("top4_rate")
+    goal = max(0.5, round((top4 or 0.45) + 0.05, 2))
+    return {"week": week_of(now), "created_at": now.isoformat(timespec="seconds"), "comps": picks, "goal_top4": goal}
+
+
+def week_review(plan: dict, games: Sequence[dict]) -> dict:
+    """How this week's games went against the plan."""
+    ids = {c["id"] for c in plan.get("comps", [])}
+    week = [g for g in games if week_of(datetime.fromisoformat(g["played_at"])) == plan["week"]]
+    on_plan = [g for g in week if g.get("comp") and g["comp"]["id"] in ids]
+    places = [g["placement"] for g in week]
+    lp = [g["lp_delta"] for g in week if g.get("lp_delta") is not None]
+    top4 = round(sum(p <= 4 for p in places) / len(places), 3) if places else None
+    return {
+        "games": len(week),
+        "on_plan": len(on_plan),
+        "on_plan_avg": _avg([g["placement"] for g in on_plan]),
+        "avg_placement": _avg(places),
+        "top4_rate": top4,
+        "goal_met": top4 is not None and top4 >= plan["goal_top4"],
+        "lp": sum(lp) if lp else None,
+    }
 
 
 def insights(

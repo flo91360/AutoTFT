@@ -303,6 +303,32 @@ def item_table(boards: Sequence[Board], holder: str, comp_avg: float, prior_n: f
     return rows
 
 
+WINNING_BOARDS = 3
+
+
+def winning_boards(boards: Sequence[Board], gamedata: GameData | None, names: _Names, *, limit: int = WINNING_BOARDS) -> list[dict]:
+    """Real boards that won with the comp, the most recent first: units, stars and items as they
+    ended the game. No player is named; only the board is kept."""
+    wins = sorted((b for b in boards if b.placement == 1), key=lambda b: (-b.played_at, b.match_id))
+    out = []
+    for board in wins[:limit]:
+        units = sorted(
+            playable_units(board, gamedata),
+            key=lambda u: (-(gamedata.champion_cost(u.character_id) if gamedata else 0), u.character_id),
+        )
+        out.append(
+            {
+                "level": board.level,
+                "played_at": board.played_at,
+                "units": [
+                    {**names.champion(u.character_id), "stars": u.stars, "items": [names.item(i) for i in u.items]}
+                    for u in units
+                ],
+            }
+        )
+    return out
+
+
 MIN_BUILD_GAMES = 5  # games on one 3-item build before it is listed
 
 
@@ -505,6 +531,7 @@ def describe_comp(
         "main_trait": names.trait(comp.trait) if comp.trait else None,
         "units": units,
         "final_board": [u["id"] for u in final_board],
+        "winning_boards": winning_boards(boards, gamedata, names),
         "planner_code": planner_code,
         "item_holders": holders,
         "key_units": key_units,

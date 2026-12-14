@@ -813,3 +813,9 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
 .ps-bar.p1, .ps-bar.p2, .ps-bar.p3, .ps-bar.p4 { background: var(--good); }
 .ps-bar.p7, .ps-bar.p8 { background: var(--bad); }
 .ps-share { color: var(--muted); }
+.winning-board { margin-bottom: 10px; }
+.week-plan { margin-bottom: 16px; }
+.plan-comps { margin: 6px 0 8px 18px; }
+.mastery { font-size: 12px; padding: 1px 6px; border-radius: 8px; border: 1px solid var(--line); }
+.mastery.mastered { color: var(--good); border-color: var(--good); }
+.mastery.solid { color: var(--text, inherit); }

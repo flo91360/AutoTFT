@@ -68,6 +68,18 @@
 </div>
 {% endif %}
 
+{% if me.week_plan and me.week_plan.comps %}{% set wp = me.week_plan %}{% set wk = me.week %}
+<section class="panel week-plan">
+  <div class="section-title"><h2>This week's plan</h2><span class="muted">{{ wp.week }} · a new plan each Monday</span></div>
+  <ol class="plan-comps">
+    {% for c in wp.comps %}<li><a href="/comp/{{ c.id }}"><b>{{ c.name }}</b></a> <span class="muted">({{ c.tier }})</span>: {{ c.why }}.</li>{% endfor %}
+  </ol>
+  <p><b>Goal:</b> top 4 in {{ wp.goal_top4 | percent }} of your games this week.
+  {% if wk and wk.games %}So far: {{ wk.games }} game{{ 's' if wk.games > 1 }}, top 4 in <span class="{{ 'good' if wk.goal_met else 'bad' }}">{{ wk.top4_rate | percent }}</span>,
+  {{ wk.on_plan }} on the plan's comps{% if wk.on_plan_avg is not none %} (average {{ wk.on_plan_avg | placement }}){% endif %}{% if wk.lp is not none %}, {{ '%+d' | format(wk.lp) }} LP{% endif %}.{% else %}No game this week yet.{% endif %}</p>
+</section>
+{% endif %}
+
 {% if me.focus %}{% set f = me.focus %}
 <section class="panel focus-card">
   <div class="section-title"><h2>Focus for your next game</h2><span class="muted">one habit at a time, from your last games</span></div>
@@ -75,7 +87,7 @@
   <p class="advice">{{ f.advice }}</p>
   <p><b>Goal:</b> {{ f.goal }}.{% if f.checked %} <span class="{{ 'good' if f.hits * 2 >= f.checked else 'bad' }}">Reached in {{ f.hits }} of your last {{ f.checked }} games.</span>{% endif %}</p>
   <div class="strip" aria-label="Last games, oldest first">
-    {% for r in f.games %}<span class="placement {{ 'focus-hit' if r.hit else ('focus-miss' if r.hit is sameas false else 'focus-na') }}" title="Place {{ r.placement }}{% if r.value is not none %} · {{ f.label }}: {{ r.value }}{% endif %}{% if r.hit is none %} · not counted{% endif %}">{{ r.value if r.value is not none and r.hit is not none else '·' }}</span>{% endfor %}
+    {% for r in f.games %}<span class="placement {{ 'focus-hit' if r.hit else ('focus-miss' if r.hit is sameas false else 'focus-na') }}" title="Place {{ r.placement }}{% if r.value is not none %} · {{ f.label }}: {{ r.value }}{% endif %}{% if r.hit is none %} · not counted{% endif %}">{% if r.hit is none or r.value is none %}·{% elif f.metric in ('meta_comp', 'top_comp') %}{{ '✓' if r.hit else '✗' }}{% else %}{{ r.value }}{% endif %}</span>{% endfor %}
   </div>
 </section>
 {% endif %}
@@ -118,7 +130,7 @@
   <div class="section-title"><h2>By comp</h2><span class="muted">all your games of the set: your average against the meta's on the same comp; green: you do better</span></div>
   <div class="table-wrap">
   <table class="sortable">
-    <thead><tr><th>Comp</th><th>Games</th><th>Your avg</th><th>Meta avg</th><th>Gap</th><th title="LP won or lost on this comp, over the games AutoTFT could tell">LP</th></tr></thead>
+    <thead><tr><th>Comp</th><th>Games</th><th>Your avg</th><th>Meta avg</th><th>Gap</th><th title="LP won or lost on this comp, over the games AutoTFT could tell">LP</th><th title="Learning, solid (as good as the meta) or mastered (better, beyond luck)">Mastery</th></tr></thead>
     <tbody>
     {% for c in me.by_comp %}
       {%- set w = [[c.diff | abs, 3] | min * 15, 2] | max %}
@@ -134,6 +146,8 @@
           </span>
         </td>
         <td data-sort="{{ c.lp if c.lp is not none else 0 }}">{% if c.lp is not none %}<span class="{{ 'good' if c.lp > 0 else ('bad' if c.lp < 0) }}" title="over {{ c.lp_games }} games">{{ '%+d' | format(c.lp) }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+        <td data-sort="{{ {'mastered': 0, 'solid': 1, 'learning': 2}[c.mastery or 'learning'] }}" title="Your average {{ c.my_avg | placement }} ± {{ c.margin }}{% if c.trend is not none %}; recent games {{ c.trend | delta }} against older ones{% endif %}{% if c.best_build %}; best build {{ c.best_build | join(', ') }}{% if c.best_build_match is not none %}, you held {{ '%.1f' | format(c.best_build_match) }} of it{% endif %}{% endif %}">
+          <span class="mastery {{ c.mastery }}">{{ c.mastery or 'learning' }}</span>{% if c.trend is not none and c.trend <= -0.5 %} <small class="good">improving</small>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>

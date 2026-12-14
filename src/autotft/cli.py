@@ -333,6 +333,9 @@ def _refresh_my_games(settings: Settings, *, count: int) -> dict | None:
     my_games = asyncio.run(fetch())
     save_json(my_games, settings.my_matches_path)
     report = analyze_my_games(my_games, stats, gamedata)
+    if my_games.get("week_plan") != report["week_plan"]:  # the week's plan stays the same all week
+        my_games["week_plan"] = report["week_plan"]
+        save_json(my_games, settings.my_matches_path)
     save_me(report, settings.me_path)
     s = report["summary"]
     log.info("My games: %d ranked games of the set, average %s", s["games"], s["avg_placement"])
