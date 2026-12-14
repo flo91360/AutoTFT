@@ -8,7 +8,7 @@ build/
 dist/
 
 # AutoTFT local data (match database, downloaded game data, computed stats)
-data/
+/data/
 
 # Secrets
 .env
