@@ -40,3 +40,18 @@ def test_players_upsert():
         store.upsert_players("euw1", [{"puuid": "a", "tier": "MASTER", "leaguePoints": 10}, {"tier": "X"}])
         store.upsert_players("euw1", [{"puuid": "a", "tier": "GRANDMASTER", "leaguePoints": 400}])
         assert store.summary()["players"] == 1
+
+
+def test_finishes_and_field_survey():
+    matches = synthetic_matches(3)
+    with Store(":memory:") as store:
+        for match in matches:
+            store.add_match(match, "europe")
+        rows = store.conn.execute("SELECT placement, last_round, gold_left, level, game_length FROM finishes").fetchall()
+        assert len(rows) == 24 and all(r[1] is not None and r[2] is not None and r[3] for r in rows)
+        # Games stored before the table existed are filled from their raw payloads.
+        store.conn.execute("DELETE FROM finishes WHERE match_id = ?", (matches[0]["metadata"]["match_id"],))
+        assert store.backfill_finishes() == 1 and store.backfill_finishes() == 0
+        survey = store.field_survey()
+        assert survey["participant"]["placement"] == 3 and survey["info"]["participants"] == 3
+        assert "character_id" in survey["unit"]

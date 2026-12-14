@@ -171,12 +171,13 @@ async def _crawl(settings: Settings, args: argparse.Namespace, gamedata: GameDat
             reports = await crawl(client, store, options)
             for report in reports:
                 log.info(
-                    "%s: %d players, %d new matches, %d fetched, %d kept%s",
+                    "%s: %d players, %d new matches, %d fetched, %d kept, %d ranks read%s",
                     report.platform,
                     report.players,
                     report.new_match_ids,
                     report.fetched,
                     report.kept,
+                    report.ranks_read,
                     f", {len(report.errors)} errors" if report.errors else "",
                 )
             log.info("Database: %s", store.summary())
@@ -192,6 +193,8 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
     gamedata = _load_or_fetch_gamedata(settings, refresh=False)
     options = StatsOptions()
     with Store(settings.db_path) as store:
+        if filled := store.backfill_finishes():
+            log.info("End-of-game fields stored for %d older games", filled)
         patch_counts = store.patch_counts(gamedata.set_number, RANKED_TFT_QUEUE_ID)
         if not patch_counts:
             log.error("No ranked matches of Set %s in the database: run `autotft crawl` first", gamedata.set_number)
@@ -340,6 +343,21 @@ def cmd_update(settings: Settings, args: argparse.Namespace) -> int:
         status.update(last_success=datetime.now(timezone.utc).isoformat(timespec="seconds"), state="idle", error=None)
         write_status(settings.status_path, status)
     return code
+
+
+def cmd_fields(settings: Settings, args: argparse.Namespace) -> int:
+    """Which fields Riot's match payloads carry, in how many of the latest stored games."""
+    with Store(settings.db_path) as store:
+        survey = store.field_survey(args.set, limit=args.games)
+    games = max((max(counts.values(), default=0) for counts in survey.values()), default=0)
+    if not games:
+        print("No raw games stored yet: run `autotft update` first")
+        return 1
+    for part, counts in survey.items():
+        print(f"{part} ({len(counts)} fields)")
+        for key, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+            print(f"  {key:<32} {n:>5}/{games}")
+    return 0
 
 
 def cmd_tierlist(settings: Settings, args: argparse.Namespace) -> int:
@@ -509,6 +527,10 @@ def build_parser() -> argparse.ArgumentParser:
     crawl_args(update_parser)
     update_parser.set_defaults(func=cmd_update)
     sub.add_parser("tierlist", help="Print the tier list").set_defaults(func=cmd_tierlist)
+    fields_parser = sub.add_parser("fields", help="List the fields of Riot's match payloads in the stored games")
+    fields_parser.add_argument("--set", type=int, help="Only games of this set (default: all)")
+    fields_parser.add_argument("--games", type=int, default=500, help="Latest games to read (default: 500)")
+    fields_parser.set_defaults(func=cmd_fields)
     me_parser = sub.add_parser("me", help="Compare your own recent ranked games with the meta")
     me_parser.add_argument("--riot-id", help="Your Riot ID, Name#TAG (default: AUTOTFT_RIOT_ID)")
     me_parser.add_argument("--platform", help="Your platform (default: AUTOTFT_MY_PLATFORM or euw1)")

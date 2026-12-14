@@ -57,6 +57,19 @@ CREATE TABLE IF NOT EXISTS players (
     league_points INTEGER,
     updated_at    INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS finishes (
+    match_id           TEXT NOT NULL,
+    puuid              TEXT NOT NULL,
+    placement          INTEGER NOT NULL,
+    last_round         INTEGER,
+    time_eliminated    REAL,
+    gold_left          INTEGER,
+    damage_to_players  INTEGER,
+    players_eliminated INTEGER,
+    level              INTEGER,
+    game_length        REAL,
+    PRIMARY KEY (match_id, puuid)
+);
 CREATE TABLE IF NOT EXISTS crawled (
     puuid TEXT PRIMARY KEY,
     at    INTEGER NOT NULL
@@ -166,10 +179,98 @@ class Store:
                         ),
                     ),
                 )
+            self._add_finishes(match_id, info)
             if keep_raw:
                 payload = zlib.compress(json.dumps(match, separators=(",", ":")).encode("utf-8"), 6)
                 self.conn.execute("INSERT OR REPLACE INTO raw_matches VALUES (?, ?)", (match_id, payload))
         return True
+
+    def _add_finishes(self, match_id: str, info: dict) -> None:
+        """How each player's game ended, in columns of their own: the round, gold, damage, kills."""
+
+        def num(value, kind=int):
+            return kind(value) if isinstance(value, (int, float)) else None
+
+        self.conn.executemany(
+            "INSERT OR REPLACE INTO finishes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    match_id,
+                    raw.get("puuid") or "",
+                    int(raw.get("placement") or 8),
+                    num(raw.get("last_round")),
+                    num(raw.get("time_eliminated"), float),
+                    num(raw.get("gold_left")),
+                    num(raw.get("total_damage_to_players")),
+                    num(raw.get("players_eliminated")),
+                    num(raw.get("level")),
+                    num(info.get("game_length"), float),
+                )
+                for raw in info.get("participants") or []
+            ],
+        )
+
+    def backfill_finishes(self) -> int:
+        """Fill ``finishes`` for kept games stored before it existed, from their raw payloads."""
+        rows = self.conn.execute(
+            "SELECT r.match_id, r.data FROM raw_matches r JOIN matches m ON m.match_id = r.match_id "
+            "WHERE m.kept = 1 AND NOT EXISTS (SELECT 1 FROM finishes f WHERE f.match_id = r.match_id)"
+        ).fetchall()
+        with self.conn:
+            for match_id, blob in rows:
+                self._add_finishes(match_id, json.loads(zlib.decompress(blob)).get("info") or {})
+        return len(rows)
+
+    def field_survey(self, set_number: int | None = None, limit: int = 500) -> dict[str, dict[str, int]]:
+        """Which fields Riot's payloads carry, and in how many of the latest ``limit`` raw games:
+        ``{"info": {...}, "participant": {...}, "unit": {...}}``, counted once per game."""
+        query = "SELECT r.data FROM raw_matches r JOIN matches m ON m.match_id = r.match_id"
+        params: list = []
+        if set_number is not None:
+            query += " WHERE m.set_number = ?"
+            params.append(set_number)
+        query += " ORDER BY m.game_datetime DESC LIMIT ?"
+        survey: dict[str, dict[str, int]] = {"info": {}, "participant": {}, "unit": {}}
+        for (blob,) in self.conn.execute(query, [*params, limit]):
+            info = json.loads(zlib.decompress(blob)).get("info") or {}
+            seen = {
+                "info": set(info),
+                "participant": {k for p in info.get("participants") or [] for k in p},
+                "unit": {k for p in info.get("participants") or [] for u in p.get("units") or [] for k in u},
+            }
+            for part, keys in seen.items():
+                for key in keys:
+                    survey[part][key] = survey[part].get(key, 0) + 1
+        return survey
+
+    def matches_short_of_ranks(self, prefix: str, set_number: int | None, min_known: int, limit: int) -> list[str]:
+        """Kept games of one platform (match ids ``EUW1_...``) with fewer than ``min_known`` ranked
+        players known and someone left to ask, newest first: the ones whose elo band is still a guess."""
+        query = (
+            "SELECT m.match_id FROM matches m JOIN boards b ON b.match_id = m.match_id "
+            "LEFT JOIN players p ON p.puuid = b.puuid "
+            "WHERE m.kept = 1 AND m.match_id LIKE ? AND (? IS NULL OR m.set_number = ?) "
+            "GROUP BY m.match_id HAVING COUNT(p.tier) < ? AND COUNT(p.puuid) < COUNT(*) "
+            "ORDER BY m.game_datetime DESC LIMIT ?"
+        )
+        rows = self.conn.execute(query, (f"{prefix}_%", set_number, set_number, min_known, limit))
+        return [r[0] for r in rows]
+
+    def match_puuids(self, match_id: str) -> list[str]:
+        rows = self.conn.execute("SELECT puuid FROM boards WHERE match_id = ? ORDER BY placement", (match_id,))
+        return [r[0] for r in rows]
+
+    def ranked_count(self, puuids: Iterable[str]) -> int:
+        """How many of these players have a known tier."""
+        puuids = list(puuids)
+        if not puuids:
+            return 0
+        marks = ",".join("?" * len(puuids))
+        query = f"SELECT COUNT(*) FROM players WHERE tier IS NOT NULL AND puuid IN ({marks})"
+        return int(self.conn.execute(query, puuids).fetchone()[0])
+
+    def known_players(self) -> set[str]:
+        return {r[0] for r in self.conn.execute("SELECT puuid FROM players")}
 
     def upsert_players(self, platform: str, entries: Iterable[dict]) -> None:
         now = int(time.time())
