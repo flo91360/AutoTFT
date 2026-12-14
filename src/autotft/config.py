@@ -108,6 +108,16 @@ class Settings:
         return self.data_dir / "journal.json"
 
     @property
+    def api_usage_path(self) -> Path:
+        """Riot API requests per day, rate-limit answers and errors, for the Data page."""
+        return self.data_dir / "api_usage.json"
+
+    @property
+    def favorites_path(self) -> Path:
+        """The comps you starred: the tier list shows them first."""
+        return self.data_dir / "favorites.json"
+
+    @property
     def me_path(self) -> Path:
         return self.data_dir / "me.json"
 

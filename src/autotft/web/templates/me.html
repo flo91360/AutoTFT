@@ -63,7 +63,7 @@
 <div class="strip-wrap">
   <span class="label">Last {{ me.games[:me.summary.games] | length }} games, newest first</span>
   <div class="strip">
-    {% for g in me.games[:me.summary.games] %}<span class="placement p{{ g.placement }}" title="{{ g.played_at[:16] | replace('T', ' ') }} UTC · {{ g.comp.name if g.comp else 'off-meta' }} · place {{ g.placement }}">{{ g.placement }}</span>{% endfor %}
+    {% for g in me.games[:me.summary.games] %}<span class="placement p{{ g.placement }}" title="{{ g.played_at[:16] | replace('T', ' ') }} UTC · {{ g.comp.name | game_text if g.comp else 'off-meta' }} · place {{ g.placement }}">{{ g.placement }}</span>{% endfor %}
   </div>
 </div>
 {% endif %}
@@ -120,7 +120,7 @@
 <section class="panel week-plan">
   <div class="section-title"><h2>This week's plan</h2><span class="muted">{{ wp.week }} · a new plan each Monday</span></div>
   <ol class="plan-comps">
-    {% for c in wp.comps %}<li><a href="/comp/{{ c.id }}"><b>{{ c.name }}</b></a> <span class="muted">({{ c.tier }})</span>: {{ c.why }}.</li>{% endfor %}
+    {% for c in wp.comps %}<li><a href="/comp/{{ c.id }}"><b>{{ c.name | game_text }}</b></a> <span class="muted">({{ c.tier }})</span>: {{ c.why }}.</li>{% endfor %}
   </ol>
   <p><b>Goal:</b> top 4 in {{ wp.goal_top4 | percent }} of your games this week.
   {% if wk and wk.games %}So far: {{ wk.games }} game{{ 's' if wk.games > 1 }}, top 4 in <span class="{{ 'good' if wk.goal_met else 'bad' }}">{{ wk.top4_rate | percent }}</span>,

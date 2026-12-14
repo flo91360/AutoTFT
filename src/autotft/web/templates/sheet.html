@@ -13,15 +13,15 @@
 <div class="sheet-grid">
 {% for c in comps %}
 <section class="panel sheet-comp">
-  <h2>{{ tier(c.tier) }} <a href="/comp/{{ c.id }}">{{ c.name }}</a> <span class="muted small">{{ c.avg_placement | placement }} · {{ c.why }}</span> {{ trend_chip(c) }}</h2>
+  <h2>{{ tier(c.tier) }} <a href="/comp/{{ c.id }}">{{ c.name | game_text }}</a> <span class="muted small">{{ c.avg_placement | placement }} · {{ c.why }}</span> {{ trend_chip(c) }}</h2>
   {% set by_id = {} %}{% for u in c.units %}{% set _ = by_id.update({u.id: u}) %}{% endfor %}
   <div class="board-row small-units">{% for uid in c.final_board %}{% set u = by_id.get(uid) %}{% if u %}{{ unit(u, size="sm", carry=(c.carry and uid == c.carry.id)) }}{% endif %}{% endfor %}</div>
   <dl class="facts small">
-    {% if c.carry %}<dt>Carry</dt><dd><b>{{ c.carry.name }}</b>:
+    {% if c.carry %}<dt>Carry</dt><dd><b>{{ c.carry.name | game_name }}</b>:
       {% set build = (c.carry.builds or [])[:1] %}
       {% if build %}{% for i in build[0]['items'] %}{{ item(i) }}{% endfor %} <span class="muted">best full build</span>
       {% else %}{% for i in c.carry['items'][:3] %}{{ item(i) }}{% endfor %}{% endif %}</dd>{% endif %}
-    {% if c.early_holder %}<dt>Early</dt><dd>{{ c.early_holder.name }} holds the {{ c.carry.name if c.carry else 'carry' }} items{% if c.early_holder.alternatives %} <span class="muted">(or {{ c.early_holder.alternatives | map(attribute='name') | join(', ') }})</span>{% endif %}</dd>{% endif %}
+    {% if c.early_holder %}<dt>Early</dt><dd>{{ c.early_holder.name | game_name }} holds the {{ c.carry.name | game_name if c.carry else 'carry' }} items{% if c.early_holder.alternatives %} <span class="muted">(or {{ c.early_holder.alternatives | map(attribute='name') | map('game_name') | join(', ') }})</span>{% endif %}</dd>{% endif %}
     {% if c.key_components %}<dt>Keep</dt><dd>{% for i in c.key_components[:4] %}{{ item(i) }}{% endfor %}</dd>{% endif %}
     <dt>Levels</dt><dd>{{ plan(c.plan, full=True) }} <span class="muted">{{ c.plan.detail }}</span></dd>
     {% if c.contested %}{% set worst = c.contested[-1] %}<dt>Contested</dt><dd>{{ worst.players }}{{ '+' if worst.players == 3 }} players on it: {{ worst.avg_placement | placement }} <span class="muted">(alone {{ c.contested[0].avg_placement | placement }})</span></dd>{% endif %}
@@ -36,7 +36,7 @@
 <section class="panel patch-review">
   <h2>Patch review <span class="muted">against {{ R.previous or 'the previous patch' }}, average place now and before</span></h2>
   {% if R.yours %}<p class="notice {{ 'bad' if R.yours | selectattr('change', '>', 0) | list else 'good' }}"><b>Your comps:</b>
-    {% for r in R.yours %}{{ r.name }} {{ r.before | placement }} → {{ r.avg_placement | placement }}{{ '; ' if not loop.last }}{% endfor %}.</p>{% endif %}
+    {% for r in R.yours %}{{ r.name | game_text }} {{ r.before | placement }} → {{ r.avg_placement | placement }}{{ '; ' if not loop.last }}{% endfor %}.</p>{% endif %}
   <div class="review-cols">
     <div><h3 class="small good">Rising</h3>{% for r in R.rising %}<p class="small">{{ comp_link(r) }} {{ r.before | placement }} → {{ r.avg_placement | placement }}</p>{% else %}<p class="muted small">None.</p>{% endfor %}</div>
     <div><h3 class="small bad">Falling</h3>{% for r in R.falling %}<p class="small">{{ comp_link(r) }} {{ r.before | placement }} → {{ r.avg_placement | placement }}</p>{% else %}<p class="muted small">None.</p>{% endfor %}</div>

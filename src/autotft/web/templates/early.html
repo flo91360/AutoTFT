@@ -129,7 +129,7 @@ do without them; a later board may add one, after the boards as strong without i
     <thead><tr><th>Champion</th><th>Synergies</th><th>Goes with</th></tr></thead>
     <tbody>
     {% for c in guide.champions %}
-      <tr data-filter-item="map" data-search="{{ ([c.name] + (c.traits | map(attribute='name') | list) + (c.partners | map(attribute='name') | list)) | join(' ') | lower }}">
+      <tr data-filter-item="map" data-search="{{ ([c.name] + (c.traits | map(attribute='name') | list) + (c.partners | map(attribute='name') | list)) | join(' ') | both_names | lower }}">
         <td class="nowrap">{{ champ(c) }}</td>
         <td>{% for t in c.traits %}<span class="trait"><span>{{ t.name }}</span> <small>{{ t.first }}</small></span>{% endfor %}</td>
         <td>{% for p in c.partners %}<span class="partner c{{ p.cost }}{{ ' locked' if p.unlock }}" title="Shares {{ p.shared | join(', ') }}{% if p.unlock %} · locked: {{ p.unlock.text }}{% endif %}">{{ p.name }}{% if p.unlock %}{{ lock_icon() }}{% endif %} <small>{{ p.shared | join(' + ') }}</small></span>{% endfor %}</td>

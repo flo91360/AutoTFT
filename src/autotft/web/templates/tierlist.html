@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, early_holder, trend_chip, explain, five_cost_filter, place, plan, planner, tier, unit, unlock_warning %}
+{% from "_macros.html" import champ, early_holder, star_button, style_filter, trend_chip, explain, five_cost_filter, place, plan, planner, tier, unit, unlock_warning %}
 {% block title %}AutoTFT · Comps{% endblock %}
 {% block content %}
 <header class="page-head">
@@ -29,18 +29,36 @@ opens on a reminder of what to do to unlock it.</p>
     <input type="search" placeholder="Find a champion, trait or comp" aria-label="Find a champion, trait or comp" data-filter="comps" autocomplete="off">
   </label>
   {{ five_cost_filter(hide_five, five_count, filter_path) }}
+  {{ style_filter(styles, style, style_counts, '/') }}
 </div>
+
+{% if starred %}
+<section class="learn-first favorites" data-filter-hide="comps">
+  <h2>Your favourites</h2>
+  <ol>
+  {% for comp in starred %}
+    <li><a href="#{{ comp.id }}" title="{{ comp.name | game_text }}: {{ comp.avg_placement | placement }} {{ comp.margin | margin }} · {{ comp.plan.summary }}">
+      <span class="rank">★</span>
+      {{ tier(comp.tier) }}
+      {% if comp.carry %}<span class="champ c{{ comp.carry.cost or 0 }}"><span class="face" data-initials="{{ comp.carry.name | initials }}">{% if comp.carry.icon %}<img src="{{ comp.carry.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span></span>{% else %}<span></span>{% endif %}
+      <span class="lf-name">{{ comp.name | game_text }}</span>
+      <span class="lf-avg">{{ comp.avg_placement | placement }}</span>
+    </a></li>
+  {% endfor %}
+  </ol>
+</section>
+{% endif %}
 
 {% if learn_first %}
 <section class="learn-first" data-filter-hide="comps">
   <h2>Learn these first</h2>
   <ol>
   {% for comp in learn_first %}
-    <li><a href="#{{ comp.id }}" title="{{ comp.name }}: {{ comp.avg_placement | placement }} {{ comp.margin | margin }} · {{ comp.plan.summary }}{% if comp.variants %} · {{ comp.variants | length }} variant{{ 's' if comp.variants | length > 1 }}{% endif %}">
+    <li><a href="#{{ comp.id }}" title="{{ comp.name | game_text }}: {{ comp.avg_placement | placement }} {{ comp.margin | margin }} · {{ comp.plan.summary }}{% if comp.variants %} · {{ comp.variants | length }} variant{{ 's' if comp.variants | length > 1 }}{% endif %}">
       <span class="rank">{{ loop.index }}</span>
       {{ tier(comp.tier) }}
       {% if comp.carry %}<span class="champ c{{ comp.carry.cost or 0 }}"><span class="face" data-initials="{{ comp.carry.name | initials }}">{% if comp.carry.icon %}<img src="{{ comp.carry.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span></span>{% else %}<span></span>{% endif %}
-      <span class="lf-name">{{ comp.name }}</span>
+      <span class="lf-name">{{ comp.name | game_text }}</span>
       <span class="lf-avg">{{ comp.avg_placement | placement }}</span>
     </a></li>
   {% endfor %}
@@ -66,9 +84,9 @@ opens on a reminder of what to do to unlock it.</p>
     {%- set search = [comp.name] + (comp.units | map(attribute='name') | list) + (comp.traits | map(attribute='name') | list) %}
     {%- if comp.early_holder and comp.early_holder.name %}{% set search = search + [comp.early_holder.name] %}{% endif %}
     {%- if comp.variants %}{% set search = search + (comp.variants | map(attribute='name') | list) %}{% endif %}
-    <article class="comp-row tier-{{ comp.tier }}" id="{{ comp.id }}" data-filter-item="comps" data-search="{{ search | join(' ') | lower }}">
+    <article class="comp-row tier-{{ comp.tier }}" id="{{ comp.id }}" data-filter-item="comps" data-search="{{ search | join(' ') | both_names | lower }}">
       <div class="cr-name">
-        <a class="comp-name" href="/comp/{{ comp.id }}">{{ comp.name }}</a>
+        <div class="cr-title"><a class="comp-name" href="/comp/{{ comp.id }}">{{ comp.name | game_text }}</a>{{ star_button(comp.id, comp.id in favorites, request.url.path ~ ('?' ~ request.url.query if request.url.query else '') ~ '#' ~ comp.id) }}</div>
         <div class="cr-meta">
           {{ plan(comp.plan) }}
           <span>{{ comp.games | number }} games</span>

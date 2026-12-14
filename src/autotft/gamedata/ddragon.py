@@ -211,16 +211,57 @@ def localize_augments(gamedata: GameData, texts: dict[str, tuple[str, str | None
     return replace(gamedata, augments=augments)
 
 
+def fetch_local_names(client: httpx.Client, locale: str, version: str | None = None) -> dict[str, dict[str, str]]:
+    """Champion, trait and item names in another language: ``{"tft-champion": {api_name: name}, ...}``."""
+    version = version or latest_version(client)
+    names: dict[str, dict[str, str]] = {}
+    for file in ("tft-champion", "tft-trait", "tft-item"):
+        response = client.get(data_url(version, file, _ddragon_locale(locale)))
+        response.raise_for_status()
+        data = response.json().get("data") or {}
+        names[file] = {
+            api_name: str(raw["name"]) for api_name, raw in data.items() if isinstance(raw, dict) and raw.get("name")
+        }
+    return names
+
+
+def localize_names(gamedata: GameData, names: dict[str, dict[str, str]]) -> GameData:
+    """A copy whose champions, traits and items carry their names in the game client's language."""
+
+    def named(group: dict, file: str) -> dict:
+        local = names.get(file) or {}
+        return {api: replace(entry, local_name=local[api]) if api in local else entry for api, entry in group.items()}
+
+    return replace(
+        gamedata,
+        champions=named(gamedata.champions, "tft-champion"),
+        traits=named(gamedata.traits, "tft-trait"),
+        items=named(gamedata.items, "tft-item"),
+    )
+
+
+def has_local_names(gamedata: GameData) -> bool:
+    return any(a.local_name for a in gamedata.augments.values()) and any(
+        c.local_name for c in gamedata.champions.values()
+    )
+
+
 def add_local_augment_texts(
     gamedata: GameData, client: httpx.Client, game_locale: str | None, data_locale: str = "en_us"
 ) -> GameData:
-    """Augment names as the game client shows them (French by default), so a search by the name
-    seen in game finds them. On any failure the game data stays as it is."""
-    if same_language(game_locale, data_locale) or not gamedata.augments:
+    """Augment names and texts, and champion, trait and item names, as the game client shows
+    them (French by default): pages show the words of the client, and a search by the name seen
+    in game finds them. On any failure the game data stays as it is."""
+    if same_language(game_locale, data_locale):
         return gamedata
+    version = ddragon_version(gamedata)
+    if gamedata.augments:
+        try:
+            gamedata = localize_augments(gamedata, fetch_augment_texts(client, game_locale, version))
+        except (httpx.HTTPError, ValueError, AttributeError) as exc:
+            log.warning("Augment names in %s unavailable (%s); they stay in English", game_locale, exc)
     try:
-        texts = fetch_augment_texts(client, game_locale, ddragon_version(gamedata))
+        gamedata = localize_names(gamedata, fetch_local_names(client, game_locale, version))
     except (httpx.HTTPError, ValueError, AttributeError) as exc:
-        log.warning("Augment names in %s unavailable (%s); they stay in English", game_locale, exc)
-        return gamedata
-    return localize_augments(gamedata, texts)
+        log.warning("Champion and item names in %s unavailable (%s); they stay in English", game_locale, exc)
+    return gamedata

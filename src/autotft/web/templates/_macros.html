@@ -15,14 +15,14 @@
 {% macro unit(c, size="md", stars_n=None, items=None, carry=False, name=True, note=None, extra_class="", key=False) -%}
 {%- set n = stars_n if stars_n is not none else c.stars -%}
 <span class="unit {{ size }} c{{ c.cost or 0 }}{{ ' carry' if carry }}{{ ' locked' if c.unlock }}{{ ' ' ~ extra_class if extra_class }}"
-      title="{{ c.name }} · {{ c.cost or '?' }}-cost{% if n %} · usually {{ n }}-star{% endif %}{% if carry %} · carry{% endif %}{% if c.unlock %} · locked: {{ c.unlock.text }}{% endif %}"
+      title="{{ c.name | game_name }}{% if (c.name | game_name) != c.name %} ({{ c.name }}){% endif %} · {{ c.cost or '?' }}-cost{% if n %} · usually {{ n }}-star{% endif %}{% if carry %} · carry{% endif %}{% if c.unlock %} · locked: {{ c.unlock.text }}{% endif %}"
       {%- if key %} data-key-unit{% endif %}>
   {%- if n %}{{ stars(n) }}{% endif -%}
   <span class="face" data-initials="{{ c.name | initials }}">
     {%- if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
   </span>
   {%- if c.unlock %}<span class="lock">{{ lock_icon() }}</span>{% endif -%}
-  {%- if name %}<span class="unit-name">{{ c.name }}</span>{% endif -%}
+  {%- if name %}<span class="unit-name">{{ c.name | game_name }}</span>{% endif -%}
   {%- if note %}<span class="unit-note">{{ note }}</span>{% endif -%}
   {%- if items %}<span class="unit-items">{% for i in items[:3] %}{{ item(i, show_name=False, size="xs") }}{% endfor %}</span>{% endif -%}
 </span>
@@ -30,22 +30,22 @@
 
 {#- A champion inside a sentence: small portrait and name. -#}
 {% macro champ(c, extra="") -%}
-<span class="champ c{{ c.cost or 0 }}{{ ' locked' if c.unlock }}" title="{{ c.name }} ({{ c.cost or '?' }}-cost){% if c.unlock %} · locked: {{ c.unlock.text }}{% endif %}">
+<span class="champ c{{ c.cost or 0 }}{{ ' locked' if c.unlock }}" title="{{ c.name | game_name }}{% if (c.name | game_name) != c.name %} · {{ c.name }}{% endif %} ({{ c.cost or '?' }}-cost){% if c.unlock %} · locked: {{ c.unlock.text }}{% endif %}">
   <span class="face" data-initials="{{ c.name | initials }}">
     {%- if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
   </span>
-  <span class="champ-name">{{ c.name }}</span>
+  <span class="champ-name">{{ c.name | game_name }}</span>
   {%- if c.unlock %}{{ lock_icon() }}{% endif %}
   {%- if extra %}<span class="champ-extra">{{ extra }}</span>{% endif -%}
 </span>
 {%- endmacro %}
 
 {% macro item(i, show_name=True, size="sm") -%}
-<span class="item {{ size }} kind-{{ i.kind or 'other' }}" title="{{ i.name }}">
+<span class="item {{ size }} kind-{{ i.kind or 'other' }}" title="{{ i.name | game_name }}{% if (i.name | game_name) != i.name %} · {{ i.name }}{% endif %}">
   <span class="item-icon" data-initials="{{ i.name | initials }}">
     {%- if i.icon %}<img src="{{ i.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
   </span>
-  {%- if show_name %}<span class="item-name">{{ i.name }}</span>{% endif -%}
+  {%- if show_name %}<span class="item-name">{{ i.name | game_name }}</span>{% endif -%}
 </span>
 {%- endmacro %}
 
@@ -55,7 +55,7 @@
 
 {#- Tier badge and comp name, as one link. -#}
 {% macro comp_link(c, extra="") -%}
-<a class="comp-link" href="/comp/{{ c.id }}">{{ tier(c.tier) }}<span>{{ c.name }}</span>{% if extra %}<small>{{ extra }}</small>{% endif %}</a>
+<a class="comp-link" href="/comp/{{ c.id }}">{{ tier(c.tier) }}<span>{{ c.name | game_text }}</span>{% if extra %}<small>{{ extra }}</small>{% endif %}</a>
 {%- endmacro %}
 
 {% macro plan(p, full=False) -%}
@@ -109,15 +109,15 @@
 {%- if h %}
 <p class="early-holder{{ ' detailed' if detailed }}">
   {%- if h.self %}
-  <span class="eh-label">Early items:</span> <span>straight on {{ h.carry }}, cheap enough to have from the start.</span>
+  <span class="eh-label">Early items:</span> <span>straight on {{ h.carry | game_name }}, cheap enough to have from the start.</span>
   {%- else %}
-  <span class="eh-label">Until {{ h.carry }}:</span> {{ champ(h) }} <span>holds the{% if h.kind %} {{ h.kind }}{% endif %} carry items</span>
-  {%- if h.alternatives %}<span class="muted"> · or {% for a in h.alternatives %}<span{% if a.unlock %} class="locked-name" title="Locked: {{ a.unlock.text }}"{% endif %}>{{ a.name }}{% if a.unlock %}{{ lock_icon() }}{% endif %}</span>{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
+  <span class="eh-label">Until {{ h.carry | game_name }}:</span> {{ champ(h) }} <span>holds the{% if h.kind %} {{ h.kind }}{% endif %} carry items</span>
+  {%- if h.alternatives %}<span class="muted"> · or {% for a in h.alternatives %}<span{% if a.unlock %} class="locked-name" title="Locked: {{ a.unlock.text }}"{% endif %}>{{ a.name | game_name }}{% if a.unlock %}{{ lock_icon() }}{% endif %}</span>{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
   {%- endif %}
 </p>
 {%- if detailed and not h.self %}
-<p class="muted small eh-why">Why {{ h.name }}: {{ h.reasons | join('; ') or 'the closest fit among the cheap champions' }}.
-Put the carry items on it from stage 2 to win the early rounds, then move them to {{ h.carry }} once you find it.</p>
+<p class="muted small eh-why">Why {{ h.name | game_name }}: {{ h.reasons | join('; ') or 'the closest fit among the cheap champions' }}.
+Put the carry items on it from stage 2 to win the early rounds, then move them to {{ h.carry | game_name }} once you find it.</p>
 {%- endif %}
 {%- endif %}
 {%- endmacro %}
@@ -126,7 +126,7 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
 <span class="trait{{ ' active' if active }}"{% if title %} title="{{ title }}"{% endif %}>
   {%- if count is not none %}<b>{{ count }}</b>{% endif %}
   {%- if t.icon %}<img src="{{ t.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
-  <span>{{ t.name }}</span>
+  <span>{{ t.name | game_name }}</span>
 </span>
 {%- endmacro %}
 
@@ -302,4 +302,22 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
 {%- if t and t.korea and t.korea.play_change is not none and t.korea.play_change >= 0.5 -%}
 <span class="trend-chip korea" title="Played {{ t.korea.play_rate | percent }} in Korea against {{ comp.play_rate | percent }} here: Korea often leads Europe by a few days">KR ahead</span>
 {%- endif -%}
+{%- endmacro %}
+
+{#- Star a comp: starred comps open the tier list. A plain form, so it works without JavaScript. -#}
+{% macro star_button(comp_id, starred, next="/") -%}
+<form class="star-form" method="post" action="/favorites/{{ comp_id }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <button class="star-btn{{ ' on' if starred }}" type="submit" aria-pressed="{{ 'true' if starred else 'false' }}" title="{{ 'Remove from your favourites' if starred else 'Add to your favourites: shown first on the tier list' }}">{{ '★' if starred else '☆' }}<span class="sr-only">{{ 'Unstar' if starred else 'Star' }}</span></button>
+</form>
+{%- endmacro %}
+
+{#- The tier list's style filter: reroll, fast 8, fast 9. -#}
+{% macro style_filter(styles, style, counts, path) -%}
+<div class="style-filter" role="group" aria-label="Comp style">
+  <a class="chip{{ ' on' if not style }}" href="{{ path }}?style="{% if not style %} aria-current="true"{% endif %}>All styles</a>
+  {%- for key, label in styles.items() %}
+  <a class="chip{{ ' on' if style == key }}" href="{{ path }}?style={{ key }}"{% if style == key %} aria-current="true"{% endif %}>{{ label }} <span class="muted">{{ counts[key] }}</span></a>
+  {%- endfor %}
+</div>
 {%- endmacro %}

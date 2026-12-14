@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}AutoTFT · Data and quota{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Data and quota</h1>
+    <p class="sub">How AutoTFT uses your Riot API key and what its database holds. Requests stay under the limits Riot
+    announces in its answers; a rate-limit answer makes AutoTFT pause, longer when it comes from Riot's own service.</p>
+  </div>
+</header>
+
+<div class="grid-2">
+<section class="panel">
+  <h2>Riot API requests <span class="muted">{% set n = usage.days | length %}{{ 'today' if n == 1 else 'last ' ~ (n or 7) ~ ' days' }}, UTC</span></h2>
+  {% if usage.days %}
+  <table class="table data-table">
+    <thead><tr><th>Day</th><th class="num">Requests</th><th class="num">OK</th><th class="num">Not found</th>
+      <th class="num" title="Rate-limit answers for this key: application and method limits">429 key</th>
+      <th class="num" title="Rate-limit answers from Riot's service, shared by every key">429 service</th>
+      <th class="num">Errors</th></tr></thead>
+    <tbody>
+    {% for d in usage.days %}{% set t = d.total %}
+      <tr title="{% for h in d.hosts %}{{ h.host }}: {{ h.requests }} requests{{ '\n' if not loop.last }}{% endfor %}">
+        <td>{{ d.day }}<div class="muted small">{% for h in d.hosts %}{{ h.host }} {{ h.requests | number }}{{ ' · ' if not loop.last }}{% endfor %}</div></td>
+        <td class="num">{{ t.requests | number }}</td><td class="num">{{ t.ok | number }}</td><td class="num">{{ t.not_found | number }}</td>
+        <td class="num{{ ' bad' if t.rate_limited_application + t.rate_limited_method }}">{{ (t.rate_limited_application + t.rate_limited_method) | number }}</td>
+        <td class="num">{{ t.rate_limited_service | number }}</td>
+        <td class="num{{ ' bad' if t.server_errors + t.other_errors + t.network_errors }}">{{ (t.server_errors + t.other_errors + t.network_errors) | number }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">{% if usage.rate_limited %}{{ usage.rate_limited }} rate-limit answer{{ 's' if usage.rate_limited != 1 }} over these days: each one paused the requests to that host for the time Riot asked.{% else %}No rate-limit answer over these days: the key is used within its limits.{% endif %}</p>
+  {% else %}
+  <p class="muted">No request counted yet: the counters start with the next update.</p>
+  {% endif %}
+  {% if usage.limits %}
+  <dl class="facts small">
+    {% for l in usage.limits %}<dt>{{ l.host }}</dt><dd>limit {{ l.limit }} <span class="muted">(requests:seconds), last count {{ l.count or '?' }} at {{ l.at[:16] | replace('T', ' ') }} UTC</span></dd>{% endfor %}
+  </dl>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Games collected <span class="muted">per day played, last 14 days, UTC</span></h2>
+  {% if daily %}
+  <table class="table data-table">
+    <thead><tr><th>Day</th><th class="num">Kept</th><th class="num">Read</th><th>By region (kept)</th></tr></thead>
+    <tbody>
+    {% for d in daily %}
+      <tr><td>{{ d.day }}</td><td class="num">{{ d.kept | number }}</td><td class="num">{{ d.seen | number }}</td>
+        <td class="small">{% for r, n in d.regions | dictsort %}{{ r | title }} {{ n | number }}{{ ' · ' if not loop.last }}{% endfor %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">Kept: ranked games of the current set, used by the stats. Read: every game fetched.</p>
+  {% else %}
+  <p class="muted">No game in the last 14 days yet.</p>
+  {% endif %}
+  {% if summary %}
+  <dl class="facts small">
+    <dt>Database</dt><dd>{{ summary.matches_kept | number }} games kept of {{ summary.matches_seen | number }} read · {{ summary.boards | number }} boards · {{ summary.players | number }} players with a rank</dd>
+  </dl>
+  {% endif %}
+</section>
+</div>
+
+{% if stats %}
+<div class="grid-2">
+<section class="panel">
+  <h2>Games by rank <span class="muted">behind each choice of the rank menu</span></h2>
+  {% if stats.elo %}
+  <table class="table data-table">
+    <thead><tr><th>Rank and above</th><th class="num">Games</th><th></th></tr></thead>
+    <tbody>{% for b in stats.elo.bands %}<tr><td>{{ b.label }}</td><td class="num">{{ b.matches | number }}</td><td class="muted small">{{ b.note or ('shown' if b.tier == stats.elo.tier else 'available') }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">The rank of the players is not known yet.</p>{% endif %}
+</section>
+<section class="panel">
+  <h2>Games by region <span class="muted">in the current stats</span></h2>
+  {% set regions = stats.sources.all_regions or {} %}
+  {% if regions %}
+  <table class="table data-table">
+    <thead><tr><th>Region</th><th class="num">Games</th></tr></thead>
+    <tbody>{% for r, n in regions | dictsort %}<tr><td>{{ r | title }}{% if stats.sources.regions and r not in stats.sources.regions %} <span class="muted small">(not in the tier list)</span>{% endif %}</td><td class="num">{{ n | number }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+  <p class="muted small">Platforms read: {{ (stats.sources.platforms or []) | join(', ') | upper or '?' }}.</p>
+</section>
+</div>
+{% endif %}
+{% endblock %}

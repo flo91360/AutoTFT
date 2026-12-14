@@ -59,7 +59,7 @@ carrier holds the item in the comp.</p>
     <thead><tr><th>Item</th><th>Recipe</th><th>Best carriers <span class="muted">· avg place · share · games</span></th></tr></thead>
     <tbody>
     {% for i in guide['items'] %}
-      <tr id="{{ i.id }}" data-filter-item="items" data-search="{{ ([i.name] + (i.components | map(attribute='name') | list) + (i.best | map(attribute='unit.name') | list) + (i.best | map(attribute='comp.name') | list)) | join(' ') | lower }}">
+      <tr id="{{ i.id }}" data-filter-item="items" data-search="{{ ([i.name] + (i.components | map(attribute='name') | list) + (i.best | map(attribute='unit.name') | list) + (i.best | map(attribute='comp.name') | list)) | join(' ') | both_names | lower }}">
         <td class="nowrap">{{ item(i) }}</td>
         <td class="nowrap"><span class="recipe">{% for c in i.components %}<a href="#{{ c.id }}">{{ item(c, show_name=False) }}</a>{{ ' +' if not loop.last }}{% else %}–{% endfor %}</span></td>
         <td>

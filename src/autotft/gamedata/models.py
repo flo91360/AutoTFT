@@ -28,6 +28,7 @@ class Trait:
     name: str
     breakpoints: tuple[int, ...] = ()
     icon: str | None = None
+    local_name: str | None = None  # name in the game client's language, when it is not English
 
     @property
     def is_unique(self) -> bool:
@@ -43,6 +44,7 @@ class Champion:
     traits: tuple[str, ...] = ()
     icon: str | None = None
     planner_code: int | None = None
+    local_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,7 @@ class Item:
     kind: str = "other"
     components: tuple[str, ...] = ()
     icon: str | None = None
+    local_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -121,6 +124,16 @@ class GameData:
     def augment_name(self, api_name: str) -> str:
         augment = self.augments.get(api_name)
         return augment.name if augment else prettify_api_name(api_name)
+
+    def local_names(self) -> dict[str, str]:
+        """English name -> name in the game client's language, for champions, traits and items
+        whose names differ. Stats keep English names (comp ids come from them); pages show these."""
+        names: dict[str, str] = {}
+        for group in (self.traits, self.items, self.champions):  # a champion wins a shared name
+            for entry in group.values():
+                if entry.local_name and entry.local_name != entry.name:
+                    names[entry.name] = entry.local_name
+        return names
 
     def item_kind(self, api_name: str) -> str:
         item = self.items.get(api_name)

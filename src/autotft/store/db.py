@@ -572,6 +572,23 @@ class Store:
                 played_at=int(played_at or 0),
             )
 
+    def daily_matches(self, days: int = 14, *, now_ms: int | None = None) -> list[dict]:
+        """Games in the database per day they were played (UTC), newest first: kept ones (ranked,
+        current set) and every one read, by routing region."""
+        since = (now_ms if now_ms is not None else _now_ms()) - days * 86_400_000
+        rows = self.conn.execute(
+            "SELECT date(game_datetime / 1000, 'unixepoch') AS day, region, SUM(kept), COUNT(*) "
+            "FROM matches WHERE game_datetime >= ? GROUP BY day, region ORDER BY day DESC",
+            (since,),
+        ).fetchall()
+        out: dict[str, dict] = {}
+        for day, region, kept, seen in rows:
+            entry = out.setdefault(day, {"day": day, "kept": 0, "seen": 0, "regions": {}})
+            entry["kept"] += int(kept or 0)
+            entry["seen"] += int(seen)
+            entry["regions"][region] = int(kept or 0)
+        return list(out.values())
+
     def summary(self) -> dict:
         def scalar(sql: str) -> int:
             return int(self.conn.execute(sql).fetchone()[0])

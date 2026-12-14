@@ -17,7 +17,7 @@ import httpx
 
 from autotft.config import RANKED_TFT_QUEUE_ID, TIER_ORDER, Settings
 from autotft.gamedata.cdragon import fetch_gamedata
-from autotft.gamedata.ddragon import add_local_augment_texts, same_language
+from autotft.gamedata.ddragon import add_local_augment_texts, has_local_names, same_language
 from autotft.gamedata.models import GameData
 from autotft.meta.infer import carry_inferred, enrich_gamedata
 from autotft.coach import COACH_TIER, baselines_from_store, round_baselines_from_store
@@ -39,6 +39,7 @@ from autotft.meta.metatft import REFRESH_AFTER, refresh_augment_tiers
 from autotft.meta.hotfix import detect_hotfix
 from autotft.meta.trends import attach_trends
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
+from autotft.notify import game_message, notify
 from autotft.planner import decode_team, encode_team
 from autotft.references import fetch_references, load_references
 from autotft.riot.client import RiotApiError, RiotClient
@@ -83,19 +84,19 @@ def _load_or_fetch_gamedata(settings: Settings, *, refresh: bool) -> GameData:
 
 
 def add_missing_local_names(settings: Settings) -> bool:
-    """Give the saved augments their names in the game client's language when they have none
-    (saved by an older AutoTFT). The next update does it anyway; this makes the search by the
+    """Give the saved augments, champions, traits and items their names in the game client's
+    language when they have none (saved by an older AutoTFT). The next update does it anyway; this makes the search by the
     names seen in game work at once. Returns whether the saved game data changed."""
     path = settings.gamedata_path
     if same_language(settings.game_locale, settings.locale) or not path.is_file():
         return False
     try:
         gamedata = GameData.load(path)
-        if not gamedata.augments or any(a.local_name for a in gamedata.augments.values()):
+        if has_local_names(gamedata) or not (gamedata.augments or gamedata.champions):
             return False
         with httpx.Client(timeout=20.0, follow_redirects=True) as client:
             localized = add_local_augment_texts(gamedata, client, settings.game_locale, settings.locale)
-        if localized is gamedata:
+        if localized.to_dict() == gamedata.to_dict():
             return False
         localized.save(path)
         return True
@@ -128,6 +129,7 @@ def _record_patch(settings: Settings, gamedata: GameData) -> None:
         )
     if is_new and patch.start_ms:
         log.warning("New game data detected: patch %s starts now; stats will move to it", patch.label)
+        notify("New patch", f"Patch {patch.label} detected: AutoTFT collects its games; the tier list moves to it at 300 games.")
     elif is_new:
         log.info("Patch %s recorded", patch.label)
 
@@ -174,7 +176,7 @@ async def _crawl(settings: Settings, args: argparse.Namespace, gamedata: GameDat
     )
     if not settings.api_key:
         log.warning("RIOT_API_KEY is not set: requests only work if a proxy adds the key")
-    async with RiotClient(settings.api_key) as client:
+    async with RiotClient(settings.api_key, usage_path=settings.api_usage_path) as client:
         with Store(settings.db_path) as store:
             reports = await crawl(client, store, options)
             for report in reports:
@@ -437,7 +439,7 @@ def refresh_references(settings: Settings) -> dict:
     gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
 
     async def fetch() -> dict:
-        async with RiotClient(settings.api_key) as client:
+        async with RiotClient(settings.api_key, usage_path=settings.api_usage_path) as client:
             return await fetch_references(
                 client, settings.reference_players, settings.my_platform, load_references(settings.references_path),
                 set_number=gamedata.set_number if gamedata else None,
@@ -472,7 +474,7 @@ def _refresh_my_games(settings: Settings, *, count: int) -> dict | None:
     cache = load_cache(settings.my_matches_path)
 
     async def fetch() -> dict:
-        async with RiotClient(settings.api_key) as client:
+        async with RiotClient(settings.api_key, usage_path=settings.api_usage_path) as client:
             return await fetch_my_games(
                 client, settings.riot_id or "", settings.my_platform, cache, count=count, set_number=stats.get("set_number")
             )
@@ -591,12 +593,14 @@ class MyGamesWatch:
         cache = load_cache(settings.my_matches_path)
 
         async def check() -> bool:
-            async with RiotClient(settings.api_key) as client:
+            async with RiotClient(settings.api_key, usage_path=settings.api_usage_path) as client:
                 return await latest_game_is_new(client, settings.riot_id or "", settings.my_platform, cache)
 
         if asyncio.run(check()):
             log.info("A game ended: analysing it")
-            refresh_my_games(settings, count=RECENT_GAMES)
+            report = refresh_my_games(settings, count=RECENT_GAMES)
+            if message := game_message(report):
+                notify("Game analysed", message)
             self.rank_reads = RANK_RECHECKS
             return "new"
         if self.rank_reads <= 0:
@@ -609,7 +613,7 @@ class MyGamesWatch:
             cache = load_cache(settings.my_matches_path)
 
             async def read() -> bool:
-                async with RiotClient(settings.api_key) as client:
+                async with RiotClient(settings.api_key, usage_path=settings.api_usage_path) as client:
                     return await refresh_rank(client, settings.my_platform, cache)
 
             if not asyncio.run(read()):
@@ -637,9 +641,15 @@ def make_updater(settings: Settings, hours: float) -> AutoUpdater:
         # The very first run fetches fewer games, so a tier list shows up in minutes, not an hour;
         # the next runs fill in the rest.
         first_run = [] if fresh.stats_path.is_file() else ["--players", "60", "--max-matches", "300"]
+        before = (load_stats(fresh.stats_path) or {}).get("patches") if fresh.stats_path.is_file() else None
         args = build_parser().parse_args(["update", *first_run])
         if run_update(fresh, args) != 0:
             raise RuntimeError("update finished without stats (no matches of the current set yet?)")
+        after = (load_stats(fresh.stats_path) or {}).get("patches")
+        if first_run:
+            notify("Tier list ready", "AutoTFT's first tier list is ready: open the Comps page.")
+        elif before and after and len(after) == 1 and after != before:  # the new patch is read alone now
+            notify("Tier list ready", f"The tier list now reads patch {after[0]} alone.")
 
     return AutoUpdater(update, settings.status_path, interval=timedelta(hours=hours))
 
