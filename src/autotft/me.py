@@ -215,16 +215,20 @@ def _carry_items(board: Board, comp: dict | None, gamedata: GameData | None) -> 
     return holder, []
 
 
+def level_reference(stats: dict) -> dict[int, float]:
+    """The reference players' average final level at each place; the stats band's when unknown."""
+    coach_base = stats.get("coach_baseline") or {}
+    return {int(k): v["level"] for k, v in coach_base.items() if k.isdigit() and v.get("level")} or {
+        int(k): v for k, v in (stats.get("level_baseline") or {}).items()
+    }
+
+
 def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> dict:
     puuid = my_games.get("puuid")
     comps = stats.get("comps", [])
     by_id = {c["id"]: c for c in comps}
     ref = stats.get("coach_ref") or "Diamond+"
-    coach_base = stats.get("coach_baseline") or {}
-    # Your level against the reference players' at the same place; the stats band's when unknown.
-    baseline = {int(k): v["level"] for k, v in coach_base.items() if k.isdigit() and v.get("level")} or {
-        int(k): v for k, v in (stats.get("level_baseline") or {}).items()
-    }
+    baseline = level_reference(stats)
     names = {c["id"]: c for c in comps}
 
     games = []

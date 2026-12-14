@@ -207,3 +207,28 @@ def test_coach_speaks_of_the_chosen_rank(stats, gamedata):
     assert report["coach_ref"] == "Master+"
     texts = " ".join([*report["insights"], *report["strengths"], *(t["evidence"] for t in report["coach"])])
     assert "Diamond+" not in texts
+
+
+def test_game_sheet(tmp_path, stats, gamedata):
+    from autotft.gamesheet import game_sheet
+    from autotft.me import save_json
+
+    games = my_matches()
+    match = games["matches"]["EUW1_91"]
+    sheet = game_sheet(match, ME, stats, gamedata, level_baseline={p: 9 for p in range(1, 9)})
+    assert sheet["comp"] and sheet["units"] and sheet["value"] > 0
+    assert sheet["peers"] is None or sheet["peers"]["players"] >= 1
+    assert len(sheet["gaps"]) <= 3
+    assert any("below the reference" in line for line in sheet["gaps"])  # level 9 expected everywhere
+    assert game_sheet(match, "someone-else", stats, gamedata) is None
+
+    settings = Settings(data_dir=tmp_path)
+    save_stats(stats, settings.stats_path)
+    gamedata.save(settings.gamedata_path)
+    save_json(games, settings.my_matches_path)
+    save_me(analyze_my_games(games, stats, gamedata), settings.me_path)
+    client = TestClient(create_app(settings))
+    assert "/me/games/EUW1_91" in client.get("/me").text
+    page = html.unescape(client.get("/me/games/EUW1_91").text)
+    assert "Game sheet" in page and "Your final board" in page and "Board value" in page
+    assert client.get("/me/games/EUW1_404").status_code == 404
