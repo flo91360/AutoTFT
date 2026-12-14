@@ -291,3 +291,26 @@ def test_champions_sharing_a_name_get_their_trait(gamedata):
     assert names.champion("TFT19_Akali")["name"] == "Akali (K/DA)"
     assert names.champion("TFT19_AkaliTrueDamage")["name"] == "Akali (Sniper)"  # Maestro is unique
     assert names.champion("TFT19_Karthus")["name"] == "Karthus"
+
+
+def test_recent_games_weigh_more_and_risk_profile():
+    from autotft.meta.stats import placement_summary, recency_weigh, risk_profile
+
+    day = 86_400_000
+    old = [Board(f"o{i}", "p", 8, 8, "16.24", (), (), (), played_at=0 * day + 1) for i in range(20)]
+    new = [Board(f"n{i}", "p", 1, 8, "16.24", (), (), (), played_at=10 * day) for i in range(20)]
+    boards = old + new
+    flat = placement_summary(boards, 40, prior_n=0)
+    weigh = recency_weigh(boards, half_life_days=2.5)
+    recent = placement_summary(boards, 40, prior_n=0, weigh=weigh)
+    assert flat["avg_placement"] == 4.5
+    assert recent["avg_placement"] < 1.5 and recent["win_rate"] > 0.9  # the old games count 1/16
+    assert recent["margin"] >= flat["margin"]  # fewer effective games: a wider margin
+    assert recency_weigh(boards, 0) is None
+    assert recency_weigh([Board("x", "p", 1, 8, "16.24", (), (), ())], 2.5) is None  # no dates
+
+    steady = risk_profile([2, 3, 4, 5, 3, 4, 5, 6, 2, 3] * 4)
+    assert steady["style"] == "steady" and steady["bottom2_rate"] == 0
+    assert risk_profile([1, 8, 1, 7, 2, 8, 1, 6, 8, 3] * 4)["style"] == "all-in"
+    assert risk_profile([1, 8])["style"] is None  # too few games to say
+    assert sum(steady["placements"]) == 1.0
