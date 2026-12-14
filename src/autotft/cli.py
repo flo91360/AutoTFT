@@ -45,6 +45,7 @@ log = logging.getLogger("autotft")
 
 MY_GAMES_LOCK = threading.Lock()  # the update and the game watcher both write the My games files
 WATCH_EVERY_MINUTES = 3.0
+RAW_PATCHES_KEPT = 2  # the current patch and the previous one keep their raw payloads
 RANK_RECHECKS = 3  # reads of the rank after a game: Riot's league data can lag behind the match
 
 
@@ -200,6 +201,12 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
             log.error("No ranked matches of Set %s in the database: run `autotft crawl` first", gamedata.set_number)
             return 1
         patches = select_patches(patch_counts, options.min_patch_matches)
+        # Raw payloads only for the patches the stats read, the one before, and your own games:
+        # boards and end-of-game fields stay for every game, so the database stays small and fast.
+        keep = {p for p, _ in patch_counts[:RAW_PATCHES_KEPT]} | set(patches)
+        mine = set(load_cache(settings.my_matches_path).get("matches") or {})
+        if dropped := store.prune_raw(gamedata.set_number, keep, mine):
+            log.info("Raw payloads of %d older games dropped (their boards stay)", dropped)
         boards = list(store.iter_boards(gamedata.set_number, patches=patches))
         regions = store.region_counts(gamedata.set_number, patches)
         # The rank of each game, from the players AutoTFT knows in it: one set of stats per elo band.
