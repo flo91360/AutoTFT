@@ -35,6 +35,20 @@
     <span class="ref">{{ g.eliminated or 0 }} player{{ 's' if (g.eliminated or 0) != 1 }} eliminated</span></div>{% endif %}
 </div>
 
+{% if g.same_round %}{% set r = g.same_round %}
+<section class="panel">
+  <h2>Against the players out at the same round <span class="muted small">{{ r.boards | number }} reference boards out at round {{ g.last_round }}</span></h2>
+  <table class="carry-table">
+    <thead><tr><th></th><th>You</th><th>Them</th></tr></thead>
+    <tbody>
+      <tr><td>Level</td><td>{{ g.level }}</td><td class="{{ 'bad' if g.level < r.level - 0.5 }}">{{ '%.1f' | format(r.level) }}</td></tr>
+      <tr><td>Board value</td><td>{{ g.value }}</td><td class="{{ 'bad' if g.value < r.value * 0.85 }}">{{ '%.0f' | format(r.value) }}</td></tr>
+      <tr><td>Completed items</td><td>{{ g.items_count }}</td><td class="{{ 'bad' if g.items_count < r['items'] - 1 }}">{{ '%.1f' | format(r['items']) }}</td></tr>
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
 <section class="section">
   <div class="section-title"><h2>Your final board</h2><span class="muted">faded: not part of the comp's usual board</span></div>
   <div class="board-row">

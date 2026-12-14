@@ -303,6 +303,44 @@ def item_table(boards: Sequence[Board], holder: str, comp_avg: float, prior_n: f
     return rows
 
 
+MIN_BUILD_GAMES = 5  # games on one 3-item build before it is listed
+
+
+def build_table(
+    boards: Sequence[Board], holder: str, comp_avg: float, prior_n: float, names: _Names, *, limit: int = 3
+) -> list[dict]:
+    """Full builds (3 completed items, in any order) on one unit across a comp's boards: how often,
+    the average place pulled toward the comp's and its 95% margin. Only boards where the unit holds
+    3 completed items count, so a build's share is among finished builds."""
+    builds: dict[tuple[str, ...], list[int]] = defaultdict(list)
+    complete = 0
+    for board in boards:
+        unit = next((u for u in board.units if u.character_id == holder), None)
+        if unit is None:
+            continue
+        done = tuple(sorted(i for i in unit.items if names.item(i)["kind"] != "component"))
+        if len(done) != 3:
+            continue
+        complete += 1
+        builds[done].append(board.placement)
+    rows = []
+    for items, placements in builds.items():
+        if len(placements) < MIN_BUILD_GAMES:
+            continue
+        rows.append(
+            {
+                "items": [names.item(i) for i in items],
+                "games": len(placements),
+                "frequency": round(len(placements) / complete, 4),
+                "avg_placement": round(shrunk_mean(sum(placements), len(placements), comp_avg, prior_n), 3),
+                "margin": round(margin95(placements), 3),
+            }
+        )
+    # The best place first among the builds played enough; ties go to the more common one.
+    rows.sort(key=lambda r: (r["avg_placement"], -r["games"]))
+    return rows[:limit]
+
+
 def level_baseline(boards: Sequence[Board]) -> dict[int, float]:
     """Average final level of the boards at each placement: 1st place ends higher than 8th."""
     levels: dict[int, list[int]] = defaultdict(list)
@@ -371,6 +409,7 @@ def describe_comp(
             **names.champion(comp.carry),
             "three_star_rate": round(three_star_rate, 4),
             "items": item_table(boards, comp.carry, comp_avg, options.prior_boards, names)[:8],
+            "builds": build_table(boards, comp.carry, comp_avg, options.prior_boards, names),
         }
 
     holder_counts: Counter[str] = Counter()

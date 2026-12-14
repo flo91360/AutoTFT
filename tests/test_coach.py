@@ -84,3 +84,12 @@ def test_next_game_focus_tracks_one_number():
     assert (focus["hits"], focus["checked"]) == (1, 2)
     assert "at most 15" in focus["goal"]
     assert next_game_focus(tips[:1], games) is None
+
+
+def test_round_baselines():
+    from autotft.coach import MIN_ROUND_BOARDS, round_baselines
+
+    rows = [(30, 7, [["A", 2, ["x"]], ["B", 1, []]])] * MIN_ROUND_BOARDS + [(35, 9, [])] * 3 + [(0, 5, [])] * 30
+    base = round_baselines(rows, None)
+    assert list(base) == ["30"]  # round 35 has too few boards, 0 is no round
+    assert base["30"]["level"] == 7 and base["30"]["value"] == 4 and base["30"]["items"] == 1
