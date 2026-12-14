@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import augment_chip, champ, early_boards_panel, early_holder, gap, hero_callout, item, lock_icon, place, plan, planner, stars, tier, trait, unit, unlock_warning %}
+{% from "_macros.html" import augment_chip, champ, trend_chip, early_boards_panel, early_holder, gap, hero_callout, item, lock_icon, place, plan, planner, stars, tier, trait, unit, unlock_warning %}
 {% block title %}AutoTFT · {{ comp.name }}{% endblock %}
 {% block content %}
 <a class="back" href="/">&larr; All comps</a>
@@ -42,6 +42,21 @@
   {%- set top = comp.risk.placements | max %}
   {% for share in comp.risk.placements %}<span class="ps-col"><span class="ps-bar p{{ loop.index }}" style="height: {{ ((share / top * 40) if top else 0) | round(0) }}px"></span><span class="ps-label">{{ loop.index }}</span><span class="ps-share">{{ share | percent }}</span></span>{% endfor %}
 </div>
+{% endif %}
+{% set t = comp.trend %}
+{% if t or comp.contested %}
+<section class="panel trend-panel">
+  <h2>Trend and contest {{ trend_chip(comp) }}</h2>
+  <dl class="facts">
+    {% if t and t.days %}<dt>Last {{ t.days }} days</dt><dd>played {{ t.play_rate_before | percent }} → {{ t.play_rate | percent }} of boards · average {{ t.avg_placement_before | placement }} → {{ t.avg_placement | placement }}{% if not t.place_sure %} <span class="muted">(place change within the margin)</span>{% endif %}</dd>{% endif %}
+    {% if t and t.patch %}<dt>Previous patch</dt><dd>{% if t.patch.avg_placement %}played {{ t.patch.play_rate | percent }}, average {{ t.patch.avg_placement | placement }}{% else %}not a comp there: new this patch{% endif %}</dd>{% endif %}
+    {% if t and t.korea %}<dt>Korea</dt><dd>{% if t.korea.avg_placement %}played {{ t.korea.play_rate | percent }} (here {{ comp.play_rate | percent }}), average {{ t.korea.avg_placement | placement }}{% else %}not seen there{% endif %}</dd>{% endif %}
+  </dl>
+  {% if comp.contested %}
+  <p class="small" style="margin: 10px 0 4px"><b>When others play it too</b> <span class="muted">average place by players on this comp in the same lobby, from final boards</span></p>
+  <div class="star-split">{% for r in comp.contested %}<span>{{ 'alone' if r.players == 1 else (r.players ~ (' or more' if r.players == 3 else '') ~ ' players') }} <span class="muted">{{ r.share | percent }}</span> {{ place(r.avg_placement, bar=False) }} {{ gap(r) }}</span>{% endfor %}</div>
+  {% endif %}
+</section>
 {% endif %}
 {% if stats and stats.half_life_days %}<p class="muted small">Recent games weigh more: a game {{ stats.half_life_days }} days older than the newest counts half, so the numbers follow the meta as it settles.</p>{% endif %}
 
@@ -182,6 +197,16 @@
         {% endif %}
       </ol>
     </section>
+
+    {% if comp.special_items %}
+    <section class="panel">
+      <h2>Special items <span class="muted">artifacts, radiant items and emblems seen on its boards, best place first</span></h2>
+      <table class="tier-split small">
+        <thead><tr><th>Item</th><th>On</th><th>Avg place</th><th>Gap</th></tr></thead>
+        <tbody>{% for i in comp.special_items %}<tr><td>{{ item(i) }} <span class="muted">{{ i.kind }}</span></td><td>{{ i.frequency | percent }}</td><td>{{ i.avg_placement | placement }}</td><td>{{ gap(i) }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </section>
+    {% endif %}
 
     {% if comp.traits %}
     <section class="panel">

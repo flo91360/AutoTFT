@@ -37,6 +37,7 @@ from autotft.meta.elo import at_or_above, band_index, band_label, default_band, 
 from autotft.meta.heroes import hero_augments
 from autotft.meta.metatft import REFRESH_AFTER, refresh_augment_tiers
 from autotft.meta.hotfix import detect_hotfix
+from autotft.meta.trends import attach_trends
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
 from autotft.planner import decode_team, encode_team
 from autotft.riot.client import RiotApiError, RiotClient
@@ -309,6 +310,15 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         round_baseline = round_baselines_from_store(
             store.conn, gamedata.set_number, RANKED_TFT_QUEUE_ID, gamedata, patches, coach_ids or None
         )
+        # Trends: the previous patch's boards (not read by the stats) and Korea's, where comps
+        # often rise first.
+        older = [p for p, _ in patch_counts if p not in patches][:1]
+        previous_boards = [b for b in store.iter_boards(gamedata.set_number, patches=older)] if older else []
+        korea_boards = []
+        if region_scope and region_scope != "asia" and regions.get("asia", 0):
+            every = list(store.iter_boards(gamedata.set_number, patches=patches))
+            region_of = store.match_regions({b.match_id for b in every})
+            korea_boards = [b for b in every if region_of.get(b.match_id) == "asia"]
         current = store.current_patch(gamedata.set_number)
         # Data Dragon never lists traits: the ones it has were read from games, so read them again,
         # once per patch and then each time the boards grew by a quarter.
@@ -386,6 +396,7 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
             early = early_guide(gamedata, stats["comps"])
         stats["early"] = early if tier == default else relink(early, stats["comps"])
         stats["heroes"] = hero_augments(band_boards, gamedata, stats["comps"])
+        attach_trends(stats["comps"], gamedata, previous=previous_boards, korea=korea_boards if region_scope != "asia" else ())
         path = settings.stats_path if tier == default else settings.band_stats_path(tier)
         save_stats(stats, path)
         written.add(path)

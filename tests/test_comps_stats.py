@@ -378,3 +378,47 @@ def test_item_impact_star_value_and_trait_tiers(gamedata):
     # Both champions are Pentakill in the test data: 3 counted on a 2-unit board is an emblem.
     assert gamedata.champion_traits("TFT19_Karthus") and split["emblem"] is not None
     assert split["emblem"]["games"] == 10 and split["emblem"]["delta"] > 0
+
+
+def test_fitted_prior_contest_special_items_and_trend(gamedata):
+    from autotft.meta.boards import Board, Unit
+    from autotft.meta.stats import _Names, contest_table, fitted_prior, recent_trend, special_items
+
+    # Comps that truly differ: a light pull. Comps that are all alike: the strongest pull.
+    apart = [[1, 2] * 20, [7, 8] * 20, [3, 4] * 20, [5, 6] * 20, [2, 3] * 20]
+    alike = [[1, 8] * 20, [8, 1] * 20, [2, 7] * 20, [7, 2] * 20, [3, 6] * 20]
+    assert fitted_prior(apart, 20) == 5.0 and fitted_prior(alike, 20) == 80.0
+    assert fitted_prior(apart[:3], 20) == 20  # too few comps: the default
+
+    def board(match, placement, items=(), at=0):
+        return Board(match, f"p{placement}", placement, 8, "x", (), (Unit("TFT19_Karthus", 2, tuple(items)),), (), at)
+
+    boards = [board(f"A{i}", 2) for i in range(10)] + [b for i in range(10) for b in (board(f"B{i}", 5), board(f"B{i}", 6))]
+    rows = contest_table(boards, 4.3, 0)
+    assert [r["players"] for r in rows] == [1, 2] and rows[0]["delta"] < 0 < rows[1]["delta"]
+
+    names = _Names(gamedata)
+    artifact = next(i.api_name for i in gamedata.items.values() if i.kind in ("artifact", "radiant", "emblem"))
+    with_item = [board(f"C{i}", 1, [artifact]) for i in range(8)]
+    assert special_items(with_item + boards, 4.0, 0, names)[0]["id"] == artifact
+
+    day = 24 * 3600 * 1000
+    old = [board(f"O{i}", 6, at=1) for i in range(10)]
+    new = [board(f"N{i}", 2, at=5 * day) for i in range(30)]
+    played = [1] * 100 + [5 * day] * 100
+    trend = recent_trend(old + new, 200, played)
+    assert trend["direction"] == "rising" and trend["place_change"] == -4.0 and trend["place_sure"]
+
+
+def test_trends_against_previous_patch_and_korea(gamedata):
+    from conftest import synthetic_boards
+
+    from autotft.meta.trends import attach_trends
+
+    stats = build_stats(synthetic_boards(60), gamedata)
+    attach_trends(stats["comps"], gamedata, previous=synthetic_boards(160, seed=11))
+    comp = stats["comps"][0]
+    assert comp["trend"]["patch"]["avg_placement"] is not None and "korea" not in comp["trend"]
+    fresh = build_stats(synthetic_boards(60), gamedata)
+    attach_trends(fresh["comps"], gamedata, previous=synthetic_boards(20, seed=11))  # too few games
+    assert "patch" not in (fresh["comps"][0].get("trend") or {})

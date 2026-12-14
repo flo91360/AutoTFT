@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, early_holder, explain, five_cost_filter, place, plan, planner, tier, unit, unlock_warning %}
+{% from "_macros.html" import champ, early_holder, trend_chip, explain, five_cost_filter, place, plan, planner, tier, unit, unlock_warning %}
 {% block title %}AutoTFT · Comps{% endblock %}
 {% block content %}
 <header class="page-head">
@@ -79,6 +79,7 @@ opens on a reminder of what to do to unlock it.</p>
       <div class="cr-rates">
         <span><b>{{ comp.top4_rate | percent }}</b>top 4</span>
         <span><b>{{ comp.win_rate | percent }}</b>win</span>
+        {{- trend_chip(comp) }}
         {%- if comp.risk and comp.risk.style %}<span class="risk-chip {{ comp.risk.style }}" title="7th-8th in {{ comp.risk.bottom2_rate | percent }} of its games">{{ {'steady': 'steady', 'all-in': 'all-in', 'win': 'for 1st'}[comp.risk.style] }}</span>{% endif %}
       </div>
       <div class="cr-board">

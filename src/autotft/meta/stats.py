@@ -7,7 +7,7 @@ import math
 import statistics
 from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -439,6 +439,73 @@ def level_baseline(boards: Sequence[Board]) -> dict[int, float]:
     return {placement: statistics.fmean(values) for placement, values in levels.items()}
 
 
+def contest_table(boards: Sequence[Board], comp_avg: float, prior_n: float) -> list[dict]:
+    """Average place by how many players of the lobby ended on the comp: alone, 2, 3 or more.
+    Read on final boards, so it is a general fact about the comp, known before any game."""
+    per_match = Counter(b.match_id for b in boards)
+    by_count: dict[int, list[int]] = defaultdict(list)
+    for board in boards:
+        by_count[min(per_match[board.match_id], 3)].append(board.placement)
+    rows = [
+        {"players": n, "games": len(p), "share": round(len(p) / len(boards), 4), **place_versus(p, comp_avg, prior_n)}
+        for n, p in sorted(by_count.items())
+        if len(p) >= MIN_SPLIT_GAMES
+    ]
+    return rows if len(rows) > 1 else []
+
+
+SPECIAL_KINDS = ("artifact", "radiant", "emblem")
+
+
+def special_items(boards: Sequence[Board], comp_avg: float, prior_n: float, names: _Names, *, limit: int = 8) -> list[dict]:
+    """Artifacts, radiant items and emblems seen on the comp's boards (any unit), best place first."""
+    seen: dict[str, list[int]] = defaultdict(list)
+    for board in boards:
+        on_board = {i for u in board.units for i in u.items if names.item(i)["kind"] in SPECIAL_KINDS}
+        for item in on_board:
+            seen[item].append(board.placement)
+    rows = [
+        {**names.item(i), "games": len(p), "frequency": round(len(p) / len(boards), 4), **place_versus(p, comp_avg, prior_n)}
+        for i, p in seen.items()
+        if len(p) >= MIN_SPLIT_GAMES
+    ]
+    rows.sort(key=lambda r: (r["avg_placement"], -r["games"]))
+    return rows[:limit]
+
+
+TREND_DAYS = 3
+DAY_MS = 24 * 3600 * 1000
+
+
+def recent_trend(boards: Sequence[Board], total_boards: int, all_played_at: Sequence[int]) -> dict | None:
+    """Play rate and average place over the last TREND_DAYS days against the days before, inside
+    the stats' own games: is the comp rising or falling right now?"""
+    dated = [t for t in all_played_at if t]
+    if not dated:
+        return None
+    cut = max(dated) - TREND_DAYS * DAY_MS
+    total_recent = sum(1 for t in dated if t >= cut)
+    total_before = len(dated) - total_recent
+    recent = [b.placement for b in boards if b.played_at and b.played_at >= cut]
+    before = [b.placement for b in boards if b.played_at and b.played_at < cut]
+    if total_recent < 80 or total_before < 80 or len(recent) < MIN_SPLIT_GAMES or len(before) < MIN_SPLIT_GAMES:
+        return None
+    pick_recent, pick_before = len(recent) / total_recent, len(before) / total_before
+    avg_recent, avg_before = statistics.fmean(recent), statistics.fmean(before)
+    margin = math.sqrt(margin95(recent) ** 2 + margin95(before) ** 2)
+    return {
+        "days": TREND_DAYS,
+        "play_rate": round(pick_recent, 4),
+        "play_rate_before": round(pick_before, 4),
+        "play_change": round(pick_recent / pick_before - 1, 3) if pick_before else None,
+        "avg_placement": round(avg_recent, 3),
+        "avg_placement_before": round(avg_before, 3),
+        "place_change": round(avg_recent - avg_before, 3),
+        "place_sure": abs(avg_recent - avg_before) > margin,
+        "direction": "rising" if pick_recent > pick_before * 1.25 else ("falling" if pick_recent < pick_before * 0.8 else "steady"),
+    }
+
+
 def describe_comp(
     comp: Comp,
     total_boards: int,
@@ -447,6 +514,7 @@ def describe_comp(
     names: _Names,
     baseline: dict[int, float] | None = None,
     weigh: Weigh | None = None,
+    all_played_at: Sequence[int] = (),
 ) -> dict:
     boards = comp.boards
     summary = placement_summary(boards, total_boards, options.prior_boards, weigh)
@@ -591,6 +659,8 @@ def describe_comp(
     ]
 
     carry_cost = names.champion(comp.carry)["cost"] if comp.carry else 0
+    contested = contest_table(boards, comp_avg, options.prior_boards)
+    specials = special_items(boards, comp_avg, options.prior_boards, names)
     return {
         "id": comp.id,
         "name": comp.name,
@@ -612,6 +682,9 @@ def describe_comp(
         "avg_level": round(avg_level, 2),
         "level_delta": round(level_delta, 2),
         "plan": game_plan(carry_cost, three_star_rate, level_delta),
+        "contested": contested,
+        "special_items": specials,
+        "trend": recent_trend(boards, total_boards, all_played_at),
     }
 
 
@@ -683,6 +756,26 @@ def select_patches(patch_counts: Sequence[tuple[str, int]], min_matches: int) ->
     return chosen
 
 
+PRIOR_RANGE = (5.0, 80.0)
+
+
+def fitted_prior(groups: Sequence[Sequence[int]], fallback: float) -> float:
+    """The pull toward 4.5, in games, fitted on the data (empirical Bayes): the spread of the
+    places inside a comp over the real spread between comps. Comps that truly differ a lot get
+    a light pull, so a rare strong comp is not flattened; comps that barely differ get a strong
+    one, so a lucky small comp is not inflated. ``fallback`` with too few comps to tell."""
+    groups = [g for g in groups if len(g) >= 2]
+    if len(groups) < 5:
+        return fallback
+    within = statistics.fmean(statistics.pvariance(g) for g in groups)
+    means = [statistics.fmean(g) for g in groups]
+    noise = statistics.fmean(within / len(g) for g in groups)
+    between = statistics.pvariance(means) - noise
+    if between <= 0:
+        return PRIOR_RANGE[1]
+    return round(min(max(within / between, PRIOR_RANGE[0]), PRIOR_RANGE[1]), 1)
+
+
 def build_stats(
     boards: Sequence[Board],
     gamedata: GameData | None,
@@ -693,9 +786,12 @@ def build_stats(
 ) -> dict:
     names = _Names(gamedata)
     comps, unclassified = cluster_boards(boards, gamedata, options.cluster)
+    prior = fitted_prior([[b.placement for b in c.boards] for c in comps], options.prior_boards)
+    options = replace(options, prior_boards=prior)
     baseline = level_baseline(boards)
     weigh = recency_weigh(boards, options.half_life_days)
-    described = [describe_comp(c, len(boards), gamedata, options, names, baseline, weigh) for c in comps]
+    played_at = [b.played_at for b in boards]
+    described = [describe_comp(c, len(boards), gamedata, options, names, baseline, weigh, played_at) for c in comps]
     profiles = item_profiles(boards, gamedata)
     for comp in described:
         comp["early_holder"] = early_holder(comp, profiles, gamedata)
@@ -715,6 +811,7 @@ def build_stats(
         "comps": described,
         "learn_first": learn_first,
         "half_life_days": options.half_life_days if weigh else None,
+        "prior_boards": prior,
         "level_baseline": {str(k): round(v, 3) for k, v in sorted(baseline.items())},
         "augments": augment_overview(boards, options, names),
     }
