@@ -68,6 +68,54 @@
 </div>
 {% endif %}
 
+{% if me.progress %}{% set P = me.progress %}
+<section class="panel progress-panel">
+  <div class="section-title"><h2>Your progress</h2><span class="muted">hover a point for the details</span></div>
+  <div class="charts">
+  {% if P.placement %}{% set c = P.placement %}
+  <figure class="chart">
+    <figcaption><b>Place, game after game</b> <span class="muted">· dots: each game · line: average of your last 10 · now {{ '%.2f' | format(c.line_end.value) }}</span></figcaption>
+    <svg viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="Your place in each game and your rolling average, {{ c.first }} to {{ c.last }}">
+      <rect class="band" x="{{ c.left }}" y="{{ c.top4_band.top }}" width="{{ c.right - c.left }}" height="{{ c.top4_band.bottom - c.top4_band.top }}"></rect>
+      {% for g in c.grid %}<line class="grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ g.y }}" y2="{{ g.y }}"></line><text class="axis" x="{{ c.left - 8 }}" y="{{ g.y + 4 }}" text-anchor="end">{{ g.label }}</text>{% endfor %}
+      <text class="axis" x="{{ c.left }}" y="{{ c.height - 6 }}">{{ c.first }}</text><text class="axis" x="{{ c.right }}" y="{{ c.height - 6 }}" text-anchor="end">{{ c.last }}</text>
+      {% for p in c.points %}<a href="/me/games/{{ p.match_id }}"><circle class="dot{{ ' top4' if p.placement <= 4 }}" cx="{{ p.x }}" cy="{{ p.y }}" r="4"><title>{{ p.tip }}</title></circle></a>{% endfor %}
+      <polyline class="trend" points="{{ c.line }}"></polyline>
+    </svg>
+  </figure>
+  {% endif %}
+  {% if P.lp %}{% set c = P.lp %}
+  <figure class="chart">
+    <figcaption><b>Rank</b> <span class="muted">· from the ranks AutoTFT read · {{ '%+d' | format(c.change) }} LP since {{ c.first }}</span></figcaption>
+    <svg viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="Your rank over time, {{ '%+d' | format(c.change) }} LP">
+      {% for g in c.grid %}<line class="grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ g.y }}" y2="{{ g.y }}"></line><text class="axis" x="{{ c.left - 8 }}" y="{{ g.y + 4 }}" text-anchor="end">{{ g.label }}</text>{% endfor %}
+      <text class="axis" x="{{ c.left }}" y="{{ c.height - 6 }}">{{ c.first }}</text><text class="axis" x="{{ c.right }}" y="{{ c.height - 6 }}" text-anchor="end">{{ c.last }}</text>
+      <polyline class="trend" points="{{ c.line }}"></polyline>
+      {% for p in c.points %}<circle class="dot lp" cx="{{ p.x }}" cy="{{ p.y }}" r="4"><title>{{ p.tip }}</title></circle>{% endfor %}
+    </svg>
+  </figure>
+  {% endif %}
+  {% if P.weekly %}{% set c = P.weekly %}
+  <figure class="chart">
+    <figcaption><b>Top 4 per week</b> <span class="muted">· weeks with 3 games or more · the dashed line is 50%, where LP stay even</span></figcaption>
+    <svg viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="Your top 4 rate per week">
+      {% for g in c.grid %}<line class="grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ g.y }}" y2="{{ g.y }}"></line><text class="axis" x="{{ c.left - 8 }}" y="{{ g.y + 4 }}" text-anchor="end">{{ g.label }}</text>{% endfor %}
+      {% for b in c.bars %}<g><rect class="wbar{{ ' good' if b.top4 >= 0.5 }}" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="4"><title>{{ b.tip }}</title></rect>
+        <text class="axis" x="{{ b.x + b.w / 2 }}" y="{{ c.height - 6 }}" text-anchor="middle">{{ b.label }}</text></g>{% endfor %}
+      <line class="even" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ c.even }}" y2="{{ c.even }}"></line>
+    </svg>
+  </figure>
+  {% endif %}
+  </div>
+  <details class="chart-table"><summary class="muted small">Show as a table</summary>
+    {% if P.weekly %}<table class="data"><thead><tr><th>Week</th><th>Games</th><th>Top 4</th><th>Avg place</th></tr></thead><tbody>
+    {% for r in P.weekly.table %}<tr><td>{{ r.week }}</td><td>{{ r.games }}</td><td>{{ r.top4 | percent }}</td><td>{{ '%.2f' | format(r.avg) }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+    {% if P.lp %}<table class="data"><thead><tr><th>Date</th><th>Rank</th></tr></thead><tbody>
+    {% for r in P.lp.table %}<tr><td>{{ r.date }}</td><td>{{ r.rank }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+  </details>
+</section>
+{% endif %}
+
 {% if me.week_plan and me.week_plan.comps %}{% set wp = me.week_plan %}{% set wk = me.week %}
 <section class="panel week-plan">
   <div class="section-title"><h2>This week's plan</h2><span class="muted">{{ wp.week }} · a new plan each Monday</span></div>
