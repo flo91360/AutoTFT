@@ -107,7 +107,11 @@ opponents and never acts in the game.
    the My games page, then **Save**. The first update starts at once; with a development key
    it can take up to an hour.
 
-Keep the black window open while you use AutoTFT and close it to stop. Settings and data live in
+Keep AutoTFT running while you play: its gold icon in the notification area (next to the
+clock) opens the page, hides or shows the black window, and quits. On the Settings page,
+**Start AutoTFT with Windows** starts it hidden at each session (`AutoTFT.exe --background`),
+so the meta and your games stay up to date without opening it; it then installs a new version
+without asking. Settings and data live in
 `%LOCALAPPDATA%\AutoTFT`, so a new AutoTFT.exe keeps them.
 
 At each launch, AutoTFT.exe asks GitHub whether a newer AutoTFT.exe was published (each change

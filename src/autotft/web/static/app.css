@@ -801,3 +801,5 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
 .placement.focus-na { opacity: 0.4; }
 .board-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 12px; }
 .unit.faded { opacity: 0.45; }
+.field.check { flex-direction: row; align-items: flex-start; gap: 8px; }
+.field.check input { margin-top: 3px; }

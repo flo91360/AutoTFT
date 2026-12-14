@@ -2,7 +2,8 @@
 
 Double-click: AutoTFT keeps its settings and data in ``%LOCALAPPDATA%\\AutoTFT``, starts the
 web app on this computer only, opens it in the browser (on the Settings page the first time)
-and updates the meta in the background. Closing the window stops it. At launch, it offers
+and updates the meta in the background. An icon in the notification area opens the page, hides
+the window or quits; ``--background`` (start with Windows) starts hidden. At launch, it offers
 to update itself when a newer AutoTFT.exe is published (see ``autotft.selfupdate``).
 """
 
@@ -60,6 +61,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-browser", action="store_true", help="Do not open the browser")
     parser.add_argument("--check", action="store_true", help="Check that the app can start, then exit")
     parser.add_argument("--no-update", action="store_true", help="Do not look for a newer AutoTFT.exe at launch")
+    parser.add_argument("--background", action="store_true",
+                        help="Start hidden, with an icon in the notification area (used when AutoTFT starts with Windows)")
     parser.add_argument("--version", action="version", version=f"AutoTFT {__version__}")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
@@ -89,6 +92,8 @@ def main(argv: list[str] | None = None) -> int:
     url = f"http://{HOST}:{args.port}/" + ("" if settings.api_key else "settings")
     if port_in_use(args.port):  # already running: just show it
         print(f"AutoTFT is already running: {url}")
+        if args.background:
+            return 0
         from autotft import selfupdate
 
         if not args.no_update and (release := selfupdate.newer_release()):
@@ -105,8 +110,14 @@ def main(argv: list[str] | None = None) -> int:
     from autotft import selfupdate
 
     selfupdate.cleanup()
+    from autotft import tray
+
+    if args.background:
+        tray.show_console(False)  # started with Windows: no window, the tray icon instead
     if not args.no_update and not os.environ.get("AUTOTFT_NO_UPDATE"):
-        if selfupdate.offer_update(sys.argv[1:] if argv is None else argv):
+        # Hidden, nobody can answer: update without asking, as a click on "Y" would.
+        confirm = (lambda _question: True) if args.background else selfupdate.ask
+        if selfupdate.offer_update(sys.argv[1:] if argv is None else argv, confirm=confirm):
             return 0  # the new version is starting in its own window
 
     from autotft.cli import start_augments_refresh
@@ -116,17 +127,28 @@ def main(argv: list[str] | None = None) -> int:
         updater.start()  # without a key, saving it on the Settings page starts the updates
     watch = make_game_watch(settings)  # waits for a key and a Riot ID, re-reading the settings each time
     watch.start()
-    if not args.no_browser:
+    if not args.no_browser and not args.background:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
     print(f"AutoTFT {__version__} is running at {url}")
     print(f"Settings and data: {home}")
-    print("Keep this window open while you use AutoTFT; close it to stop.")
 
     import uvicorn
 
+    server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=args.port, log_level="warning", log_config=None))
+
+    def quit_app() -> None:
+        server.should_exit = True
+
+    icon = tray.start_tray(url, quit_app, console_visible=not args.background)
+    if icon is not None:
+        print("AutoTFT's icon is in the notification area: open the page, hide this window or quit from it.")
+    else:
+        print("Keep this window open while you use AutoTFT; close it to stop.")
     try:
-        uvicorn.run(app, host=HOST, port=args.port, log_level="warning", log_config=None)
+        server.run()
     finally:
+        if icon is not None:
+            icon.stop()
         updater.stop()
         watch.stop()
     return 0
