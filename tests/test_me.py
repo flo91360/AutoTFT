@@ -296,3 +296,29 @@ def test_mastery_and_week_plan(stats, gamedata):
     review = week_review(plan, games)
     assert review["games"] == 2 and review["on_plan"] == 1 and review["lp"] == 10 and review["top4_rate"] == 0.5
     assert make_week_plan([], {"comps": [], "learn_first": []}, {}, datetime.now(timezone.utc))["comps"] == []
+
+
+def test_loss_profile_lobby_and_new_metrics(stats, gamedata):
+    from autotft.gamesheet import game_sheet
+    from autotft.me import loss_kind, loss_profile
+
+    rounds = {"30": {"boards": 40, "level": 8, "value": 100, "items": 6}}
+    assert loss_kind({"placement": 3, "last_round": 30}, rounds) is None
+    assert loss_kind({"placement": 7, "last_round": 15}, rounds) == "early"
+    assert loss_kind({"placement": 6, "last_round": 30, "value": 60, "level": 8}, rounds) == "weaker"
+    assert loss_kind({"placement": 5, "last_round": 30, "value": 110, "level": 8}, rounds) == "late"
+    games = [{"placement": 7, "loss_kind": "early"}, {"placement": 6, "loss_kind": "early"}, {"placement": 5, "loss_kind": "late"}, {"placement": 8}, {"placement": 2}]
+    profile = loss_profile(games)
+    assert profile["worst"] == "early" and profile["counts"] == {"early": 2, "weaker": 0, "late": 1}
+    assert profile["games"] == 3 and profile["unread"] == 1
+
+    report = analyze_my_games(my_matches(), stats, gamedata)
+    metrics = report["games"][0]["metrics"]
+    assert {"damage", "eliminated", "big_twostars"} <= set(metrics)
+
+    match = my_matches()["matches"]["EUW1_91"]
+    sheet = game_sheet(match, ME, stats, gamedata)
+    assert [row["placement"] for row in sheet["lobby"]] == list(range(1, 9))
+    assert sum(row["me"] for row in sheet["lobby"]) == 1
+    assert "puuid" not in str(sheet["lobby"]) and "other-" not in str(sheet["lobby"])  # nobody is named
+    assert sheet["contested"] is not None

@@ -31,7 +31,7 @@
     <span class="ref">{% if g.peers %}{{ g.peers.gold_left }} for the players out at the same time{% else %}when the game ended for you{% endif %}</span></div>
   <div class="kpi {{ 'bad' if g.metrics.components >= 2 }}"><span class="label">Items</span><span class="value">{{ g.metrics['items'] }}</span>
     <span class="ref">{{ g.metrics.components }} unfinished component{{ 's' if g.metrics.components != 1 }}</span></div>
-  {% if g.damage is not none %}<div class="kpi"><span class="label">Damage to players</span><span class="value">{{ g.damage }}</span>
+  {% if g.damage %}<div class="kpi"><span class="label">Damage to players</span><span class="value">{{ g.damage }}</span>
     <span class="ref">{{ g.eliminated or 0 }} player{{ 's' if (g.eliminated or 0) != 1 }} eliminated</span></div>{% endif %}
 </div>
 
@@ -64,4 +64,21 @@
     {% if g.meta_items %}<span class="muted">· meta top 3: {{ g.meta_items | join(', ') }}</span>{% endif %}</p>{% endif %}
   {% if g.comp %}<p>{{ comp_link(g.comp) }}: open its sheet for the usual board, items and level plan.</p>{% endif %}
 </section>
+
+{% if g.lobby %}
+<section class="section">
+  <div class="section-title"><h2>The lobby</h2><span class="muted">the 8 final boards, best place first; no player is named{% if g.contested is not none %} · {{ g.contested }} other player{{ 's' if g.contested != 1 }} ended with your carry{% endif %}{% if g.same_comp %} · {{ g.same_comp }} on your comp{% endif %}</span></div>
+  <div class="lobby">
+  {% for row in g.lobby %}
+    <div class="lobby-row{{ ' me' if row.me }}">
+      <span class="placement p{{ row.placement }}">{{ row.placement }}</span>
+      <span class="lobby-comp">{% if row.me %}<b>You</b> · {% endif %}{% if row.comp %}{{ comp_link(row.comp) }}{% else %}<span class="muted">off-meta</span>{% endif %} <span class="muted small">level {{ row.level }}</span></span>
+      <span class="board-row small-units">
+        {% for u in row.units %}{% set c = champion_icons.get(u.name) or {"name": u.name} %}{{ unit(c, size="sm", stars_n=u.stars, name=False) }}{% endfor %}
+      </span>
+    </div>
+  {% endfor %}
+  </div>
+</section>
+{% endif %}
 {% endblock %}

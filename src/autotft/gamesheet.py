@@ -75,6 +75,26 @@ def _peers(me: dict, others: Sequence[dict], gamedata: GameData | None) -> dict 
     }
 
 
+def lobby(participants: Sequence[dict], puuid: str, comps: Sequence[dict], gamedata: GameData | None) -> list[dict]:
+    """The 8 final boards of the game, best place first, without any player's identity: place,
+    level, the comp each board matches and its units. ``me`` marks your own board."""
+    rows = []
+    for raw in sorted(participants, key=lambda p: int(p.get("placement") or 8)):
+        board = parse_participant(raw, match_id="", patch="")
+        comp = match_comp(board, comps, gamedata)
+        rows.append(
+            {
+                "placement": board.placement,
+                "level": board.level,
+                "me": raw.get("puuid") == puuid,
+                "comp": {k: comp[k] for k in ("id", "name", "tier")} if comp else None,
+                "units": _units(board, None, gamedata),
+                "unit_ids": [u.character_id for u in board.units],
+            }
+        )
+    return rows
+
+
 def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, *, level_baseline: dict | None = None) -> dict | None:
     """Everything the sheet shows for ``puuid``'s game, or ``None`` if they are not in it."""
     info = match.get("info") or {}
@@ -110,6 +130,12 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
             item_match = len(set(carry_items) & set(meta_items))
 
     others = [p for p in participants if p.get("puuid") != puuid]
+    table = lobby(participants, puuid, comps, gamedata)
+    carry_id = comp["carry"]["id"] if comp and comp.get("carry") else None
+    contested = sum(1 for row in table if not row["me"] and carry_id in row["unit_ids"]) if carry_id else None
+    same_comp = sum(1 for row in table if not row["me"] and comp and row["comp"] and row["comp"]["id"] == comp["id"])
+    for row in table:
+        row.pop("unit_ids")
     peers = _peers(raw, others, gamedata)
     value = board_value(board, gamedata)
     baseline = level_baseline or {}
@@ -149,6 +175,9 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
         gaps.append((metrics["empty_slots"] * 1.5, f"{metrics['empty_slots']} empty slot{'s' if metrics['empty_slots'] > 1 else ''} at level {board.level}."))
     if not comp:
         gaps.append((1.0, "The board matches no meta comp."))
+    if contested and contested >= 2 and board.placement > 4:
+        gaps.append((contested * 0.9, f"{contested} other players ended with {comp['carry']['name']}: a contested carry. "
+                                      "Look at the other boards by stage 3 and pivot when two players share yours."))
     gaps.sort(key=lambda g: -g[0])
 
     return {
@@ -174,4 +203,8 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
         "damage": raw.get("total_damage_to_players"),
         "eliminated": raw.get("players_eliminated"),
         "gaps": [text for _, text in gaps[:MAX_GAPS]],
+        "lobby": table,
+        "winner": table[0]["comp"] if table else None,
+        "contested": contested,
+        "same_comp": same_comp,
     }

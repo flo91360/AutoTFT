@@ -16,10 +16,21 @@ from collections.abc import Collection, Iterable, Sequence
 
 from autotft.gamedata.models import GameData
 
-METRICS = ("gold_left", "last_round", "empty_slots", "items", "components", "upgraded", "level")
+METRICS = (
+    "gold_left", "last_round", "empty_slots", "items", "components", "upgraded", "level", "big_twostars",
+)  # Set 19's match data has damage and eliminations at 0 for everyone: they are not compared
 MIN_GAMES = 5  # your games before any tip
 COACH_TIER = "DIAMOND"  # your games are measured against the games of this rank and above
 MAX_TIPS = 6
+
+
+RARITY_COST = {0: 1, 1: 2, 2: 3, 4: 4, 6: 5}  # Riot's unit rarity to shop cost
+
+
+def _cost(unit: dict, gamedata: GameData | None) -> int:
+    if gamedata is not None:
+        return gamedata.champion_cost(unit["character_id"]) or 0
+    return RARITY_COST.get(int(unit.get("rarity") or 0), 1)
 
 
 def participant_metrics(raw: dict, gamedata: GameData | None) -> dict:
@@ -37,6 +48,8 @@ def participant_metrics(raw: dict, gamedata: GameData | None) -> dict:
             elif kind != "emblem":
                 items += 1
     upgraded = [u for u in units if int(u.get("tier") or 1) >= 2]
+    # 4- and 5-cost units at 2 stars or better: what wins the late game.
+    big = [u for u in upgraded if _cost(u, gamedata) >= 4]
     return {
         "placement": int(raw.get("placement") or 8),
         "level": level,
@@ -46,6 +59,9 @@ def participant_metrics(raw: dict, gamedata: GameData | None) -> dict:
         "items": items,
         "components": components,
         "upgraded": round(len(upgraded) / len(units), 3) if units else 0.0,
+        "damage": int(raw.get("total_damage_to_players") or 0),
+        "eliminated": int(raw.get("players_eliminated") or 0),
+        "big_twostars": len(big),
     }
 
 
@@ -385,6 +401,18 @@ def coach_tips(
                 f"{comp['meta_avg']:.2f}.",
                 "Play it the way the meta does." + items_note,
             )
+
+    # 8b. Late-game strength: 4- and 5-cost units at 2 stars.
+    big = _gap(games, base, "big_twostars")
+    if big is not None and big <= -0.6:
+        add(
+            -big * 3,
+            "Your late board lacks 2-star 4- and 5-costs",
+            f"You end with {-big:.1f} fewer 4- and 5-cost units at 2 stars than {ref} players at the same places.",
+            "From level 8, roll for the 4-costs of your comp and keep their copies; a 2-star 4-cost carry wins "
+            "more late fights than a wider board of 1-stars.",
+            _focus("big_twostars", ">=", max(1, round(base["top4"].get("big_twostars") or 1)), "2-star 4- and 5-costs at the end"),
+        )
 
     # 9. 8th places.
     eighths = sum(g["placement"] >= 7 for g in games)

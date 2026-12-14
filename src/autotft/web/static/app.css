@@ -819,3 +819,11 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
 .mastery { font-size: 12px; padding: 1px 6px; border-radius: 8px; border: 1px solid var(--line); }
 .mastery.mastered { color: var(--good); border-color: var(--good); }
 .mastery.solid { color: var(--text, inherit); }
+.lobby { display: flex; flex-direction: column; gap: 6px; }
+.lobby-row { display: grid; grid-template-columns: 36px 260px 1fr; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; }
+.lobby-row.me { background: var(--good-bg); }
+.board-row.small-units { margin: 0; gap: 4px; }
+.loss-bars { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.loss-row { display: grid; grid-template-columns: 330px 1fr; align-items: center; }
+.loss-row.worst .loss-label { font-weight: 600; }
+.losses { margin-bottom: 16px; }
