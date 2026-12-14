@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 import zlib
@@ -98,6 +99,15 @@ class Patch:
     @property
     def started_at(self) -> datetime | None:
         return datetime.fromtimestamp(self.start_ms / 1000, timezone.utc) if self.start_ms else None
+
+
+_PUBLISHED = re.compile(r"ddragon:(\d+(?:\.\d+)+)")
+
+
+def published_version(source: str | None) -> str | None:
+    """The version Riot published in its version list (``16.24.1``), read from a game data source."""
+    match = _PUBLISHED.search(source or "")
+    return match.group(1) if match else None
 
 
 def _now_ms() -> int:
@@ -389,7 +399,10 @@ class Store:
         """
         now_ms = now_ms or _now_ms()
         current = self.current_patch(set_number)
-        if current is not None and current.fingerprint == fingerprint:
+        # A new number in Riot's version list is a new patch, even when the content we hash is the same.
+        before, now = published_version(current.source if current else None), published_version(source)
+        republished = bool(before and now and before != now)
+        if current is not None and current.fingerprint == fingerprint and not republished:
             with self.conn:
                 self.conn.execute(
                     "UPDATE patches SET last_seen_ms = ? WHERE set_number = ? AND label = ?",
@@ -414,6 +427,34 @@ class Store:
             )
         self.relabel_matches(set_number)
         return patch, True
+
+    def start_hotfix(self, set_number: int, *, at_ms: int | None = None, detected: bool = False) -> Patch | None:
+        """Start a new patch at ``at_ms`` (default now) with the same game data: a hotfix changes
+        numbers on Riot's servers, which neither the version list nor the game files show.
+        Returns None if no patch is known yet or ``at_ms`` is not after the current patch's start."""
+        current = self.current_patch(set_number)
+        at_ms = _now_ms() if at_ms is None else at_ms
+        if current is None or at_ms <= current.start_ms:
+            return None
+        day = datetime.fromtimestamp(at_ms / 1000, timezone.utc).strftime("%Y-%m-%d")
+        base = f"{current.label.split(' · ')[0].split(' (')[0]} · hotfix {day}"
+        taken = {p.label for p in self._patch_rows(set_number)}
+        label, suffix = base, 2
+        while label in taken:
+            label = f"{base} ({suffix})"
+            suffix += 1
+        source = "hotfix:detected" if detected else "hotfix:manual"
+        # The version keeps the published number, so the next game data check sees nothing new.
+        if version := published_version(current.source):
+            source += f" ddragon:{version}"
+        patch = Patch(set_number, label, at_ms, current.fingerprint, source, _now_ms())
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO patches VALUES (?, ?, ?, ?, ?, ?)",
+                (set_number, label, at_ms, current.fingerprint, source, patch.last_seen_ms),
+            )
+        self.relabel_matches(set_number)
+        return patch
 
     def relabel_matches(self, set_number: int) -> int:
         """Re-date matches without a readable version against the known patches."""

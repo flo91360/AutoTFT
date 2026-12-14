@@ -87,6 +87,9 @@
       {% endif %}
       {% if upd.state == 'error' and upd.error %}<p class="notice bad" style="margin: 12px 0 0">Last update failed: {{ upd.error }}</p>{% endif %}
       {% if upd.auto and upd.state != 'running' %}<p style="margin: 14px 0 0"><button class="btn ghost small" type="button" data-update-now><span>Update now</span></button></p>{% endif %}
+      {% if stats %}<p class="muted small" style="margin: 14px 0 0">A hotfix changes numbers on Riot's servers without a new version, so AutoTFT may not see it.
+        If one came out, start a new patch now: the stats move to it once it has {{ stats.patch_info.min_matches if stats.patch_info else 300 }} games.</p>
+      <p style="margin: 8px 0 0"><button class="btn ghost small" type="button" data-hotfix><span>A hotfix came out: start a new patch now</span></button></p>{% endif %}
     </section>
 
     <section class="panel">
