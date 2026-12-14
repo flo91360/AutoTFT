@@ -12,7 +12,8 @@ from autotft.web.app import create_app
 
 
 def test_start_with_windows_command_and_guard():
-    assert winstart.command(Path("C:/Apps/AutoTFT.exe")) == '"C:/Apps/AutoTFT.exe" --background'
+    exe = Path("C:/Apps/AutoTFT.exe")
+    assert winstart.command(exe) == f'"{exe}" --background'  # quoted: the path may hold spaces
     if not getattr(sys, "frozen", False):  # tests run from Python, never from the exe
         assert not winstart.available()
         assert winstart.set_enabled(True) is False and winstart.is_enabled() is False
