@@ -21,6 +21,7 @@ from autotft import __version__, winstart
 from autotft.config import TIER_ORDER as RANKED_TIERS, Settings, save_dotenv
 from autotft.gamedata.models import GameData
 from autotft.gamesheet import game_sheet
+from autotft.journal import STREAKS, augment_label, journal_stats, load_journal, save_entry
 from autotft.me import RiotIdError, level_reference, load_cache, load_me, split_riot_id
 from autotft.meta.augment_tiers import LIST_MEANING as AUGMENT_LIST_MEANING
 from autotft.meta.augment_tiers import MIN_GAMES as AUGMENT_MIN_GAMES
@@ -364,12 +365,16 @@ def create_app(
         stats = stats_or_none(request)
         gamedata = gamedata_or_none()
         item_icons, champion_icons = icon_index(stats, gamedata)
+        me = load_me(settings.me_path)
+        journal = load_journal(settings.journal_path)
         return templates.TemplateResponse(
             request,
             "me.html",
             {
                 "stats": stats,
-                "me": load_me(settings.me_path),
+                "me": me,
+                "journal": journal_stats(journal, (me or {}).get("games") or [], gamedata),
+                "noted": set(journal),
                 "riot_id": settings.riot_id,
                 "item_icons": item_icons,
                 "champion_icons": champion_icons,
@@ -389,18 +394,38 @@ def create_app(
         if sheet is None:
             raise HTTPException(status_code=404, detail="You are not in this game")
         item_icons, champion_icons = icon_index(stats, gamedata)
+        augment_names = sorted(
+            {a.local_name or a.name for a in gamedata.augments.values()} if gamedata else set()
+        )
         return templates.TemplateResponse(
             request,
             "game.html",
             {
                 "stats": stats,
                 "g": sheet,
+                "match_id": match_id,
+                "note": {**(load_journal(settings.journal_path).get(match_id) or {})},
+                "augment_names": augment_names,
+                "augment_label": lambda v: augment_label(v, gamedata),
+                "streaks": STREAKS,
+                "saved": request.query_params.get("saved"),
                 "me": load_me(settings.me_path),
                 "item_icons": item_icons,
                 "champion_icons": champion_icons,
                 "page": "me",
             },
         )
+
+    @app.post("/me/games/{match_id}/journal")
+    async def save_journal(request: Request, match_id: str):
+        if not _same_origin(request):
+            raise HTTPException(status_code=403, detail="Form posted from another site")
+        cache = load_cache(settings.my_matches_path)
+        if match_id not in (cache.get("matches") or {}):
+            raise HTTPException(status_code=404, detail="Game not found in My games")
+        form = {k: v[0] for k, v in parse_qs((await request.body()).decode("utf-8")).items()}
+        save_entry(settings.journal_path, match_id, form, gamedata_or_none())
+        return RedirectResponse(f"/me/games/{match_id}?saved=1#journal", status_code=303)
 
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request, saved: str | None = None, key: str | None = None) -> HTMLResponse:

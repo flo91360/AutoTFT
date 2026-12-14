@@ -97,6 +97,11 @@ class Settings:
         return self.data_dir / "my_matches.json"
 
     @property
+    def journal_path(self) -> Path:
+        """Your notes on your own games, after each one: augments, opener, streak, pivot."""
+        return self.data_dir / "journal.json"
+
+    @property
     def me_path(self) -> Path:
         return self.data_dir / "me.json"
 

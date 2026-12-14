@@ -23,6 +23,7 @@ from autotft.meta.boards import Board, parse_participant
 from autotft.meta.comps import find_carry, item_count, match_comp
 from autotft.meta.stats import margin95
 from autotft.gamesheet import board_value
+from autotft.habits import best_games, session_report
 from autotft.riot.client import RiotApiError, RiotClient
 from autotft.riot.routing import region_for
 
@@ -299,7 +300,8 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
     recent = games[:RECENT_GAMES]
     summary = summarize(recent)
     recent_comps = by_comp(recent, by_id)
-    tips = coach_tips(recent, stats.get("coach_baseline"), recent_comps, ref=ref)
+    held_back: list[str] = []
+    tips = coach_tips(recent, stats.get("coach_baseline"), recent_comps, ref=ref, held_back=held_back)
     comps_report = by_comp(games, by_id)
     now = datetime.now(timezone.utc)
     plan = my_games.get("week_plan")
@@ -316,12 +318,15 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
         "by_comp": comps_report,
         "week_plan": plan,
         "losses": loss_profile(recent),
+        "sessions": session_report(games),
+        "best_games": best_games(games),
         "progress": progress(games, history),
         "week": week_review(plan, games),
         "rank": rank_card(history, recent),
         "coach_ref": ref,
         "insights": insights(recent, summary, recent_comps, names, ref=ref),
         "coach": tips,
+        "coach_held_back": held_back,
         "focus": next_game_focus(tips, games),
         "strengths": coach_strengths(recent, stats.get("coach_baseline"), ref=ref),
     }

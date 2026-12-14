@@ -322,3 +322,35 @@ def test_loss_profile_lobby_and_new_metrics(stats, gamedata):
     assert sum(row["me"] for row in sheet["lobby"]) == 1
     assert "puuid" not in str(sheet["lobby"]) and "other-" not in str(sheet["lobby"])  # nobody is named
     assert sheet["contested"] is not None
+
+
+def test_game_journal(tmp_path, stats, gamedata):
+    from autotft.journal import journal_stats, load_journal, save_entry
+    from autotft.me import save_json
+
+    augment = next(iter(gamedata.augments.values()))
+    path = tmp_path / "journal.json"
+    entry = save_entry(path, "M1", {"augment1": augment.name.upper(), "augment2": "Something new", "streak": "loss",
+                                    "pivot": "on", "opener": " Jinx "}, gamedata)
+    assert entry["augments"] == [augment.api_name, "Something new"] and entry["opener"] == "Jinx" and entry["pivot"]
+    save_entry(path, "M2", {"augment1": augment.api_name, "streak": "bogus"}, gamedata)
+    save_entry(path, "M3", {"augment1": augment.name}, gamedata)
+    journal = load_journal(path)
+    assert journal["M2"]["streak"] is None
+    games = [{"match_id": "M1", "placement": 1}, {"match_id": "M2", "placement": 3}, {"match_id": "M3", "placement": 8}]
+    report = journal_stats(journal, games, gamedata)
+    assert report["games"] == 3 and report["augments"][0]["label"] == augment.name and report["augments"][0]["games"] == 3
+    assert report["openers"] == []  # one note: under the 3 needed
+
+    games_data = my_matches()
+    settings = Settings(data_dir=tmp_path / "app")
+    save_stats(stats, settings.stats_path)
+    gamedata.save(settings.gamedata_path)
+    save_json(games_data, settings.my_matches_path)
+    save_me(analyze_my_games(games_data, stats, gamedata), settings.me_path)
+    client = TestClient(create_app(settings))
+    response = client.post("/me/games/EUW1_91/journal", data={"augment1": augment.name, "streak": "win"}, follow_redirects=False)
+    assert response.status_code == 303 and load_journal(settings.journal_path)["EUW1_91"]["streak"] == "win"
+    assert augment.name in client.get("/me/games/EUW1_91").text
+    assert "Your journal" in client.get("/me").text
+    assert client.post("/me/games/EUW1_404/journal", data={}).status_code == 404

@@ -141,6 +141,54 @@
 </section>
 {% endif %}
 
+{% macro habit_rows(rows) %}{% for r in rows %}
+  <tr><td>{{ r.label }}</td><td>{{ r.games }}</td><td class="{{ 'good' if r.sure and r.delta < 0 else ('bad' if r.sure and r.delta > 0 else '') }}">{{ '%.2f' | format(r.avg_placement) }}</td>
+  <td>{{ r.top4_rate | percent }}</td><td class="muted">{{ r.delta | delta }} ± {{ '%.2f' | format(r.margin) }}{% if not r.sure %} ?{% endif %}</td></tr>
+{% endfor %}{% endmacro %}
+
+{% if me.sessions or me.best_games %}
+<div class="coach-grid">
+{% if me.sessions %}{% set S = me.sessions %}
+<section class="panel habits">
+  <div class="section-title"><h2>Sessions and tilt</h2><span class="muted">{{ S.sessions }} sessions, {{ S.games_per_session }} games each on average; overall {{ '%.2f' | format(S.overall) }}</span></div>
+  {% if S.advice %}<p class="notice bad" style="margin: 0 0 10px">{{ S.advice }}</p>{% endif %}
+  <table class="tier-split small">
+    <thead><tr><th></th><th>Games</th><th>Avg place</th><th>Top 4</th><th>Gap ± margin</th></tr></thead>
+    <tbody>
+      {{ habit_rows(S.by_rank) }}
+      {% if S.tilt %}{{ habit_rows([S.tilt]) }}{% endif %}
+      {{ habit_rows(S.by_hour) }}
+    </tbody>
+  </table>
+  <p class="muted small">Games less than 75 minutes apart form a session. Times are this computer's. A ? means the gap is within its margin: not sure yet.{% if not S.tilt %} After two bottom 4s in a row: {{ S.tilt_games }} game{{ 's' if S.tilt_games != 1 }} so far, shown from 5.{% endif %}</p>
+</section>
+{% endif %}
+{% if me.best_games %}{% set B = me.best_games %}
+<section class="panel habits">
+  <div class="section-title"><h2>What works in your best games</h2><span class="muted">your {{ B.top_games }} top 2s against your {{ B.bottom_games }} bottom 4s</span></div>
+  <table class="tier-split small">
+    <thead><tr><th></th><th>Top 2</th><th>Bottom 4</th></tr></thead>
+    <tbody>{% for r in B.rows %}<tr><td>{{ r.label }}</td><td><b>{{ r.top }}</b></td><td>{{ r.bottom }}{% if r.sure is false %} <span class="muted" title="Within the margin: not sure yet">?</span>{% endif %}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% if B.comps %}<p class="small"><span class="muted">Your top 2s came on</span> {% for name, n in B.comps %}{{ name }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}{% if B.carries %}<span class="muted">, carried by</span> {% for name, n in B.carries %}{{ name }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}{% endif %}.</p>{% endif %}
+</section>
+{% endif %}
+</div>
+{% endif %}
+
+{% if journal %}{% set J = journal %}
+<section class="panel habits">
+  <div class="section-title"><h2>Your journal</h2><span class="muted">{{ J.games }} noted game{{ 's' if J.games != 1 }}, average {{ '%.2f' | format(J.overall) }}; a line from {{ J.min_games }} notes. Add notes from each game's sheet.</span></div>
+  <div class="journal-grid">
+  {% for title, rows in (('Augments', J.augments), ('Openers', J.openers), ('Streak', J.streaks), ('Pivot', J.pivots)) %}
+    <div><h3 class="small">{{ title }}</h3>{% if rows %}<table class="tier-split small"><tbody>{% for r in rows %}<tr><td>{{ r.label }}</td><td>{{ r.games }}</td><td>{{ '%.2f' | format(r.avg_placement) }}</td><td class="muted">{{ r.delta | delta }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted small">Not enough notes yet.</p>{% endif %}</div>
+  {% endfor %}
+  </div>
+</section>
+{% elif me.games %}
+<p class="muted small">Tip: open a game's sheet after you play it and note your augments, opener and streak. Your journal turns them into your own stats.</p>
+{% endif %}
+
 {% if me.focus %}{% set f = me.focus %}
 <section class="panel focus-card">
   <div class="section-title"><h2>Focus for your next game</h2><span class="muted">one habit at a time, from your last games</span></div>
@@ -162,12 +210,13 @@
       <li class="tip">
         <div>
           <h3>{{ tip.title }}</h3>
-          <p class="evidence">{{ tip.evidence }}</p>
+          <p class="evidence">{{ tip.evidence }} <span class="muted small" title="The gap is larger than its 95% margin over these games: not luck">Based on {{ tip.games }} game{{ 's' if tip.games != 1 }}{% if tip.margin is defined %}, margin ± {{ '%.2f' | format(tip.margin) }}{% endif %}.</span></p>
           <p class="advice">{{ tip.advice }}</p>
         </div>
       </li>
     {% endfor %}
     </ol>
+    {% if me.coach_held_back %}<p class="muted small">{{ me.coach_held_back | length }} more habit{{ 's' if me.coach_held_back | length != 1 }} to watch, not shown until more games make {{ 'it' if me.coach_held_back | length == 1 else 'them' }} sure: {{ me.coach_held_back | join('; ') }}.</p>{% endif %}
   </section>
   <section class="panel">
     <h2 class="good">Already at {{ me.coach_ref or 'Diamond+' }} level</h2>
@@ -227,7 +276,7 @@
       <tr>
         <td data-sort="{{ g.placement }}"><span class="placement p{{ g.placement }}">{{ g.placement }}</span></td>
         <td data-sort="{{ g.lp_delta if g.lp_delta is not none else 0 }}">{% if g.lp_delta is not none %}<span class="{{ 'good' if g.lp_delta > 0 else ('bad' if g.lp_delta < 0) }}">{{ '%+d' | format(g.lp_delta) }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
-        <td data-sort="{{ g.played_at }}"><a href="/me/games/{{ g.match_id }}" title="Open the game's sheet"><time datetime="{{ g.played_at }}" data-local>{{ g.played_at[:16] | replace('T', ' ') }}</time></a></td>
+        <td data-sort="{{ g.played_at }}"><a href="/me/games/{{ g.match_id }}" title="Open the game's sheet"><time datetime="{{ g.played_at }}" data-local>{{ g.played_at[:16] | replace('T', ' ') }}</time></a>{% if g.match_id in noted %} <span class="muted small" title="You noted this game">✎</span>{% endif %}</td>
         <td>{% if g.comp %}{{ comp_link(g.comp) }}{% else %}<span class="muted">off-meta</span>{% endif %}</td>
         <td data-sort="{{ g.level }}">{{ g.level }}{% if g.level_delta is not none %} <small class="{{ 'good' if g.level_delta >= 0.25 else ('bad' if g.level_delta <= -0.25 else 'muted') }}">{{ g.level_delta | delta }}</small>{% endif %}</td>
         <td class="wrap">
