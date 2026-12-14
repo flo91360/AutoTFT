@@ -66,12 +66,14 @@ async def fetch_my_games(
     *,
     count: int = RECENT_GAMES,
     max_games: int = MAX_HISTORY,
+    set_number: int | None = None,
 ) -> dict:
-    """Every game of the account AutoTFT can reach, the newest first, and a snapshot of its rank.
+    """Every game of the account in the current set, the newest first, and a snapshot of its rank.
 
     Games already in ``cache`` are kept and not fetched again, so the history grows past the
-    latest ``count`` games. The walk back stops at a page of ids it already has, so a refresh
-    costs one request when nothing new was played. The rank (tier, LP, wins and losses) is read
+    latest ``count`` games. The walk back stops at a page of ids it already has (a refresh costs
+    one request when nothing new was played) and at the first game of an earlier set than
+    ``set_number``, as the ids come newest first. The rank (tier, LP, wins and losses) is read
     after the games: one snapshot per change, to tell the LP each game won or lost.
     """
     name, tag = split_riot_id(riot_id)
@@ -82,20 +84,26 @@ async def fetch_my_games(
     puuid = account["puuid"]
     same = cache.get("puuid") == puuid
     known: dict = dict(cache.get("matches", {})) if same else {}
-    ids: list[str] = []
+    matches = dict(known)
     start = 0
-    while start < max_games:
-        size = max(count, PAGE_SIZE) if start == 0 else PAGE_SIZE
-        batch = await client.match_ids(region, puuid, count=min(size, max_games - start), start=start)
-        ids.extend(i for i in batch if i not in known)
-        if len(batch) < min(size, max_games - start) or all(i in known for i in batch):
+    older_set = False
+    while start < max_games and not older_set:
+        size = min(max(count, PAGE_SIZE) if start == 0 else PAGE_SIZE, max_games - start)
+        batch = await client.match_ids(region, puuid, count=size, start=start)
+        for match_id in batch:
+            if match_id in matches:
+                continue
+            match = await client.match(region, match_id)
+            if not match:
+                continue
+            game_set = (match.get("info") or {}).get("tft_set_number")
+            if set_number and game_set and game_set < set_number:
+                older_set = True  # every game after this one is older still
+                break
+            matches[match_id] = match
+        if len(batch) < size or all(i in known for i in batch):
             break  # the end of the history, or games AutoTFT already has
         start += len(batch)
-    matches = dict(known)
-    for match_id in ids:
-        match = await client.match(region, match_id)
-        if match:
-            matches[match_id] = match
     newest = sorted(matches.items(), key=lambda kv: -int((kv[1].get("info") or {}).get("game_datetime") or 0))
     matches = dict(newest[:max_games])
     lp_history = list(cache.get("lp_history", [])) if same else []
@@ -215,16 +223,20 @@ def _carry_items(board: Board, comp: dict | None, gamedata: GameData | None) -> 
     return holder, []
 
 
+def level_reference(stats: dict) -> dict[int, float]:
+    """The reference players' average final level at each place; the stats band's when unknown."""
+    coach_base = stats.get("coach_baseline") or {}
+    return {int(k): v["level"] for k, v in coach_base.items() if k.isdigit() and v.get("level")} or {
+        int(k): v for k, v in (stats.get("level_baseline") or {}).items()
+    }
+
+
 def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> dict:
     puuid = my_games.get("puuid")
     comps = stats.get("comps", [])
     by_id = {c["id"]: c for c in comps}
     ref = stats.get("coach_ref") or "Diamond+"
-    coach_base = stats.get("coach_baseline") or {}
-    # Your level against the reference players' at the same place; the stats band's when unknown.
-    baseline = {int(k): v["level"] for k, v in coach_base.items() if k.isdigit() and v.get("level")} or {
-        int(k): v for k, v in (stats.get("level_baseline") or {}).items()
-    }
+    baseline = level_reference(stats)
     names = {c["id"]: c for c in comps}
 
     games = []

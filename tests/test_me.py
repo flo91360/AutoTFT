@@ -207,3 +207,55 @@ def test_coach_speaks_of_the_chosen_rank(stats, gamedata):
     assert report["coach_ref"] == "Master+"
     texts = " ".join([*report["insights"], *report["strengths"], *(t["evidence"] for t in report["coach"])])
     assert "Diamond+" not in texts
+
+
+def test_game_sheet(tmp_path, stats, gamedata):
+    from autotft.gamesheet import game_sheet
+    from autotft.me import save_json
+
+    games = my_matches()
+    match = games["matches"]["EUW1_91"]
+    sheet = game_sheet(match, ME, stats, gamedata, level_baseline={p: 9 for p in range(1, 9)})
+    assert sheet["comp"] and sheet["units"] and sheet["value"] > 0
+    assert sheet["peers"] is None or sheet["peers"]["players"] >= 1
+    assert len(sheet["gaps"]) <= 3
+    assert any("below the reference" in line for line in sheet["gaps"])  # level 9 expected everywhere
+    assert game_sheet(match, "someone-else", stats, gamedata) is None
+
+    settings = Settings(data_dir=tmp_path)
+    save_stats(stats, settings.stats_path)
+    gamedata.save(settings.gamedata_path)
+    save_json(games, settings.my_matches_path)
+    save_me(analyze_my_games(games, stats, gamedata), settings.me_path)
+    client = TestClient(create_app(settings))
+    assert "/me/games/EUW1_91" in client.get("/me").text
+    page = html.unescape(client.get("/me/games/EUW1_91").text)
+    assert "Game sheet" in page and "Your final board" in page and "Board value" in page
+    assert client.get("/me/games/EUW1_404").status_code == 404
+
+
+def test_fetch_stops_at_the_previous_set():
+    history = [f"EUW1_{n}" for n in range(80, 0, -1)]  # newest first; EUW1_40 and older are Set 18
+    fetched = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/accounts/by-riot-id/" in request.url.path:
+            return httpx.Response(200, json={"puuid": ME, "gameName": "Tester", "tagLine": "EUW"})
+        if request.url.path.endswith("/ids"):
+            start, count = int(request.url.params["start"]), int(request.url.params["count"])
+            return httpx.Response(200, json=history[start : start + count])
+        if "/tft/league/v1/" in request.url.path:
+            return httpx.Response(200, json=[])
+        match_id = request.url.path.rsplit("/", 1)[-1]
+        fetched.append(match_id)
+        return httpx.Response(200, json=make_match(match_id, [], set_number=18 if int(match_id[5:]) <= 40 else 19))
+
+    from conftest import fake_riot_client
+
+    async def run():
+        async with fake_riot_client(handler) as client:
+            return await fetch_my_games(client, "Tester#EUW", "euw1", {}, set_number=19)
+
+    result = asyncio.run(run())
+    assert len(result["matches"]) == 40 and "EUW1_40" not in result["matches"]
+    assert len(fetched) == 41  # one game of Set 18 tells where to stop

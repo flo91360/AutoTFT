@@ -152,7 +152,7 @@
       <tr>
         <td data-sort="{{ g.placement }}"><span class="placement p{{ g.placement }}">{{ g.placement }}</span></td>
         <td data-sort="{{ g.lp_delta if g.lp_delta is not none else 0 }}">{% if g.lp_delta is not none %}<span class="{{ 'good' if g.lp_delta > 0 else ('bad' if g.lp_delta < 0) }}">{{ '%+d' | format(g.lp_delta) }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
-        <td data-sort="{{ g.played_at }}"><time datetime="{{ g.played_at }}" data-local>{{ g.played_at[:16] | replace('T', ' ') }}</time></td>
+        <td data-sort="{{ g.played_at }}"><a href="/me/games/{{ g.match_id }}" title="Open the game's sheet"><time datetime="{{ g.played_at }}" data-local>{{ g.played_at[:16] | replace('T', ' ') }}</time></a></td>
         <td>{% if g.comp %}{{ comp_link(g.comp) }}{% else %}<span class="muted">off-meta</span>{% endif %}</td>
         <td data-sort="{{ g.level }}">{{ g.level }}{% if g.level_delta is not none %} <small class="{{ 'good' if g.level_delta >= 0.25 else ('bad' if g.level_delta <= -0.25 else 'muted') }}">{{ g.level_delta | delta }}</small>{% endif %}</td>
         <td class="wrap">

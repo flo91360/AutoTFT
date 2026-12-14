@@ -20,7 +20,8 @@ from fastapi.templating import Jinja2Templates
 from autotft import __version__
 from autotft.config import TIER_ORDER as RANKED_TIERS, Settings, save_dotenv
 from autotft.gamedata.models import GameData
-from autotft.me import RiotIdError, load_me, split_riot_id
+from autotft.gamesheet import game_sheet
+from autotft.me import RiotIdError, level_reference, load_cache, load_me, split_riot_id
 from autotft.meta.augment_tiers import LIST_MEANING as AUGMENT_LIST_MEANING
 from autotft.meta.augment_tiers import MIN_GAMES as AUGMENT_MIN_GAMES
 from autotft.meta.augment_tiers import TIER_MEANING as AUGMENT_TIER_MEANING
@@ -368,6 +369,31 @@ def create_app(
                 "stats": stats,
                 "me": load_me(settings.me_path),
                 "riot_id": settings.riot_id,
+                "item_icons": item_icons,
+                "champion_icons": champion_icons,
+                "page": "me",
+            },
+        )
+
+    @app.get("/me/games/{match_id}", response_class=HTMLResponse)
+    def my_game(request: Request, match_id: str) -> HTMLResponse:
+        stats = stats_or_none(request)
+        cache = load_cache(settings.my_matches_path)
+        match = (cache.get("matches") or {}).get(match_id)
+        if stats is None or match is None:
+            raise HTTPException(status_code=404, detail="Game not found in My games")
+        gamedata = gamedata_or_none()
+        sheet = game_sheet(match, cache.get("puuid") or "", stats, gamedata, level_baseline=level_reference(stats))
+        if sheet is None:
+            raise HTTPException(status_code=404, detail="You are not in this game")
+        item_icons, champion_icons = icon_index(stats, gamedata)
+        return templates.TemplateResponse(
+            request,
+            "game.html",
+            {
+                "stats": stats,
+                "g": sheet,
+                "me": load_me(settings.me_path),
                 "item_icons": item_icons,
                 "champion_icons": champion_icons,
                 "page": "me",

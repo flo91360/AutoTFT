@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_macros.html" import unit, comp_link %}
+{% block title %}AutoTFT · Game sheet{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <p class="muted small"><a href="/me">← My games</a></p>
+    <h1><span class="placement p{{ g.placement }}">{{ g.placement }}</span> Game sheet
+      {% if g.comp %}<span class="muted">· {{ g.comp.name }}</span>{% else %}<span class="muted">· off-meta</span>{% endif %}</h1>
+    <p class="sub">Your final board against the comp's usual board and against the players who went out at the same time.
+    After the game, from Riot's match data.</p>
+  </div>
+</header>
+
+{% if g.gaps %}
+<section class="panel">
+  <h2>What to remember from this game</h2>
+  <ol class="tips">{% for line in g.gaps %}<li class="tip"><div><p class="advice">{{ line }}</p></div></li>{% endfor %}</ol>
+</section>
+{% else %}
+<section class="panel"><h2>Nothing stands out</h2><p class="muted">Your board, items and level match the comp's usual game.</p></section>
+{% endif %}
+
+<div class="me-kpis">
+  <div class="kpi"><span class="label">Level</span><span class="value">{{ g.level }}</span>
+    <span class="ref">{% if g.level_gap is not none %}{{ g.level_gap | delta }} against {{ me.coach_ref if me and me.coach_ref else 'the reference' }} at place {{ g.placement }}{% else %}–{% endif %}</span></div>
+  <div class="kpi {{ 'bad' if g.peers and g.value < g.peers.value * 0.85 }}"><span class="label">Board value</span><span class="value">{{ g.value }}</span>
+    <span class="ref">{% if g.peers %}{{ g.peers.value }} for the {{ g.peers.players }} player{{ 's' if g.peers.players > 1 }} out at the same time (level {{ g.peers.level }}){% else %}gold in units on the board{% endif %}</span></div>
+  <div class="kpi {{ 'bad' if g.placement > 4 and g.metrics.gold_left >= 20 }}"><span class="label">Gold left</span><span class="value">{{ g.metrics.gold_left }}</span>
+    <span class="ref">{% if g.peers %}{{ g.peers.gold_left }} for the players out at the same time{% else %}when the game ended for you{% endif %}</span></div>
+  <div class="kpi {{ 'bad' if g.metrics.components >= 2 }}"><span class="label">Items</span><span class="value">{{ g.metrics['items'] }}</span>
+    <span class="ref">{{ g.metrics.components }} unfinished component{{ 's' if g.metrics.components != 1 }}</span></div>
+  {% if g.damage is not none %}<div class="kpi"><span class="label">Damage to players</span><span class="value">{{ g.damage }}</span>
+    <span class="ref">{{ g.eliminated or 0 }} player{{ 's' if (g.eliminated or 0) != 1 }} eliminated</span></div>{% endif %}
+</div>
+
+<section class="section">
+  <div class="section-title"><h2>Your final board</h2><span class="muted">faded: not part of the comp's usual board</span></div>
+  <div class="board-row">
+    {% for u in g.units %}
+      {%- set c = champion_icons.get(u.name) or {"name": u.name} %}
+      {%- set its = [] %}{% for name in u['items'] %}{% set _ = its.append({"name": name, "icon": item_icons.get(name)}) %}{% endfor %}
+      {{ unit(c, size="md", stars_n=u.stars, items=its, carry=(u.name == g.carry), extra_class=('' if u.in_comp or not g.comp else 'faded')) }}
+    {% endfor %}
+  </div>
+  {% if g.missing %}<p><b>Usually there, missing:</b> {{ g.missing | join(', ') }}</p>{% endif %}
+  {% if g.low_stars %}<p><b>Less upgraded than usual:</b> {{ g.low_stars | join(', ') }}</p>{% endif %}
+  {% if g.carry %}<p><b>Carry, {{ g.carry }}:</b> {% if g.carry_items %}{{ g.carry_items | join(', ') }}{% else %}no completed items{% endif %}
+    {% if g.meta_items %}<span class="muted">· meta top 3: {{ g.meta_items | join(', ') }}</span>{% endif %}</p>{% endif %}
+  {% if g.comp %}<p>{{ comp_link(g.comp) }}: open its sheet for the usual board, items and level plan.</p>{% endif %}
+</section>
+{% endblock %}
