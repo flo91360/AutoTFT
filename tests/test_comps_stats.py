@@ -338,3 +338,18 @@ def test_full_builds_of_three_items(gamedata):
     assert [r["games"] for r in rows] == [8, 6]
     assert rows[0]["avg_placement"] == 3.0 and {i["id"] for i in rows[0]["items"]} == {a, b, c}
     assert rows[0]["frequency"] == round(8 / 15, 4) and rows[0]["margin"] > 0
+
+
+def test_winning_boards(gamedata):
+    from autotft.meta.stats import _Names, winning_boards
+
+    champs = sorted(gamedata.champions)[:3]
+    boards = [
+        Board(f"w{i}", "secret-puuid", 1 if i % 2 == 0 else 5, 8, "16.24", (),
+              tuple(Unit(c, 2, ()) for c in champs), (), played_at=1000 * i)
+        for i in range(10)
+    ]
+    rows = winning_boards(boards, gamedata, _Names(gamedata))
+    assert len(rows) == 3 and [r["played_at"] for r in rows] == [8000, 6000, 4000]
+    assert "secret-puuid" not in str(rows)  # the board only, no player
+    assert rows[0]["units"][0]["stars"] == 2

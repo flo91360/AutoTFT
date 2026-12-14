@@ -129,12 +129,14 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
         gaps.append((2.0, f"You did not field the comp's carry, {comp['carry']['name']}."))
     if level_gap is not None and level_gap <= -0.5:
         gaps.append((-level_gap * 2, f"Level {board.level}: {-level_gap:.1f} below the reference players who finish {board.placement}."))
-    if same_round and same_round.get("value") and value < same_round["value"] * 0.85:
-        gaps.append(
-            ((same_round["value"] - value) / same_round["value"] * 6,
-             f"Board worth {value} gold; the reference players out at the same round had {same_round['value']:.0f}.")
-        )
-    elif peers and value < peers["value"] * 0.85:
+    # The reference players out at the same round say more than one or two players of this lobby.
+    if same_round and same_round.get("value"):
+        if value < same_round["value"] * 0.85:
+            gaps.append(
+                ((same_round["value"] - value) / same_round["value"] * 6,
+                 f"Board worth {value} gold; the reference players out at the same round had {same_round['value']:.0f}.")
+            )
+    elif peers and peers["players"] >= 2 and value < peers["value"] * 0.85:
         gaps.append(
             ((peers["value"] - value) / max(peers["value"], 1) * 6,
              f"Board worth {value} gold, against {peers['value']} for the players who went out at the same time.")

@@ -75,7 +75,7 @@
   <p class="advice">{{ f.advice }}</p>
   <p><b>Goal:</b> {{ f.goal }}.{% if f.checked %} <span class="{{ 'good' if f.hits * 2 >= f.checked else 'bad' }}">Reached in {{ f.hits }} of your last {{ f.checked }} games.</span>{% endif %}</p>
   <div class="strip" aria-label="Last games, oldest first">
-    {% for r in f.games %}<span class="placement {{ 'focus-hit' if r.hit else ('focus-miss' if r.hit is sameas false else 'focus-na') }}" title="Place {{ r.placement }}{% if r.value is not none %} · {{ f.label }}: {{ r.value }}{% endif %}{% if r.hit is none %} · not counted{% endif %}">{{ r.value if r.value is not none and r.hit is not none else '·' }}</span>{% endfor %}
+    {% for r in f.games %}<span class="placement {{ 'focus-hit' if r.hit else ('focus-miss' if r.hit is sameas false else 'focus-na') }}" title="Place {{ r.placement }}{% if r.value is not none %} · {{ f.label }}: {{ r.value }}{% endif %}{% if r.hit is none %} · not counted{% endif %}">{% if r.hit is none or r.value is none %}·{% elif f.metric in ('meta_comp', 'top_comp') %}{{ '✓' if r.hit else '✗' }}{% else %}{{ r.value }}{% endif %}</span>{% endfor %}
   </div>
 </section>
 {% endif %}

@@ -252,4 +252,18 @@
     {% endif %}
   </div>
 </div>
+
+{% if comp.winning_boards %}
+<section class="section">
+  <div class="section-title"><h2>Boards that won</h2><span class="muted">real 1st places with this comp, the most recent first{% if stats.elo %}, {{ stats.elo.label }} games{% endif %}</span></div>
+  {% for wb in comp.winning_boards %}
+  <div class="panel winning-board">
+    <span class="muted small">Level {{ wb.level }}{% if wb.played_at %} · {{ wb.played_at | ms_date }}{% endif %}</span>
+    <div class="board-row">
+      {% for u in wb.units %}{{ unit(u, size="md", stars_n=u.stars, items=u['items'], carry=(comp.carry and u.id == comp.carry.id)) }}{% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
 {% endblock %}

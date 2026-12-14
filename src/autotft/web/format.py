@@ -137,7 +137,15 @@ def place_class(value: float | None) -> str:
     return "weak"
 
 
+def ms_date(value: int | None) -> str:
+    """A game's date from Riot's milliseconds: ``2026-12-14`` (UTC)."""
+    if not value:
+        return ""
+    return datetime.fromtimestamp(int(value) / 1000, timezone.utc).strftime("%Y-%m-%d")
+
+
 FILTERS = {
+    "ms_date": ms_date,
     "percent": percent,
     "placement": placement,
     "delta": delta,
