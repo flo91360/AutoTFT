@@ -27,10 +27,23 @@
   <div class="stat main"><dt>Avg place</dt><dd>{{ place(comp.avg_placement, comp.margin) }}</dd></div>
   <div class="stat"><dt>Top 4</dt><dd>{{ comp.top4_rate | percent }}</dd></div>
   <div class="stat"><dt>Win</dt><dd>{{ comp.win_rate | percent }}</dd></div>
+  {% if comp.risk %}{% set r = comp.risk %}
+  <div class="stat" title="Share of games ended 7th or 8th; 25% is the lobby average">
+    <dt>7th-8th</dt><dd>{{ r.bottom2_rate | percent }}{% if r.style %} <small class="risk-chip {{ r.style }}">{{ {'steady': 'steady, saves LP', 'all-in': 'all-in', 'win': 'plays for 1st'}[r.style] }}</small>{% endif %}</dd>
+  </div>
+  {% endif %}
   <div class="stat"><dt>Games</dt><dd>{{ comp.games | number }}{% if comp.low_sample %} <small class="warn-chip" title="Under 150 games: the margin of error is still wide, so this sheet may move a lot">few</small>{% endif %}</dd></div>
   <div class="stat"><dt>Play rate</dt><dd>{{ comp.play_rate | percent }}</dd></div>
   <div class="stat"><dt>Final level</dt><dd>{{ '%.1f' | format(comp.avg_level) }}{% if comp.level_delta is defined %} <small title="Compared with the other boards that finished at the same place">{{ comp.level_delta | delta }} vs same place</small>{% endif %}</dd></div>
 </dl>
+
+{% if comp.risk %}
+<div class="place-spread" title="How its games spread over the 8 places">
+  {%- set top = comp.risk.placements | max %}
+  {% for share in comp.risk.placements %}<span class="ps-col"><span class="ps-bar p{{ loop.index }}" style="height: {{ ((share / top * 40) if top else 0) | round(0) }}px"></span><span class="ps-label">{{ loop.index }}</span><span class="ps-share">{{ share | percent }}</span></span>{% endfor %}
+</div>
+{% endif %}
+{% if stats and stats.half_life_days %}<p class="muted small">Recent games weigh more: a game {{ stats.half_life_days }} days older than the newest counts half, so the numbers follow the meta as it settles.</p>{% endif %}
 
 {% for h in heroes %}{{ hero_callout(h) }}{% endfor %}
 

@@ -437,7 +437,7 @@ class Store:
         self, set_number: int, *, queue_id: int = RANKED_TFT_QUEUE_ID, patches: Iterable[str] | None = None
     ) -> Iterator[Board]:
         query = (
-            "SELECT b.match_id, b.puuid, b.placement, b.level, m.patch, b.augments, b.units, b.traits "
+            "SELECT b.match_id, b.puuid, b.placement, b.level, m.patch, b.augments, b.units, b.traits, m.game_datetime "
             "FROM boards b JOIN matches m ON m.match_id = b.match_id "
             "WHERE m.kept = 1 AND m.set_number = ? AND m.queue_id = ?"
         )
@@ -448,7 +448,7 @@ class Store:
                 return
             query += f" AND m.patch IN ({','.join('?' * len(patch_list))})"
             params.extend(patch_list)
-        for match_id, puuid, placement, level, patch, augments, units, traits in self.conn.execute(query, params):
+        for match_id, puuid, placement, level, patch, augments, units, traits, played_at in self.conn.execute(query, params):
             yield Board(
                 match_id=match_id,
                 puuid=puuid,
@@ -458,6 +458,7 @@ class Store:
                 augments=tuple(json.loads(augments)),
                 units=tuple(Unit(c, s, tuple(i)) for c, s, i in json.loads(units)),
                 traits=tuple(TraitState(*t) for t in json.loads(traits)),
+                played_at=int(played_at or 0),
             )
 
     def summary(self) -> dict:

@@ -6,7 +6,7 @@ import json
 import math
 import statistics
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,6 +46,7 @@ class StatsOptions:
     key_units_max: int = 4  # one more when it usually holds items too
     low_sample_games: int = 150  # fewer games: shown greyed out
     learn_first: int = 10  # comps in the "learn first" list
+    half_life_days: float = 2.5  # a game this many days older than the newest one counts half (0: all equal)
     cluster: ClusterOptions = ClusterOptions()
 
 
@@ -75,18 +76,70 @@ def tier_for(avg_placement: float, margin: float = 0.0) -> str:
     return "D"
 
 
-def placement_summary(boards: Sequence[Board], total_boards: int, prior_n: float) -> dict:
+Weigh = Callable[[Board], float]
+
+
+def recency_weigh(boards: Sequence[Board], half_life_days: float) -> Weigh | None:
+    """Weights that halve every ``half_life_days`` before the newest game, so the stats follow
+    the meta as it settles during a patch; ``None`` (equal weights) without dates."""
+    newest = max((b.played_at for b in boards), default=0)
+    if half_life_days <= 0 or not newest:
+        return None
+    half_life_ms = half_life_days * 86_400_000
+
+    def weigh(board: Board) -> float:
+        return 0.5 ** ((newest - board.played_at) / half_life_ms) if board.played_at else 1.0
+
+    return weigh
+
+
+def risk_profile(placements: Sequence[int]) -> dict:
+    """How a comp's games spread over the 8 places: regular (few 7th-8th) or all-in (many 1st)."""
+    n = len(placements)
+    shares = [round(sum(1 for p in placements if p == place) / n, 4) if n else 0.0 for place in range(1, 9)]
+    bottom2 = round(sum(1 for p in placements if p >= 7) / n, 4) if n else 0.0
+    win = shares[0]
+    if n < 30:
+        style = None
+    elif bottom2 <= 0.17 and win < 0.15:
+        style = "steady"  # few 7th-8th, few wins: saves LP
+    elif win >= 0.16 and bottom2 >= 0.25:
+        style = "all-in"  # wins often, crashes often
+    elif win >= 0.16:
+        style = "win"
+    else:
+        style = None
+    return {"placements": shares, "bottom2_rate": bottom2, "style": style}
+
+
+def placement_summary(boards: Sequence[Board], total_boards: int, prior_n: float, weigh: Weigh | None = None) -> dict:
+    """Games, average place (pulled toward 4.5 on small samples), its 95% margin, top 4 and win
+    rates. With ``weigh``, recent games count more in the average and the rates; the margin
+    uses the effective number of games."""
     n = len(boards)
     placements = [b.placement for b in boards]
-    total = float(sum(placements))
+    weights = [weigh(b) for b in boards] if weigh else [1.0] * n
+    w_total = sum(weights)
+    n_eff = w_total**2 / sum(w * w for w in weights) if weights and w_total else 0.0
+    # The prior keeps its strength against the weighted games: scale it like them.
+    scale = w_total / n if n else 1.0
+    weighted = sum(w * p for w, p in zip(weights, placements))
+    margin = margin95(placements)
+    if weigh and n >= 2 and n_eff > 0:
+        margin = margin * math.sqrt(n / n_eff)
+
+    def rate(test) -> float:
+        return round(sum(w for w, p in zip(weights, placements) if test(p)) / w_total, 4) if w_total else 0.0
+
     return {
         "games": n,
         "play_rate": round(n / total_boards, 4) if total_boards else 0.0,
-        "avg_placement": round(shrunk_mean(total, n, AVERAGE_PLACEMENT, prior_n), 3),
-        "avg_placement_raw": round(total / n, 3) if n else None,
-        "margin": round(margin95(placements), 3),
-        "top4_rate": round(sum(1 for p in placements if p <= 4) / n, 4) if n else 0.0,
-        "win_rate": round(sum(1 for p in placements if p == 1) / n, 4) if n else 0.0,
+        "avg_placement": round(shrunk_mean(weighted, w_total, AVERAGE_PLACEMENT, prior_n * scale), 3),
+        "avg_placement_raw": round(sum(placements) / n, 3) if n else None,
+        "margin": round(margin, 3),
+        "top4_rate": rate(lambda p: p <= 4),
+        "win_rate": rate(lambda p: p == 1),
+        "risk": risk_profile(placements),
     }
 
 
@@ -266,9 +319,10 @@ def describe_comp(
     options: StatsOptions,
     names: _Names,
     baseline: dict[int, float] | None = None,
+    weigh: Weigh | None = None,
 ) -> dict:
     boards = comp.boards
-    summary = placement_summary(boards, total_boards, options.prior_boards)
+    summary = placement_summary(boards, total_boards, options.prior_boards, weigh)
     comp_avg = summary["avg_placement_raw"] or AVERAGE_PLACEMENT
 
     star_totals: dict[str, list[int]] = defaultdict(list)
@@ -504,7 +558,8 @@ def build_stats(
     names = _Names(gamedata)
     comps, unclassified = cluster_boards(boards, gamedata, options.cluster)
     baseline = level_baseline(boards)
-    described = [describe_comp(c, len(boards), gamedata, options, names, baseline) for c in comps]
+    weigh = recency_weigh(boards, options.half_life_days)
+    described = [describe_comp(c, len(boards), gamedata, options, names, baseline, weigh) for c in comps]
     profiles = item_profiles(boards, gamedata)
     for comp in described:
         comp["early_holder"] = early_holder(comp, profiles, gamedata)
@@ -523,6 +578,7 @@ def build_stats(
         "sources": sources or {},
         "comps": described,
         "learn_first": learn_first,
+        "half_life_days": options.half_life_days if weigh else None,
         "level_baseline": {str(k): round(v, 3) for k, v in sorted(baseline.items())},
         "augments": augment_overview(boards, options, names),
     }

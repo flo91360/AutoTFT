@@ -49,6 +49,7 @@ class Board:
     augments: tuple[str, ...]
     units: tuple[Unit, ...]
     traits: tuple[TraitState, ...]
+    played_at: int = 0  # game_datetime in ms, 0 when unknown
 
     @property
     def unit_ids(self) -> frozenset[str]:

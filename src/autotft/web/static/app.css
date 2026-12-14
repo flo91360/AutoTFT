@@ -803,3 +803,13 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
 .unit.faded { opacity: 0.45; }
 .field.check { flex-direction: row; align-items: flex-start; gap: 8px; }
 .field.check input { margin-top: 3px; }
+
+.risk-chip { font-size: 11px; padding: 1px 6px; border-radius: 8px; border: 1px solid var(--line); white-space: nowrap; }
+.risk-chip.steady { color: var(--good); border-color: var(--good); }
+.risk-chip.all-in { color: var(--bad); border-color: var(--bad); }
+.place-spread { display: flex; align-items: flex-end; gap: 6px; margin: 4px 0 12px; }
+.ps-col { display: flex; flex-direction: column; align-items: center; font-size: 11px; min-width: 30px; }
+.ps-bar { width: 18px; border-radius: 3px 3px 0 0; background: var(--muted); min-height: 2px; }
+.ps-bar.p1, .ps-bar.p2, .ps-bar.p3, .ps-bar.p4 { background: var(--good); }
+.ps-bar.p7, .ps-bar.p8 { background: var(--bad); }
+.ps-share { color: var(--muted); }
