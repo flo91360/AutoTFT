@@ -45,7 +45,8 @@ log = logging.getLogger("autotft")
 
 MY_GAMES_LOCK = threading.Lock()  # the update and the game watcher both write the My games files
 WATCH_EVERY_MINUTES = 3.0
-RAW_PATCHES_KEPT = 2  # the current patch and the previous one keep their raw payloads
+RAW_PATCHES_KEPT = 2
+MIN_COACH_GAMES = 100  # games of the chosen rank before the coach compares with them  # the current patch and the previous one keep their raw payloads
 RANK_RECHECKS = 3  # reads of the rank after a game: Riot's league data can lag behind the match
 
 
@@ -213,8 +214,15 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         lobbies = lobby_tiers(store.player_tiers(gamedata.set_number, patches=patches))
         match_ids = {b.match_id for b in boards}
         bands = elo_bands(lobbies, match_ids, settings.min_tier)
-        # The coach measures your games against Diamond+ games, whatever band the pages show.
-        coach_ids = {m for m in match_ids if at_or_above(lobbies.get(m), COACH_TIER)}
+        # The coach measures your games against the rank you aim for (Diamond+ by default), whatever
+        # band the pages show; with too few such games, against Diamond+, then every game.
+        coach_tier = settings.coach_tier
+        coach_ids = {m for m in match_ids if at_or_above(lobbies.get(m), coach_tier)}
+        if len(coach_ids) < MIN_COACH_GAMES and coach_tier != COACH_TIER:
+            log.info("Only %d %s games: the coach compares with %s", len(coach_ids), band_label(coach_tier),
+                     band_label(COACH_TIER))
+            coach_tier = COACH_TIER
+            coach_ids = {m for m in match_ids if at_or_above(lobbies.get(m), coach_tier)}
         coach_baseline = baselines_from_store(
             store.conn, gamedata.set_number, RANKED_TFT_QUEUE_ID, gamedata, patches, coach_ids or None
         )
@@ -259,6 +267,7 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         stats = build_stats(band_boards, gamedata, patches=patches, options=options, sources={**sources, "min_tier": tier})
         stats["patch_info"] = patch_info
         stats["coach_baseline"] = coach_baseline
+        stats["coach_ref"] = band_label(coach_tier) if coach_ids else "all players"
         stats["elo"] = band_index(bands, tier, default)
         # The early boards only depend on the game data: search them once, link them to each band's comps.
         if early is None:

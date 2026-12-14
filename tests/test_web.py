@@ -133,6 +133,10 @@ def test_settings_page_saves_and_checks_the_key(tmp_path):
     client.post("/settings", data={"api_key": "", "riot_id": "", "my_platform": "kr"})
     assert Settings.from_env(env_file).api_key == "RGAPI-new"
     assert Settings.from_env(env_file).riot_id is None
+    assert Settings.from_env(env_file).coach_tier == "DIAMOND"
+    client.post("/settings", data={"my_platform": "kr", "coach_tier": "master"})
+    assert Settings.from_env(env_file).coach_tier == "MASTER"
+    assert 'value="MASTER" selected' in client.get("/settings").text
     bad = client.post("/settings", data={"riot_id": "NoTag", "my_platform": "euw1"})
     assert bad.status_code == 400 and "Name#TAG" in html.unescape(bad.text)
     other_site = client.post("/settings", data={"api_key": "x"}, headers={"origin": "https://evil.example"})

@@ -46,6 +46,12 @@
           {% for p in platforms %}<option value="{{ p }}" {{ 'selected' if p == settings.my_platform }}>{{ p }}</option>{% endfor %}
         </select>
       </label>
+      <label class="field" title="The coach compares your games with the players of this rank and above. It falls back to Diamond+ until AutoTFT has enough of their games.">
+        <span>Compare my games with</span>
+        <select name="coach_tier">
+          {% for tier, label in coach_tiers %}<option value="{{ tier }}" {{ 'selected' if tier == settings.coach_tier }}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
     </div>
     <div><button class="btn primary" type="submit">Save</button></div>
   </form>

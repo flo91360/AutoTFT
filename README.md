@@ -210,7 +210,9 @@ of the set with the meta: the comp each board matches, your average on it agains
 players, your final level against theirs at the same place, and your carry's items against the
 meta's top 3. The page opens with your key numbers next to the reference they compare to, then
 the coach's tips, worst habit first. `autotft update` refreshes it too. It only reads games that
-are over.
+are over. The coach compares you with Diamond+ players by default; pick the rank you aim for
+(Master+, say) on the Settings page or with `AUTOTFT_COACH_TIER=MASTER`. Until AutoTFT has 100
+games of that rank, it keeps comparing with Diamond+.
 
 AutoTFT keeps every game it has fetched, so the comp table and the game list cover the whole
 set, while the key numbers and the coach read your last 30 games. It also reads your rank and
