@@ -259,7 +259,9 @@ and analyses it at once.
    left, damage, players eliminated, level, game length) is kept in a table of its own. Raw match payloads (about 13 KB a game) are kept only
    for the patches the stats read, the one before, and your own games; older games keep
    their boards and end-of-game fields, so the database stays small.
-4. **Stats** (`autotft stats`): the newest patch is used alone once it has 300 games;
+4. **Stats** (`autotft stats`): skipped when no game, rank or setting changed since the
+   last run (`--force` recomputes anyway); champion traits read from games are kept for the
+   patch until the boards grow by a quarter. The newest patch is used alone once it has 300 games;
    before that the previous patch fills in, and the page says so. Each final board is
    tagged with its main carry (most items) and main trait, frequent pairs become comps,
    and the rest join the closest comp. 7-cost units never count as a carry or in the
