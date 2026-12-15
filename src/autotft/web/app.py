@@ -333,6 +333,9 @@ def create_app(
         stats = stats_or_none(request)
         comp = next((c for c in (stats or {}).get("comps", []) if c["id"] == comp_id), None)
         if comp is None:
+            renamed = next((c for c in (stats or {}).get("comps", []) if comp_id in c.get("also_known_as", ())), None)
+            if renamed is not None:  # the same comp under the id it kept from the last stats
+                return RedirectResponse(f"/comp/{renamed['id']}", status_code=303)
             if request.query_params.get("elo"):  # not played in the elo just picked: show that elo's comps
                 return RedirectResponse("/", status_code=303)
             raise HTTPException(status_code=404, detail="Unknown comp")

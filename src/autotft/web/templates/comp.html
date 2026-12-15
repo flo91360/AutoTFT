@@ -216,18 +216,32 @@
     </section>
     {% endif %}
 
+    {% if comp.builds %}
+    <section class="panel" id="builds">
+      <h2>Builds <span class="muted">its games split by the flex 4-5 cost units and the emblems on the final board</span></h2>
+      <table class="table small">
+        <thead><tr><th>Build</th><th>Games</th><th>Share</th><th>Avg place</th></tr></thead>
+        <tbody>{% for b in comp.builds %}<tr>
+          <td>{% for u in b.units %}{{ champ(u) }}{% endfor %}{% for t in b.emblems %} <span class="chip">{{ t.name }} emblem</span>{% endfor %}</td>
+          <td>{{ b.games }}</td><td>{{ b.share | percent }}</td><td>{{ '%.2f' | format(b.avg_placement) }} {{ gap(b) }}</td></tr>{% endfor %}</tbody>
+      </table>
+      <p class="muted small">Gaps are against the comp's average, with margins from resampling its games. Negative is better; a ? means not sure yet.</p>
+    </section>
+    {% endif %}
+
     {% if comp.traits %}
     <section class="panel">
       <h2>Traits <span class="muted">active on most final boards</span></h2>
       <div class="traits">{% for t in comp.traits %}{{ trait(t, count=t.units, active=True, title=('active in %d%% of the boards' | format(t.frequency * 100))) }}{% endfor %}</div>
-      {% set split = comp.traits | selectattr('tiers') | list %}{% set emblems = comp.traits | selectattr('emblem') | list %}
-      {% if split or emblems %}
+      {% set split = comp.traits | selectattr('tiers') | list %}{% set emblems = comp.traits | selectattr('emblem') | list %}{% set boosts = comp.traits | selectattr('boost') | list %}
+      {% if split or emblems or boosts %}
       <table class="tier-split small">
-        <thead><tr><th>Trait</th><th>By tier <span class="muted">share of games · gap to the comp's average</span></th><th>With an emblem</th></tr></thead>
-        <tbody>{% for t in comp.traits if t.tiers or t.emblem %}
+        <thead><tr><th>Trait</th><th>By tier <span class="muted">share of games · gap to the comp's average</span></th><th>With an emblem</th><th title="Counted above the champions that carry it, with no emblem: an augment such as a Heart">Augment boost</th></tr></thead>
+        <tbody>{% for t in comp.traits if t.tiers or t.emblem or t.boost %}
           <tr><td>{{ t.name }}</td>
             <td>{% for r in t.tiers %}<span class="tier-cell">{{ r.units }} <span class="muted">{{ r.share | percent }}</span> {{ gap(r) }}</span>{% else %}<span class="muted">one tier only</span>{% endfor %}</td>
-            <td>{% if t.emblem %}<span class="muted">{{ t.emblem.share | percent }}</span> {{ gap(t.emblem) }}{% else %}<span class="muted">–</span>{% endif %}</td></tr>
+            <td>{% if t.emblem %}<span class="muted">{{ t.emblem.share | percent }}</span> {{ gap(t.emblem) }}{% else %}<span class="muted">–</span>{% endif %}</td>
+            <td>{% if t.boost %}<span class="muted">{{ t.boost.share | percent }}</span> {{ gap(t.boost) }}{% else %}<span class="muted">–</span>{% endif %}</td></tr>
         {% endfor %}</tbody>
       </table>
       <p class="muted small">Negative is better. A ? means the 95% margin still reaches 0: not sure yet.</p>

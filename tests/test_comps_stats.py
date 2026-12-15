@@ -375,9 +375,10 @@ def test_item_impact_star_value_and_trait_tiers(gamedata):
 
     split = trait_tiers(boards, "TFT19_Pentakill", 3.6, 0, gamedata)
     assert [t["units"] for t in split["tiers"]] == [2, 3]
-    # Both champions are Pentakill in the test data: 3 counted on a 2-unit board is an emblem.
-    assert gamedata.champion_traits("TFT19_Karthus") and split["emblem"] is not None
-    assert split["emblem"]["games"] == 10 and split["emblem"]["delta"] > 0
+    # Both champions are Pentakill in the test data: 3 counted on a 2-unit board, with no
+    # emblem held, is an augment boost (a Heart).
+    assert gamedata.champion_traits("TFT19_Karthus") and split["emblem"] is None
+    assert split["boost"]["games"] == 10 and split["boost"]["delta"] > 0
 
 
 def test_fitted_prior_contest_special_items_and_trend(gamedata):
@@ -440,3 +441,62 @@ def test_elo_split_compares_master_lobbies_with_lower_ones(gamedata):
     rigged = elo_split(good_high, lobby_of, 4.5, 5)
     assert rigged["sure"] and rigged["verdict"] == "better high up"
     assert elo_split(boards[:5], lobby_of, 4.5, 5) is None
+
+
+def test_trait_boosts_tell_emblems_from_augments_and_set_rules():
+    from autotft.gamedata.models import Champion, GameData, Item, Trait
+    from autotft.meta.boards import Board, TraitState, Unit
+    from autotft.meta.boosts import emblem_traits, mechanic_traits, trait_boost
+    from autotft.meta.stats import build_stats
+
+    gd = GameData(
+        set_number=19,
+        set_name="Test",
+        set_mutator="TFTSet19",
+        champions={
+            "A": Champion("A", "A", 1, ("Slayer", "Collab")),
+            "B": Champion("B", "B", 1, ("Slayer",)),
+            "C": Champion("C", "C", 1, ("Guard",)),
+        },
+        traits={"Slayer": Trait("Slayer", "Slayer"), "Collab": Trait("Collab", "Collab"), "Guard": Trait("Guard", "Guard")},
+        items={"Slayer_Emblem": Item("Slayer_Emblem", "Slayer Emblem", kind="emblem"), "X_Emblem": Item("X_Emblem", "Guard Emblem", kind="emblem")},
+    )
+    assert emblem_traits(gd) == {"Slayer_Emblem": "Slayer", "X_Emblem": "Guard"}
+
+    def board(i, slayer, collab, items=(), placement=4):
+        units = (Unit("A", 2), Unit("A", 1), Unit("B", 2), Unit("C", 2, tuple(items)))
+        traits = (TraitState("Slayer", slayer, 1, 1, 2), TraitState("Collab", collab, 1, 1, 1), TraitState("Guard", 1, 0, 0, 1))
+        return Board(f"M{i}", "p", placement, 8, "x", (), units, traits)
+
+    emblems = emblem_traits(gd)
+    plain = board(0, 2, 2)  # two copies of A count once
+    assert trait_boost(plain, plain.traits[0], gd, emblems) is None
+    held = board(1, 3, 2, ("Slayer_Emblem",))
+    assert trait_boost(held, held.traits[0], gd, emblems) == "emblem"
+    heart = board(2, 3, 2)
+    assert trait_boost(heart, heart.traits[0], gd, emblems) == "extra"
+
+    # Collab counts one more than its champions on every board: a set rule, not an augment.
+    boards = [board(i, 3 if i % 3 == 0 else 2, 2, placement=1 + i % 2 if i % 3 == 0 else 5 + i % 3) for i in range(60)]
+    assert mechanic_traits(boards, gd) == frozenset({"Collab"})
+    stats = build_stats(boards, gd)
+    assert stats["trait_mechanics"] == ["Collab"]
+    rows = {(r["trait"], r["kind"]): r for r in stats["trait_boosts"]}
+    assert ("Collab", "extra") not in rows
+    slayer = rows[("Slayer", "extra")]
+    assert slayer["games"] == 20 and slayer["delta"] < 0
+
+
+def test_bootstrap_margins_count_the_comps_own_uncertainty():
+    from autotft.meta.stats import comp_average, place_versus
+
+    comp = [1, 8, 2, 7, 3, 6, 4, 5] * 3
+    subset = [1, 2, 1, 3, 2, 1, 2, 3]
+    simple = place_versus(subset, sum(comp) / len(comp), 0)
+    boot = place_versus(subset, comp_average(comp), 0)
+    assert boot["delta"] == simple["delta"]
+    assert boot["margin"] >= simple["margin"]
+    assert place_versus(subset, comp_average(comp), 0) == boot  # same games, same margin
+    # A comp read from very few games: its average is unsure, so the gap is too.
+    few = place_versus(subset, comp_average([1, 8, 2, 7]), 0)
+    assert few["margin"] > simple["margin"]
