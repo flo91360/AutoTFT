@@ -70,6 +70,19 @@
       <span>Start AutoTFT with Windows, hidden, with an icon in the notification area: the meta and your games stay up to date without opening it.</span>
     </label>
     {% endif %}
+    <label class="field check">
+      <input type="checkbox" name="lan_access" {{ 'checked' if settings.lan_access }}>
+      <span>Open AutoTFT from my phone on the same Wi-Fi. A phone needs the secret link below once; Settings stay on this computer.
+      Restart AutoTFT after turning it on or off (Windows may ask to allow it on private networks).</span>
+    </label>
+    {% if settings.lan_access %}{% set link = phone_link(request.url.port) %}
+    <div class="notice small">
+      {% if link %}Phone link: <code class="phone-link">{{ link }}</code>
+      <span class="muted">Keep it to yourself: anyone on your Wi-Fi with it can read your pages.</span>
+      {% else %}No local network found: connect this computer to your Wi-Fi to get the phone link.{% endif %}
+      <label class="check small"><input type="checkbox" name="lan_new_code"> New link (the old one stops working)</label>
+    </div>
+    {% endif %}
     <div><button class="btn primary" type="submit">Save</button></div>
   </form>
 

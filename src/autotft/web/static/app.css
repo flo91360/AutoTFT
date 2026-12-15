@@ -923,3 +923,13 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
 .compare-table th:first-child { width: 150px; text-align: left; color: var(--muted, #8a98a8); font-weight: 500; }
 .compare-table td, .compare-table th { padding: 8px 10px; border-bottom: 1px solid var(--line, #263241); vertical-align: middle; }
 .compare-table td.good { background: rgba(80, 180, 120, .08); }
+
+/* Basics page. */
+.plans-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.plan-card { display: flex; flex-direction: column; gap: 6px; }
+.plan-card h3 { margin: 0; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+
+/* Meta quiz. */
+.quiz-card h2 { font-size: 18px; margin: 4px 0 12px; }
+.quiz-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.quiz-choices .btn { justify-content: flex-start; text-align: left; white-space: normal; padding: 10px 12px; }

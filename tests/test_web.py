@@ -297,3 +297,16 @@ def test_compare_two_comps(client):
     assert page.count('class="compare-table"') == 1 and "Pentakill Karthus" in page and "K/DA Ahri" in page
     assert "Pick a second comp" in text(client.get("/compare?a=pentakill-karthus"))
     assert 'href="/compare?a=pentakill-karthus"' in text(client.get("/comp/pentakill-karthus"))
+
+
+def test_basics_page(client):
+    from autotft.fundamentals import levels_by_stage, stage_of
+
+    page = text(client.get("/"))
+    assert 'href="/basics"' in page
+    page = text(client.get("/basics"))
+    assert "Interest" in page and "+5" in page and "Level plans" in page and "Fast 9" in page
+    assert [stage_of(r) for r in (1, 4, 5, 11, 12, 19)] == [1, 1, 2, 2, 3, 4]
+    rows = levels_by_stage({"12": {"boards": 4, "level": 6.0, "value": 30}, "13": {"boards": 6, "level": 7.0, "value": 40},
+                            "30": {"boards": 2, "level": 8.0, "value": 70}})
+    assert rows == [{"stage": 3, "boards": 10, "level": 6.6, "value": 36}]  # stage 5 has too few players

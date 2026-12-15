@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}AutoTFT · Meta quiz{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Meta quiz</h1>
+    <p class="sub">A few questions a day on this patch's comps: items, early holder, tier, levels. A right answer comes back
+    in 1, 3, 7 then 14 days; a wrong one comes back today.</p>
+  </div>
+</header>
+<p class="muted small">{{ summary.learned }} of {{ summary.total }} questions learned · {{ summary.due }} to do today · {{ summary.seen }} seen</p>
+
+{% if answered %}
+<section class="panel quiz-card">
+  <p class="muted small">{{ answered.kind }}</p>
+  <h2>{{ answered.prompt }}</h2>
+  <p class="notice {{ 'good' if right else 'bad' }}">{% if right %}Right.{% else %}Not quite: you said {{ given or 'nothing' }}.{% endif %}
+    The answer is <b>{{ answered.answer }}</b>.</p>
+  {% if answered.explain %}<p class="small">{{ answered.explain }}</p>{% endif %}
+  <p><a class="btn primary" href="/quiz">Next question</a> <a class="btn ghost small" href="/comp/{{ answered.comp }}">Open the comp</a></p>
+</section>
+{% elif question %}
+<section class="panel quiz-card">
+  <p class="muted small">{{ question.kind }}</p>
+  <h2>{{ question.prompt }}</h2>
+  <form method="post" action="/quiz" class="quiz-choices">
+    <input type="hidden" name="q" value="{{ question.id }}">
+    {% for choice in question.choices %}<button class="btn" type="submit" name="given" value="{{ choice }}">{{ choice }}</button>{% endfor %}
+  </form>
+</section>
+{% elif summary.total %}
+<section class="panel"><h2>Done for today</h2><p class="muted">Every question is learned or not due yet. Come back tomorrow, or after the next patch.</p></section>
+{% else %}
+<section class="panel"><p class="muted">No question yet: the quiz needs comps with enough games.</p></section>
+{% endif %}
+{% endblock %}

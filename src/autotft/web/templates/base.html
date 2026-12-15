@@ -24,6 +24,9 @@
     {%- if stats %}
     <a href="/sheet" {% if page == 'sheet' %}aria-current="page"{% endif %} title="Your comps on one page, and what the patch changed">Revision</a>
     {%- endif %}
+    {%- if stats %}
+    <a href="/basics" {% if page == 'basics' %}aria-current="page"{% endif %} title="Economy and levels: interest, the level by stage, the level plans">Basics</a>
+    {%- endif %}
     {%- if reference_players() %}
     <a href="/refs" {% if page == 'refs' %}aria-current="page"{% endif %}>References</a>
     {%- endif %}
