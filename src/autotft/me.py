@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import statistics
+import threading
 from collections import defaultdict
 from collections.abc import Sequence
 from datetime import datetime, timezone
@@ -33,6 +34,10 @@ RECENT_GAMES = 30  # the summary and the coach read your latest games: habits ch
 PAGE_SIZE = 50  # match ids per request when walking back through your history
 MAX_HISTORY = 1000  # games kept, at most
 RANKED_QUEUE = "RANKED_TFT"
+# Bump when the saved report changes shape: an older report is rebuilt from the local games, the page
+# never renders a report its template does not know.
+REPORT_VERSION = 2
+MY_GAMES_LOCK = threading.Lock()  # the update, the game watcher and the page all write the My games files
 MIN_COMP_GAMES = 2  # games on one comp before saying anything about it
 WEAK_GAP = 0.75  # places worse than the meta on a comp before calling it out
 
@@ -309,6 +314,7 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
     if not plan or plan.get("week") != week_of(now) or not plan.get("comps"):
         plan = make_week_plan(comps_report, stats, summary, now)
     return {
+        "version": REPORT_VERSION,
         "riot_id": my_games.get("riot_id"),
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "set_number": stats.get("set_number"),
@@ -593,3 +599,34 @@ def save_me(report: dict, path: Path) -> None:
 
 def load_me(path: Path) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+def rebuild_me(my_games: dict, stats: dict, gamedata: GameData | None, me_path: Path, cache_path: Path) -> dict:
+    """Analyse the cached games again (no API call), keep the week's plan, and save the report."""
+    report = analyze_my_games(my_games, stats, gamedata)
+    if my_games.get("week_plan") != report["week_plan"]:  # the week's plan stays the same all week
+        my_games["week_plan"] = report["week_plan"]
+        save_json(my_games, cache_path)
+    save_me(report, me_path)
+    return report
+
+
+def current_me(me_path: Path, cache_path: Path, stats: dict | None, gamedata: GameData | None) -> dict | None:
+    """The saved report, rebuilt from the cached games when an older AutoTFT wrote it.
+
+    A report from an older version lacks fields the page reads; with no games or stats to rebuild it from,
+    it is dropped rather than shown half-filled.
+    """
+    report = load_me(me_path)
+    if report is None or report.get("version") == REPORT_VERSION:
+        return report
+    with MY_GAMES_LOCK:
+        report = load_me(me_path)  # the watcher may have just rebuilt it
+        if report is None or report.get("version") == REPORT_VERSION:
+            return report
+        cache = load_cache(cache_path)
+        if stats is None or not cache.get("matches"):
+            log.warning("My games: the saved report is from an older AutoTFT and no games are cached to rebuild it")
+            return None
+        log.info("My games: rebuilding the report saved by an older AutoTFT")
+        return rebuild_me(cache, stats, gamedata, me_path, cache_path)
