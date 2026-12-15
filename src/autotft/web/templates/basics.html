@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_macros.html" import comp_link %}
+{% block title %}AutoTFT · Basics{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Basics</h1>
+    <p class="sub">Economy and levels, a static reference to read before your games, next to the comps' level plans.
+    To learn the patch itself, try the <a href="/quiz">meta quiz</a>.</p>
+  </div>
+</header>
+
+<div class="grid-2">
+<section class="panel">
+  <h2>Interest <span class="muted">gold kept at the end of a round</span></h2>
+  <table class="tier-split small">
+    <thead><tr><th>Gold banked</th>{% for gold, _ in interest %}<th>{{ gold }}{{ '+' if loop.last }}</th>{% endfor %}</tr></thead>
+    <tbody><tr><td>Interest</td>{% for _, n in interest %}<td><b>+{{ n }}</b></td>{% endfor %}</tr></tbody>
+  </table>
+  <ul class="small">
+    <li>Each 10 gold banked pays 1 gold a round, up to 5 at 50: rolling below a multiple of 10 costs a gold every round after.</li>
+    <li>A win or loss streak adds gold too: keep a streak going while it lasts, rather than breaking it with a half board.
+      The exact streak gold changes with sets: the game's tooltip shows it.</li>
+    <li>Fast 8 and fast 9 comps keep 50 gold and level; reroll comps roll above 50 at their level until the carry is 3-star.</li>
+  </ul>
+</section>
+
+<section class="panel">
+  <h2>Level by stage <span class="muted">players {{ stats.coach_ref if stats and stats.coach_ref else 'of the reference rank' }} who went out in each stage</span></h2>
+  {% if stages %}
+  <table class="data-table small">
+    <thead><tr><th>Stage</th><th class="num">Level</th><th class="num">Board value</th><th class="num">Players</th></tr></thead>
+    <tbody>{% for s in stages %}<tr><td>Stage {{ s.stage }}</td><td class="num"><b>{{ s.level }}</b></td><td class="num">{{ s.value }} gold</td><td class="num muted">{{ s.boards | number }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <p class="muted small">Measured on finished games: the level and the gold in units of the players at the moment they went out. Those who live longer usually level faster, so treat it as the floor of a stage.</p>
+  {% else %}
+  <p class="muted">Not enough finished games with their elimination round yet.</p>
+  {% endif %}
+</section>
+</div>
+
+<section class="panel">
+  <h2>Level plans <span class="muted">how each style plays, and the comps that use it, best first</span></h2>
+  <div class="plans-grid">
+  {% for p in plans %}
+    <div class="plan-card">
+      <h3><span class="plan-badge plan-{{ 'standard' if p.key == 'fast8' else p.key }}">{{ p.label }}</span> <a class="small" href="/?style={{ p.key }}">{{ p.count }} comp{{ 's' if p.count != 1 }}</a></h3>
+      {% if p.detail %}<p class="small">{{ p.detail }}</p>{% endif %}
+      {% for c in p.comps %}{{ comp_link(c) }}{% else %}<p class="muted small">No comp plays it in these games.</p>{% endfor %}
+    </div>
+  {% endfor %}
+  </div>
+</section>
+{% endblock %}

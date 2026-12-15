@@ -704,7 +704,10 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
     watch = make_game_watch(settings, args.watch_every) if args.watch_every > 0 else None
     if watch is not None:
         watch.start()
-    url = f"http://{args.host}:{args.port}/"
+    from autotft.lan import bind_host
+
+    args.host = args.host or bind_host(settings)
+    url = f"http://{'127.0.0.1' if args.host == '0.0.0.0' else args.host}:{args.port}/"
     if args.open:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
     print(f"AutoTFT running at {url} (Ctrl+C to stop)")
@@ -765,7 +768,8 @@ def build_parser() -> argparse.ArgumentParser:
     planner_parser.set_defaults(func=cmd_planner)
 
     serve_parser = sub.add_parser("serve", help="Run the web app")
-    serve_parser.add_argument("--host", default="127.0.0.1")
+    serve_parser.add_argument("--host", default=None,
+                              help="Address to listen on (default: this computer only; the local network too with phone access on)")
     serve_parser.add_argument("--port", type=int, default=8765)
     serve_parser.add_argument("--open", action="store_true", help="Open the page in the browser")
     serve_parser.add_argument(

@@ -140,7 +140,12 @@ def main(argv: list[str] | None = None) -> int:
 
     import uvicorn
 
-    server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=args.port, log_level="warning", log_config=None))
+    from autotft.lan import bind_host
+
+    host = bind_host(settings)  # the local network too when phone access is on (behind its secret link)
+    if host != HOST:
+        print("Phone access is on: open the link on the Settings page from your phone, on the same Wi-Fi.")
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=args.port, log_level="warning", log_config=None))
 
     def quit_app() -> None:
         server.should_exit = True

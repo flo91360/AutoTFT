@@ -98,6 +98,8 @@ class Settings:
     reference_players: tuple[str, ...] = ()
     # The settings file this came from; the Settings page writes to it.
     env_file: Path | None = None
+    lan_access: bool = False  # open from a phone on the same Wi-Fi, behind lan_token (see autotft.lan)
+    lan_token: str | None = None
     key_in_store: bool = False  # the key lives in the Windows Credential Manager (see autotft.keystore)
 
     @property
@@ -143,6 +145,11 @@ class Settings:
     def unlocks_path(self) -> Path:
         """The quests that unlock the locked champions, read from Data Dragon."""
         return self.data_dir / "unlocks.json"
+
+    @property
+    def quiz_path(self) -> Path:
+        """Your answers to the meta quiz, for spaced repetition."""
+        return self.data_dir / "quiz.json"
 
     @property
     def favorites_path(self) -> Path:
@@ -193,6 +200,8 @@ class Settings:
             settings.reference_players = parse_reference_players(refs)
         if (coach_tier := (get("AUTOTFT_COACH_TIER") or "").strip().upper()) in TIER_ORDER:
             settings.coach_tier = coach_tier
+        settings.lan_access = (get("AUTOTFT_LAN_ACCESS") or "").strip() == "1"
+        settings.lan_token = get("AUTOTFT_LAN_TOKEN")
         return settings
 
 

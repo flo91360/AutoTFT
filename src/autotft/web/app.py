@@ -10,12 +10,12 @@ import re
 
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -27,6 +27,8 @@ from autotft.journal import STREAKS, augment_label, journal_stats, load_journal,
 from autotft.meta.boards import parse_participant
 from autotft.meta.comps import match_comp
 from autotft.references import load_references
+from autotft import lan, quiz
+from autotft.fundamentals import INTEREST, level_plans, levels_by_stage
 from autotft.favorites import STYLES, comp_style, load_favorites, toggle_favorite
 from autotft.review import patch_review, trusted_comps
 from autotft.me import RiotIdError, current_me, level_reference, load_cache, lobby_rank, split_riot_id
@@ -213,6 +215,15 @@ def create_app(
     templates.env.globals["has_gamedata"] = lambda: settings.gamedata_path.is_file()
     templates.env.globals["reference_players"] = lambda: settings.reference_players
 
+    def phone_link(port: int | None) -> str | None:
+        """The link a phone on the same Wi-Fi opens once, with the access code."""
+        address = lan.lan_address()
+        if not (settings.lan_access and settings.lan_token and address):
+            return None
+        return f"http://{address}:{port or 8765}/?key={settings.lan_token}"
+
+    templates.env.globals["phone_link"] = phone_link
+
     def augment_source(stats: dict | None, gamedata: GameData | None) -> dict | None:
         """The augment tiers or win rates of the tier list: the saved ones (for the set being played),
         or AutoTFT's own if Riot's games list augments."""
@@ -228,6 +239,26 @@ def create_app(
         if path is None or not path.is_file():
             path = settings.stats_path
         return mark_unlocks(load_stats(path))
+
+    @app.middleware("http")
+    async def phone_access(request: Request, call_next):
+        """Another device gets in only with the secret link, and never to Settings (see autotft.lan)."""
+        if lan.is_local(request.client.host if request.client else None):
+            return await call_next(request)
+        if not (settings.lan_access and settings.lan_token):
+            return PlainTextResponse("AutoTFT opens on this computer only.", status_code=403)
+        if request.url.path.startswith(lan.LOCAL_ONLY):
+            return PlainTextResponse("Settings open on the computer that runs AutoTFT only.", status_code=403)
+        given = request.query_params.get("key")
+        if lan.token_ok(given, settings.lan_token):
+            response = RedirectResponse(request.url.path, status_code=303)
+            response.set_cookie(lan.COOKIE, settings.lan_token, max_age=COOKIE_AGE, httponly=True, samesite="strict")
+            return response
+        if not lan.token_ok(request.cookies.get(lan.COOKIE), settings.lan_token):
+            return PlainTextResponse(
+                "Open the phone link shown on AutoTFT's Settings page, on the computer that runs it.", status_code=401
+            )
+        return await call_next(request)
 
     @app.middleware("http")
     async def remember_elo(request: Request, call_next):
@@ -536,6 +567,61 @@ def create_app(
             },
         )
 
+    def quiz_questions(request: Request) -> tuple[dict | None, list[dict]]:
+        stats = stats_or_none(request)
+        return stats, quiz.questions(stats, name=game_text)
+
+    @app.get("/quiz", response_class=HTMLResponse)
+    def quiz_page(request: Request, q: str = "", given: str = "") -> HTMLResponse:
+        """One question at a time; after an answer, the right one and why."""
+        stats, all_questions = quiz_questions(request)
+        progress = quiz.load_progress(settings.quiz_path)
+        answered = next((x for x in all_questions if x["id"] == q), None) if q else None
+        todo = quiz.due(all_questions, progress)
+        current = None if answered else (todo[0] if todo else None)
+        return templates.TemplateResponse(
+            request,
+            "quiz.html",
+            {
+                "stats": stats,
+                "question": current,
+                "answered": answered,
+                "given": given,
+                "right": answered is not None and given == answered["answer"],
+                "summary": quiz.summary(all_questions, progress),
+                "page": "quiz",
+            },
+        )
+
+    @app.post("/quiz")
+    async def quiz_answer(request: Request):
+        if not _same_origin(request):
+            raise HTTPException(status_code=403, detail="Form posted from another site")
+        form = {k: v[0] for k, v in parse_qs((await request.body()).decode("utf-8")).items()}
+        _, all_questions = quiz_questions(request)
+        question = next((x for x in all_questions if x["id"] == form.get("q")), None)
+        if question is None:
+            return RedirectResponse("/quiz", status_code=303)
+        given = form.get("given", "")
+        quiz.record_answer(settings.quiz_path, question, given)
+        return RedirectResponse(f"/quiz?{urlencode({'q': question['id'], 'given': given})}", status_code=303)
+
+    @app.get("/basics", response_class=HTMLResponse)
+    def basics(request: Request) -> HTMLResponse:
+        """Economy and levels: interest, the level the field reaches by stage, the level plans."""
+        stats = stats_or_none(request)
+        return templates.TemplateResponse(
+            request,
+            "basics.html",
+            {
+                "stats": stats,
+                "interest": INTEREST,
+                "stages": levels_by_stage((stats or {}).get("round_baseline")),
+                "plans": level_plans((stats or {}).get("comps", [])),
+                "page": "basics",
+            },
+        )
+
     @app.get("/compare", response_class=HTMLResponse)
     def compare(request: Request, a: str = "", b: str = "") -> HTMLResponse:
         """Two comps side by side: place, risk, levels, board, builds and the units they share."""
@@ -684,6 +770,16 @@ def create_app(
                 "AUTOTFT_STATS_REGION": region,
             },
         )
+        lan_on = form.get("lan_access") == "on"
+        if lan_on and not settings.lan_token:
+            settings.lan_token = lan.new_token()
+        if form.get("lan_new_code") == "on" and settings.lan_token:
+            settings.lan_token = lan.new_token()  # a lost phone or a shared link: the old link stops working
+        save_dotenv(
+            settings.env_file or Path(".env"),
+            {"AUTOTFT_LAN_ACCESS": "1" if lan_on else None, "AUTOTFT_LAN_TOKEN": settings.lan_token},
+        )
+        settings.lan_access = lan_on
         if winstart.available():
             winstart.set_enabled(form.get("start_with_windows") == "on")
         settings.coach_tier = coach_tier

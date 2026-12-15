@@ -180,6 +180,15 @@ the units they share). Each comp also shows how it does in Master+ lobbies again
 and My games shows the average rank of each game's lobby (the other players' rank, read after
 the game) and your results in stronger against weaker lobbies.
 
+**Basics** puts the economy and levels in one place: interest, the level the field reaches by
+stage (measured on finished games) and the level plans with their comps. The **meta quiz**
+(`/quiz`) asks a few questions a day on the patch (a carry's items, the early holder, a comp's
+tier and level plan) and brings each one back in 1, 3, 7 then 14 days.
+
+To read AutoTFT on your phone, tick **Open AutoTFT from my phone** in Settings and restart it:
+it then listens on your local network too, and a phone opens the secret link shown in Settings
+once. Without that link another device gets nothing, and Settings never open from it.
+
 The tier list filters comps by style (reroll, fast 8, fast 9) and shows the comps you star
 first. **Second screen** on a comp sheet opens that comp alone on a compact page (`/focus`):
 board, items, early holder and level plan, a static reference to read between rounds. Champion,
