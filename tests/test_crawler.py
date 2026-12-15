@@ -175,3 +175,14 @@ def test_lobby_ranks_are_read_until_each_game_has_enough():
         assert len(set(asked)) == len(asked)
         tiers = {t for _, t in store.player_tiers(ranked[0]["info"]["tft_set_number"])}
         assert tiers == {"PLATINUM"}
+
+
+def test_servers_of_one_region_share_its_budget():
+    from autotft.riot.crawler import CrawlOptions, platform_options
+
+    options = CrawlOptions(platforms=("euw1", "eun1", "kr"), players_per_platform=300, max_new_matches_per_platform=900)
+    split = platform_options(options)
+    assert split["euw1"].players_per_platform == 200 and split["eun1"].players_per_platform == 100
+    assert split["euw1"].max_new_matches_per_platform + split["eun1"].max_new_matches_per_platform == 900
+    assert split["kr"].players_per_platform == 300 and split["kr"].max_new_matches_per_platform == 900  # alone in Asia
+    assert platform_options(CrawlOptions(platforms=("euw1",), players_per_platform=50))["euw1"].players_per_platform == 50

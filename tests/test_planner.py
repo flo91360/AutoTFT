@@ -62,3 +62,35 @@ def test_rejects_bad_codes(gamedata):
         decode_team("hello", gamedata)
     with pytest.raises(PlannerCodeError):
         decode_team("01" + "00" * 10 + "TFTSet18", gamedata)
+
+
+def test_planner_indexes_from_metatft_when_communitydragon_has_none(gamedata):
+    import httpx
+    from dataclasses import replace
+
+    from autotft.cli import add_planner_codes
+    from autotft.meta.metatft import parse_planner_codes
+
+    lookup = {"units": [
+        {"apiName": "TFT19_Ahri", "code": "3e9", "codeValue": 1001, "assetNames": ["DA_Ahri19"]},
+        {"apiName": "TFT19_Karthus", "code": "3ea"},  # hex only
+        {"apiName": "TFT_TrainingDummy", "code": None},
+    ]}
+    assert parse_planner_codes(lookup) == {"TFT19_Ahri": 1001, "DA_Ahri19": 1001, "TFT19_Karthus": 1002}
+
+    bare = replace(gamedata, champions={k: replace(c, planner_code=None) for k, c in gamedata.champions.items()})
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json=lookup)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        filled = add_planner_codes(bare, client)
+    assert calls == ["https://data.metatft.com/lookups/TFTSet19_latest_en_us.json"]
+    assert filled.champions["TFT19_Ahri"].planner_code == 1001 and filled.champions["TFT19_Kayle"].planner_code is None
+    assert encode_team(["TFT19_Ahri", "TFT19_Karthus"], filled) == "023e93ea" + "000" * 8 + "TFTSet19"
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert add_planner_codes(gamedata, client) is gamedata  # CommunityDragon's indexes stay
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503))) as client:
+        assert add_planner_codes(bare, client) is bare

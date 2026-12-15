@@ -134,6 +134,33 @@ def parse_lookup(payload: dict) -> dict[str, dict]:
     return found
 
 
+def parse_planner_codes(payload: dict) -> dict[str, int]:
+    """Team Planner indexes from MetaTFT's lookup: ``{champion api name: index}``. MetaTFT reads
+    them from the game files (``codeValue``, 1001 and up since Set 18), before CommunityDragon."""
+    codes: dict[str, int] = {}
+    for unit in payload.get("units") or []:
+        if not isinstance(unit, dict) or not unit.get("apiName"):
+            continue
+        value = unit.get("codeValue")
+        if not isinstance(value, int) and isinstance(unit.get("code"), str):
+            try:
+                value = int(unit["code"], 16)
+            except ValueError:
+                value = None
+        if isinstance(value, int) and 0 < value <= 0xFFF:
+            codes[unit["apiName"]] = value
+            for alias in unit.get("assetNames") or []:
+                if isinstance(alias, str):
+                    codes.setdefault(alias, value)
+    return codes
+
+
+def fetch_planner_codes(client: httpx.Client, set_key: str) -> dict[str, int]:
+    response = client.get(LOOKUP_URL.format(set_key=set_key, language="en_us"), headers=HEADERS)
+    response.raise_for_status()
+    return parse_planner_codes(response.json())
+
+
 def _lookup(client: httpx.Client, set_key: str, language: str) -> dict[str, dict]:
     """MetaTFT's details of each augment, in ``language`` (``en_us``, ``fr_fr``...); empty when
     they cannot be read, since they only add to the tiers."""

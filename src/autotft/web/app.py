@@ -44,6 +44,8 @@ from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
 from autotft.riot.routing import PLATFORM_TO_REGION
 from autotft.gamedata.unlocks import load_unlocks
 from autotft.riot.usage import usage_report
+from autotft.sources import load_sources
+from autotft.sources import problems as source_problems
 from autotft.store import Store
 from autotft.updater import AutoUpdater, read_status
 from autotft.web.format import FILTERS, fresh
@@ -223,6 +225,7 @@ def create_app(
         return f"http://{address}:{port or 8765}/?key={settings.lan_token}"
 
     templates.env.globals["phone_link"] = phone_link
+    templates.env.globals["source_problems"] = lambda: source_problems(settings.sources_path)
 
     def augment_source(stats: dict | None, gamedata: GameData | None) -> dict | None:
         """The augment tiers or win rates of the tier list: the saved ones (for the set being played),
@@ -561,6 +564,7 @@ def create_app(
             {
                 "stats": stats,
                 "usage": usage_report(settings.api_usage_path),
+                "sources": load_sources(settings.sources_path),
                 "daily": daily,
                 "summary": summary,
                 "page": "data",

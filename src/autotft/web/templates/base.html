@@ -81,6 +81,10 @@
 {% if upd.state == 'error' and upd.error %}
 <div class="banner error" role="alert">Last update failed: {{ upd.error }} <a href="/settings">Open Settings</a></div>
 {% endif %}
+{% set down = source_problems() %}{% if down %}
+<div class="banner info sources-down" role="status"><strong>{{ down | map(attribute='source') | join(', ') }}</strong> did not answer as expected at today's check:
+  AutoTFT keeps its last good data. <a href="/data#sources">Details</a></div>
+{% endif %}
 {% if stats and stats.patch_info and stats.patches | length > 1 %}
 <div class="banner info">
   <strong>New patch {{ stats.patch_info.current }}</strong>{% if stats.patch_info.started_at %} (since {{ stats.patch_info.started_at | when }}){% endif %}:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 from autotft.config import APEX_TIERS, DEFAULT_PLATFORMS, RANKED_TFT_QUEUE_ID, tiers_at_or_above
@@ -248,10 +248,36 @@ async def crawl_platform(client: RiotClient, store: Store, platform: str, option
     return report
 
 
+# Servers that share a region share its budget: match data comes from the region's host, so
+# EUNE takes a third of what EUW alone would read, and EUW keeps the rest.
+PLATFORM_WEIGHT = {"eun1": 1}
+DEFAULT_WEIGHT = 2
+
+
+def platform_options(options: CrawlOptions) -> dict[str, CrawlOptions]:
+    """Each platform's players and new matches: a region's budget split between its servers."""
+    by_region: dict[str, list[str]] = {}
+    for platform in options.platforms:
+        by_region.setdefault(region_for(platform), []).append(platform)
+    out: dict[str, CrawlOptions] = {}
+    for platforms in by_region.values():
+        total = sum(PLATFORM_WEIGHT.get(p, DEFAULT_WEIGHT) for p in platforms)
+        for platform in platforms:
+            share = PLATFORM_WEIGHT.get(platform, DEFAULT_WEIGHT) / total
+            out[platform] = replace(
+                options,
+                players_per_platform=max(1, round(options.players_per_platform * share)),
+                max_new_matches_per_platform=max(1, round(options.max_new_matches_per_platform * share)),
+                rank_lookups_per_platform=options.rank_lookups_per_platform,  # league reads use each server's own host
+            )
+    return out
+
+
 async def crawl(client: RiotClient, store: Store, options: CrawlOptions) -> list[PlatformReport]:
-    """Crawl every platform concurrently; each region has its own rate limit."""
+    """Crawl every platform concurrently; each region has its own rate limit, shared by its servers."""
+    per_platform = platform_options(options)
     results = await asyncio.gather(
-        *(crawl_platform(client, store, p, options) for p in options.platforms), return_exceptions=True
+        *(crawl_platform(client, store, p, per_platform[p]) for p in options.platforms), return_exceptions=True
     )
     reports: list[PlatformReport] = []
     for platform, result in zip(options.platforms, results):
