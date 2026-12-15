@@ -18,7 +18,7 @@
       <span>{{ comp.tier }} tier: {{ tier_meaning[comp.tier] }}</span>
     </div>
   </div>
-  <div class="actions">{{ planner(comp.planner_code) }} {{ star_button(comp.id, starred, '/comp/' ~ comp.id) }} <a class="btn ghost small" href="/focus?comp={{ comp.id }}" target="_blank" rel="noopener" title="This comp alone on a compact page, for a second screen or a phone">Second screen</a></div>
+  <div class="actions">{{ planner(comp.planner_code) }} {{ star_button(comp.id, starred, '/comp/' ~ comp.id) }} <a class="btn ghost small" href="/compare?a={{ comp.id }}" title="Put this comp side by side with another">Compare</a> <a class="btn ghost small" href="/focus?comp={{ comp.id }}" target="_blank" rel="noopener" title="This comp alone on a compact page, for a second screen or a phone">Second screen</a></div>
 </header>
 
 {{ unlock_warning(comp.unlocks) }}
@@ -44,7 +44,7 @@
 </div>
 {% endif %}
 {% set t = comp.trend %}
-{% if t or comp.contested %}
+{% if t or comp.contested or comp.elo_split %}
 <section class="panel trend-panel">
   <h2>Trend and contest {{ trend_chip(comp) }}</h2>
   <dl class="facts">
@@ -52,6 +52,14 @@
     {% if t and t.patch %}<dt>Previous patch</dt><dd>{% if t.patch.avg_placement %}played {{ t.patch.play_rate | percent }}, average {{ t.patch.avg_placement | placement }}{% else %}not a comp there: new this patch{% endif %}</dd>{% endif %}
     {% if t and t.korea %}<dt>Korea</dt><dd>{% if t.korea.avg_placement %}played {{ t.korea.play_rate | percent }} (here {{ comp.play_rate | percent }}), average {{ t.korea.avg_placement | placement }}{% else %}not seen there{% endif %}</dd>{% endif %}
   </dl>
+  {% if comp.elo_split %}{% set E = comp.elo_split %}
+  <p class="small" style="margin: 10px 0 4px"><b>By lobby rank</b> <span class="muted">Master+ lobbies against lower ones</span></p>
+  <div class="star-split">
+    <span>Master+ <span class="muted">{{ E.high.games }} games</span> {{ place(E.high.avg_placement, bar=False) }}</span>
+    <span>Below Master <span class="muted">{{ E.low.games }} games</span> {{ place(E.low.avg_placement, bar=False) }}</span>
+    <span class="{{ 'good' if E.verdict == 'better high up' else ('bad' if E.verdict == 'leans on weaker lobbies') }}">{{ {'better high up': 'Holds up in high elo', 'leans on weaker lobbies': 'Leans on weaker lobbies', 'the same': 'Same in both, within the margin'}[E.verdict] }}</span>
+  </div>
+  {% endif %}
   {% if comp.contested %}
   <p class="small" style="margin: 10px 0 4px"><b>When others play it too</b> <span class="muted">average place by players on this comp in the same lobby, from final boards</span></p>
   <div class="star-split">{% for r in comp.contested %}<span>{{ 'alone' if r.players == 1 else (r.players ~ (' or more' if r.players == 3 else '') ~ ' players') }} <span class="muted">{{ r.share | percent }}</span> {{ place(r.avg_placement, bar=False) }} {{ gap(r) }}</span>{% endfor %}</div>

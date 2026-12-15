@@ -29,7 +29,7 @@ from autotft.meta.comps import match_comp
 from autotft.references import load_references
 from autotft.favorites import STYLES, comp_style, load_favorites, toggle_favorite
 from autotft.review import patch_review, trusted_comps
-from autotft.me import RiotIdError, current_me, level_reference, load_cache, split_riot_id
+from autotft.me import RiotIdError, current_me, level_reference, load_cache, lobby_rank, split_riot_id
 from autotft.meta.augment_tiers import LIST_MEANING as AUGMENT_LIST_MEANING
 from autotft.meta.augment_tiers import MIN_GAMES as AUGMENT_MIN_GAMES
 from autotft.meta.augment_tiers import TIER_MEANING as AUGMENT_TIER_MEANING
@@ -467,6 +467,7 @@ def create_app(
             {
                 "stats": stats,
                 "g": sheet,
+                "lobby": lobby_rank((cache.get("lobby_ranks") or {}).get(match_id)),
                 "match_id": match_id,
                 "note": {**(load_journal(settings.journal_path).get(match_id) or {})},
                 "augment_names": augment_names,
@@ -533,6 +534,23 @@ def create_app(
                 "summary": summary,
                 "page": "data",
             },
+        )
+
+    @app.get("/compare", response_class=HTMLResponse)
+    def compare(request: Request, a: str = "", b: str = "") -> HTMLResponse:
+        """Two comps side by side: place, risk, levels, board, builds and the units they share."""
+        stats = stats_or_none(request)
+        comps = [c for c in (stats or {}).get("comps", []) if not c.get("variant_of")] or (stats or {}).get("comps", [])
+        by_id = {c["id"]: c for c in (stats or {}).get("comps", [])}
+        left, right = by_id.get(a), by_id.get(b)
+        shared: list[dict] = []
+        if left and right:
+            right_units = {u["id"] for u in right.get("units", []) if u["id"] in right.get("final_board", [])}
+            shared = [u for u in left.get("units", []) if u["id"] in left.get("final_board", []) and u["id"] in right_units]
+        return templates.TemplateResponse(
+            request,
+            "compare.html",
+            {"stats": stats, "comps": comps, "left": left, "right": right, "shared": shared, "page": "comps"},
         )
 
     @app.get("/focus", response_class=HTMLResponse)

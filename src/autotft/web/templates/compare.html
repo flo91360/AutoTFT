@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_macros.html" import item, place, plan, tier, trend_chip, unit %}
+{% block title %}AutoTFT · Compare comps{% endblock %}
+{% block content %}
+<a class="back" href="/">&larr; All comps</a>
+<header class="page-head">
+  <div>
+    <h1>Compare two comps</h1>
+    <p class="sub">Side by side, to choose between two close comps before a game.</p>
+  </div>
+</header>
+
+<form class="toolbar compare-pick" method="get" action="/compare">
+  {% for side, chosen in (('a', left), ('b', right)) %}
+  <label><span class="sr-only">Comp {{ loop.index }}</span>
+    <select name="{{ side }}">
+      <option value="">Pick a comp</option>
+      {% for c in comps %}<option value="{{ c.id }}"{% if chosen and c.id == chosen.id %} selected{% endif %}>{{ c.tier }} · {{ c.name | game_text }}</option>{% endfor %}
+    </select></label>
+  {% if loop.first %}<span class="muted">against</span>{% endif %}
+  {% endfor %}
+  <button class="btn small" type="submit">Compare</button>
+</form>
+
+{% if left and right %}
+{%- macro board(c) -%}
+{%- set held = {} %}{% for k in c.key_units %}{% if k['items'] %}{% set _ = held.update({k.id: k['items']}) %}{% endif %}{% endfor %}
+<div class="board-row small-units">{% for u in c.units | selectattr('id', 'in', c.final_board) | sort(attribute='cost') %}{{ unit(u, size='sm', items=held.get(u.id), carry=(c.carry and u.id == c.carry.id)) }}{% endfor %}</div>
+{%- endmacro -%}
+{%- macro build(c) -%}
+{% if c.carry %}<b>{{ c.carry.name | game_name }}</b>: {% set builds = (c.carry.builds or [])[:1] %}{% if builds %}{% for i in builds[0]['items'] %}{{ item(i, show_name=False) }}{% endfor %} <span class="muted small">{{ builds[0].avg_placement | placement }}</span>{% else %}{% for i in c.carry['items'][:3] %}{{ item(i, show_name=False) }}{% endfor %}{% endif %}{% else %}<span class="muted">no main carry</span>{% endif %}
+{%- endmacro -%}
+{%- macro better(x, y, lower=True) -%}{% if x is not none and y is not none and x != y %}{{ ' good' if (x < y) == lower else '' }}{% endif %}{%- endmacro -%}
+<div class="table-wrap">
+<table class="compare-table">
+  <thead><tr><th></th>
+    <th>{{ tier(left.tier) }} <a href="/comp/{{ left.id }}">{{ left.name | game_text }}</a></th>
+    <th>{{ tier(right.tier) }} <a href="/comp/{{ right.id }}">{{ right.name | game_text }}</a></th></tr></thead>
+  <tbody>
+    <tr><th>Average place</th>
+      <td class="{{ better(left.avg_placement, right.avg_placement) }}">{{ place(left.avg_placement, left.margin, bar=False) }}</td>
+      <td class="{{ better(right.avg_placement, left.avg_placement) }}">{{ place(right.avg_placement, right.margin, bar=False) }}</td></tr>
+    <tr><th>Top 4 · win</th>
+      <td class="{{ better(left.top4_rate, right.top4_rate, False) }}">{{ left.top4_rate | percent }} · {{ left.win_rate | percent }}</td>
+      <td class="{{ better(right.top4_rate, left.top4_rate, False) }}">{{ right.top4_rate | percent }} · {{ right.win_rate | percent }}</td></tr>
+    <tr><th>7th-8th</th>
+      {% for c, o in ((left, right), (right, left)) %}<td class="{{ better(c.risk.bottom2_rate if c.risk else none, o.risk.bottom2_rate if o.risk else none) }}">{% if c.risk %}{{ c.risk.bottom2_rate | percent }}{% if c.risk.style %} <small class="risk-chip {{ c.risk.style }}">{{ c.risk.style }}</small>{% endif %}{% else %}–{% endif %}</td>{% endfor %}</tr>
+    <tr><th>Games · play rate</th>{% for c in (left, right) %}<td>{{ c.games | number }} · {{ c.play_rate | percent }}{% if c.low_sample %} <small class="warn-chip">few</small>{% endif %}</td>{% endfor %}</tr>
+    <tr><th>Levels</th>{% for c in (left, right) %}<td>{{ plan(c.plan, full=True) }}</td>{% endfor %}</tr>
+    <tr><th>Trend</th>{% for c in (left, right) %}<td>{{ trend_chip(c) or '–' }}</td>{% endfor %}</tr>
+    <tr><th>Contested</th>{% for c in (left, right) %}<td>{% if c.contested %}{% set w = c.contested[-1] %}{{ w.players }}{{ '+' if w.players == 3 }} players: {{ w.avg_placement | placement }} <span class="muted">(alone {{ c.contested[0].avg_placement | placement }})</span>{% else %}–{% endif %}</td>{% endfor %}</tr>
+    <tr><th>Lobby rank</th>{% for c in (left, right) %}<td>{% if c.elo_split %}Master+ {{ c.elo_split.high.avg_placement | placement }}, lower {{ c.elo_split.low.avg_placement | placement }}{% else %}–{% endif %}</td>{% endfor %}</tr>
+    <tr><th>Carry build</th>{% for c in (left, right) %}<td>{{ build(c) }}</td>{% endfor %}</tr>
+    <tr><th>Final board</th>{% for c in (left, right) %}<td>{{ board(c) }}</td>{% endfor %}</tr>
+    <tr><th>Early holder</th>{% for c in (left, right) %}<td>{% if c.early_holder and not c.early_holder.self %}{{ c.early_holder.name | game_name }}{% elif c.early_holder %}the carry itself{% else %}–{% endif %}</td>{% endfor %}</tr>
+  </tbody>
+</table>
+</div>
+<section class="panel">
+  <h2>Shared units <span class="muted">on both final boards: a pivot from one to the other keeps them</span></h2>
+  {% if shared %}<div class="board-row small-units">{% for u in shared %}{{ unit(u, size='sm') }}{% endfor %}</div>
+  {% else %}<p class="muted">None: these two comps do not share a final-board unit.</p>{% endif %}
+</section>
+{% elif left or right %}
+<p class="muted">Pick a second comp to compare.</p>
+{% endif %}
+{% endblock %}

@@ -36,7 +36,7 @@ MAX_HISTORY = 1000  # games kept, at most
 RANKED_QUEUE = "RANKED_TFT"
 # Bump when the saved report changes shape: an older report is rebuilt from the local games, the page
 # never renders a report its template does not know.
-REPORT_VERSION = 2
+REPORT_VERSION = 3
 MY_GAMES_LOCK = threading.Lock()  # the update, the game watcher and the page all write the My games files
 MIN_COMP_GAMES = 2  # games on one comp before saying anything about it
 WEAK_GAP = 0.75  # places worse than the meta on a comp before calling it out
@@ -122,6 +122,8 @@ async def fetch_my_games(
         log.warning("Rank not read: %s", exc)
         entries = []
     record_rank(lp_history, entries)
+    lobby_ranks = dict(cache.get("lobby_ranks") or {}) if same else {}
+    await read_lobby_ranks(client, platform, puuid, matches, lobby_ranks)
     return {
         "riot_id": f"{account.get('gameName', name)}#{account.get('tagLine', tag)}",
         "puuid": puuid,
@@ -129,6 +131,80 @@ async def fetch_my_games(
         "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "matches": matches,
         "lp_history": lp_history,
+        "lobby_ranks": {m: r for m, r in lobby_ranks.items() if m in matches},
+    }
+
+
+LOBBY_GAMES_PER_REFRESH = 10  # 7 requests a game: the newest games first, the rest at later refreshes
+
+
+async def read_lobby_ranks(
+    client: RiotClient, platform: str, puuid: str, matches: dict, lobby_ranks: dict, *, limit: int = LOBBY_GAMES_PER_REFRESH
+) -> int:
+    """The rank of the 7 other players of each finished game, read after the game (their rank of
+    today, not of that day): ``lobby_ranks[match_id]`` lists their ladder points, ``None`` for an
+    unranked player. Up to ``limit`` games per call, newest first. Returns how many were read."""
+    todo = sorted(
+        (m for m in matches if m not in lobby_ranks),
+        key=lambda m: -int((matches[m].get("info") or {}).get("game_datetime") or 0),
+    )[:limit]
+    seen: dict[str, int | None] = {}
+    done = 0
+    for match_id in todo:
+        others = [p for p in (matches[match_id].get("metadata") or {}).get("participants") or [] if p != puuid]
+        points: list[int | None] = []
+        try:
+            for other in others:
+                if other not in seen:
+                    entries = await client.league_by_puuid(platform, other)
+                    entry = next((e for e in entries if e.get("queueType") == RANKED_QUEUE), None)
+                    seen[other] = ladder_points(entry.get("tier"), entry.get("rank"), entry.get("leaguePoints")) if entry else None
+                points.append(seen[other])
+        except RiotApiError as exc:  # the next refresh tries again
+            log.warning("Lobby ranks not read: %s", exc)
+            break
+        lobby_ranks[match_id] = {"points": points, "read_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        done += 1
+    return done
+
+
+MIN_LOBBY_RANKS = 4  # fewer ranked players in the lobby: no average shown
+
+
+def points_label(points: float | None) -> str | None:
+    """Ladder points back to a rank: 2350 -> "Platinum II", 2950 -> "Master+ 150 LP"."""
+    if points is None:
+        return None
+    if points >= 2800:
+        return f"Master+ {round(points - 2800)} LP"
+    points = max(points, 0)
+    tier = DIVISION_TIERS[len(DIVISION_TIERS) - 1 - min(int(points // 400), len(DIVISION_TIERS) - 1)]
+    division = ("IV", "III", "II", "I")[min(int(points % 400 // 100), 3)]
+    return f"{tier.title()} {division}"
+
+
+def lobby_rank(entry: dict | None) -> dict | None:
+    """The average rank of a game's other players, when enough of them are ranked."""
+    known = [p for p in (entry or {}).get("points") or [] if isinstance(p, (int, float))]
+    if len(known) < MIN_LOBBY_RANKS:
+        return None
+    average = sum(known) / len(known)
+    return {"points": round(average), "label": points_label(average), "known": len(known),
+            "players": len((entry or {}).get("points") or [])}
+
+
+def lobby_split(games: Sequence[dict]) -> dict | None:
+    """Your average place in the stronger half of your lobbies against the weaker half."""
+    rated = sorted((g for g in games if g.get("lobby_rank")), key=lambda g: g["lobby_rank"]["points"])
+    if len(rated) < 8:
+        return None
+    half = len(rated) // 2
+    weak, strong = rated[:half], rated[-half:]
+    avg = lambda rows: round(sum(g["placement"] for g in rows) / len(rows), 2)  # noqa: E731
+    return {
+        "games": len(rated),
+        "weaker": {"avg_placement": avg(weak), "label": points_label(sum(g["lobby_rank"]["points"] for g in weak) / half)},
+        "stronger": {"avg_placement": avg(strong), "label": points_label(sum(g["lobby_rank"]["points"] for g in strong) / half)},
     }
 
 
@@ -293,6 +369,7 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
                 "value": board_value(board, gamedata),
                 "metrics": participant_metrics(raw, gamedata),
                 "lp_delta": None,
+                "lobby_rank": lobby_rank((my_games.get("lobby_ranks") or {}).get(match_id)),
             }
         )
     history = my_games.get("lp_history") or []
@@ -324,6 +401,7 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
         "by_comp": comps_report,
         "week_plan": plan,
         "losses": loss_profile(recent),
+        "lobby_split": lobby_split(games),
         "sessions": session_report(games),
         "best_games": best_games(games),
         "progress": progress(games, history),
