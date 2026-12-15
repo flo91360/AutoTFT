@@ -29,7 +29,7 @@ from autotft.meta.comps import match_comp
 from autotft.references import load_references
 from autotft.favorites import STYLES, comp_style, load_favorites, toggle_favorite
 from autotft.review import patch_review, trusted_comps
-from autotft.me import RiotIdError, level_reference, load_cache, load_me, split_riot_id
+from autotft.me import RiotIdError, current_me, level_reference, load_cache, split_riot_id
 from autotft.meta.augment_tiers import LIST_MEANING as AUGMENT_LIST_MEANING
 from autotft.meta.augment_tiers import MIN_GAMES as AUGMENT_MIN_GAMES
 from autotft.meta.augment_tiers import TIER_MEANING as AUGMENT_TIER_MEANING
@@ -429,7 +429,7 @@ def create_app(
         stats = stats_or_none(request)
         gamedata = gamedata_or_none()
         item_icons, champion_icons = icon_index(stats, gamedata)
-        me = load_me(settings.me_path)
+        me = current_me(settings.me_path, settings.my_matches_path, stats, gamedata)
         journal = load_journal(settings.journal_path)
         return templates.TemplateResponse(
             request,
@@ -473,7 +473,7 @@ def create_app(
                 "augment_label": lambda v: augment_label(v, gamedata),
                 "streaks": STREAKS,
                 "saved": request.query_params.get("saved"),
-                "me": load_me(settings.me_path),
+                "me": current_me(settings.me_path, settings.my_matches_path, stats, gamedata),
                 "item_icons": item_icons,
                 "champion_icons": champion_icons,
                 "page": "me",
@@ -487,7 +487,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="No stats yet: run an update first")
         gamedata = gamedata_or_none()
         item_icons, champion_icons = icon_index(stats, gamedata)
-        me = load_me(settings.me_path)
+        me = current_me(settings.me_path, settings.my_matches_path, stats, gamedata)
         return templates.TemplateResponse(
             request,
             "sheet.html",

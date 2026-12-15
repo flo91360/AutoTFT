@@ -29,15 +29,15 @@ from autotft.gamedata.models import GameData
 from autotft.meta.infer import carry_inferred, enrich_gamedata
 from autotft.coach import COACH_TIER, baselines_from_store, round_baselines_from_store
 from autotft.me import (
+    MY_GAMES_LOCK,
     RECENT_GAMES,
     RiotIdError,
-    analyze_my_games,
     fetch_my_games,
     latest_game_is_new,
     load_cache,
+    rebuild_me,
     refresh_rank,
     save_json,
-    save_me,
 )
 from autotft.meta.early import early_guide, relink
 from autotft.meta.elo import at_or_above, band_index, band_label, default_band, elo_bands, in_band, lobby_tiers
@@ -57,7 +57,6 @@ from autotft.updater import AutoUpdater, Repeater, read_status, write_status
 
 log = logging.getLogger("autotft")
 
-MY_GAMES_LOCK = threading.Lock()  # the update and the game watcher both write the My games files
 WATCH_EVERY_MINUTES = 3.0
 RAW_PATCHES_KEPT = 2
 MIN_COACH_GAMES = 100  # games of the chosen rank before the coach compares with them  # the current patch and the previous one keep their raw payloads
@@ -520,11 +519,7 @@ def _refresh_my_games(settings: Settings, *, count: int) -> dict | None:
 
     my_games = asyncio.run(fetch())
     save_json(my_games, settings.my_matches_path)
-    report = analyze_my_games(my_games, stats, gamedata)
-    if my_games.get("week_plan") != report["week_plan"]:  # the week's plan stays the same all week
-        my_games["week_plan"] = report["week_plan"]
-        save_json(my_games, settings.my_matches_path)
-    save_me(report, settings.me_path)
+    report = rebuild_me(my_games, stats, gamedata, settings.me_path, settings.my_matches_path)
     s = report["summary"]
     log.info("My games: %d ranked games of the set, average %s", s["games"], s["avg_placement"])
     return report
@@ -662,7 +657,7 @@ class MyGamesWatch:
             stats = load_stats(settings.stats_path)
             if stats is not None:
                 gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
-                save_me(analyze_my_games(cache, stats, gamedata), settings.me_path)
+                rebuild_me(cache, stats, gamedata, settings.me_path, settings.my_matches_path)
             return True
 
 

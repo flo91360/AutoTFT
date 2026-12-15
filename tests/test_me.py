@@ -354,3 +354,31 @@ def test_game_journal(tmp_path, stats, gamedata):
     assert augment.name in client.get("/me/games/EUW1_91").text
     assert "Your journal" in client.get("/me").text
     assert client.post("/me/games/EUW1_404/journal", data={}).status_code == 404
+
+
+def test_my_games_page_rebuilds_a_report_from_an_older_autotft(tmp_path, stats, gamedata):
+    """A report saved by an older AutoTFT (no "lp" on its comp rows) crashed the page after an update."""
+    from autotft.me import REPORT_VERSION, save_json
+
+    settings = Settings(data_dir=tmp_path)
+    save_stats(stats, settings.stats_path)
+    client = TestClient(create_app(settings))
+    games = my_matches()
+    old = analyze_my_games(games, stats, gamedata)
+    del old["version"]
+    for row in old["by_comp"]:
+        del row["lp"], row["lp_games"]
+    save_me(old, settings.me_path)
+
+    response = client.get("/me")  # no cached games to rebuild from: the empty page, not an error
+    assert response.status_code == 200 and "AUTOTFT_RIOT_ID" in html.unescape(response.text)
+
+    save_json(games, settings.my_matches_path)
+    response = client.get("/me")
+    assert response.status_code == 200
+    page = html.unescape(response.text)
+    assert "Tester#EUW" in page and "By comp" in page
+    saved = json.loads(settings.me_path.read_text())
+    assert saved["version"] == REPORT_VERSION and "lp" in saved["by_comp"][0]
+    assert json.loads(settings.my_matches_path.read_text())["week_plan"] == saved["week_plan"]
+    assert client.get("/sheet").status_code == 200
