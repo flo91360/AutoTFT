@@ -65,6 +65,16 @@
 </section>
 </div>
 
+<section class="panel" id="sources">
+  <h2>Sources <span class="muted">checked once a day{% if sources %}, last {{ sources.checked_at[:16] | replace('T', ' ') }} UTC{% endif %}</span></h2>
+  {% if sources %}
+  <table class="table data-table">
+    <thead><tr><th>Source</th><th>State</th><th>What it said</th></tr></thead>
+    <tbody>{% for r in sources.results %}<tr><td>{{ r.source }}</td><td class="{{ '' if r.ok else 'bad' }}">{{ 'OK' if r.ok else 'Problem' }}</td><td class="small">{{ r.detail }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">Not checked yet: the next update does it.</p>{% endif %}
+</section>
+
 {% if stats %}
 <div class="grid-2">
 <section class="panel">

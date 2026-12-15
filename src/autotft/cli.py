@@ -10,6 +10,7 @@ import logging
 import sys
 import threading
 import webbrowser
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -26,6 +27,7 @@ from autotft.gamedata.ddragon import (
 )
 from autotft.gamedata.unlocks import UNLOCKS, load_unlocks, merge_unlocks, parse_unlockables, save_unlocks, use_fetched
 from autotft.gamedata.models import GameData
+from autotft.sources import check_if_due
 from autotft.meta.infer import carry_inferred, enrich_gamedata
 from autotft.coach import COACH_TIER, baselines_from_store, round_baselines_from_store
 from autotft.me import (
@@ -42,7 +44,7 @@ from autotft.me import (
 from autotft.meta.early import early_guide, relink
 from autotft.meta.elo import at_or_above, band_index, band_label, default_band, elo_bands, in_band, lobby_tiers
 from autotft.meta.heroes import hero_augments
-from autotft.meta.metatft import REFRESH_AFTER, refresh_augment_tiers
+from autotft.meta.metatft import REFRESH_AFTER, fetch_planner_codes, refresh_augment_tiers
 from autotft.meta.hotfix import detect_hotfix
 from autotft.meta.trends import attach_trends
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
@@ -68,6 +70,7 @@ def _load_or_fetch_gamedata(settings: Settings, *, refresh: bool) -> GameData:
     if refresh or not path.is_file():
         try:
             gamedata = fetch_gamedata(settings.cdragon_channel, settings.locale, game_locale=settings.game_locale)
+            gamedata = add_planner_codes(gamedata)
             if path.is_file():
                 # Keep the traits read from match data until the next stats run reads them again.
                 gamedata = carry_inferred(gamedata, GameData.load(path))
@@ -89,6 +92,31 @@ def _load_or_fetch_gamedata(settings: Settings, *, refresh: bool) -> GameData:
             log.warning("Could not refresh game data (%s); using the saved copy", exc)
     load_unlocks(settings.unlocks_path)  # the quests read at the last update, if any
     return GameData.load(path)
+
+
+def add_planner_codes(gamedata: GameData, client: httpx.Client | None = None) -> GameData:
+    """Team Planner indexes from MetaTFT when CommunityDragon has none for this set yet (Set 19:
+    CommunityDragon stopped at Set 18). Champions that already have one keep it."""
+    if any(c.planner_code for c in gamedata.champions.values()):
+        return gamedata
+    own = client is None
+    client = client or httpx.Client(timeout=30.0, follow_redirects=True)
+    try:
+        codes = fetch_planner_codes(client, gamedata.set_mutator)
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("Team Planner indexes not read from MetaTFT (%s)", exc)
+        return gamedata
+    finally:
+        if own:
+            client.close()
+    champions = {
+        api: replace(c, planner_code=codes[api]) if api in codes and not c.planner_code else c
+        for api, c in gamedata.champions.items()
+    }
+    found = sum(1 for c in champions.values() if c.planner_code)
+    if found:
+        log.info("Team Planner indexes of %d champions read from MetaTFT", found)
+    return replace(gamedata, champions=champions)
 
 
 def refresh_unlocks(settings: Settings, gamedata: GameData, client: httpx.Client | None = None) -> list[str] | None:
@@ -679,6 +707,11 @@ def make_updater(settings: Settings, hours: float) -> AutoUpdater:
         first_run = [] if fresh.stats_path.is_file() else ["--players", "60", "--max-matches", "300"]
         before = (load_stats(fresh.stats_path) or {}).get("patches") if fresh.stats_path.is_file() else None
         args = build_parser().parse_args(["update", *first_run])
+        try:  # once a day: a source that is down or changed its format shows in a banner
+            gamedata = GameData.load(fresh.gamedata_path) if fresh.gamedata_path.is_file() else None
+            check_if_due(fresh.sources_path, gamedata.set_mutator if gamedata else None)
+        except Exception as exc:  # never stops an update
+            log.warning("Sources not checked (%s)", exc)
         if run_update(fresh, args) != 0:
             raise RuntimeError("update finished without stats (no matches of the current set yet?)")
         after = (load_stats(fresh.stats_path) or {}).get("patches")
@@ -728,7 +761,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     def crawl_args(p: argparse.ArgumentParser) -> None:
         p.add_argument("--platforms", type=lambda s: [x.strip().lower() for x in s.split(",") if x.strip()],
-                       help="Comma-separated platforms, e.g. euw1,kr,na1")
+                       help="Comma-separated platforms, e.g. euw1,eun1,kr,na1")
         p.add_argument("--min-tier", help="Lowest ranked tier to collect games from (default: GOLD)")
         p.add_argument("--players", type=int, default=200, help="Players per platform (default: 200)")
         p.add_argument("--per-player", type=int, default=10, help="Recent matches per player (default: 10)")

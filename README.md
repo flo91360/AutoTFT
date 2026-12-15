@@ -167,7 +167,7 @@ Useful options for `update` and `crawl`:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--platforms` | `euw1,kr,na1` | Servers to collect from; each has its own rate limit |
+| `--platforms` | `euw1,eun1,kr,na1` | Servers to collect from; each region has its own rate limit, and EUW and EUNE share Europe's (EUNE gets a third) |
 | `--min-tier` | `GOLD` | Lowest ranked tier whose games are collected (and the last entry of the Games menu) |
 | `--players` | `200` | Players per server, shared equally between Master+ and each tier below |
 | `--per-player` | `10` | Recent games per player |
@@ -271,7 +271,10 @@ and analyses it at once.
    [CommunityDragon](https://communitydragon.org) adds traits, breakpoints, item recipes
    and Team Planner indexes when it has the set. When it does not (Set 19 so far, as TFT
    now runs on its own Unreal client), champion traits and trait breakpoints are read back
-   from match boards during `autotft stats`, and Team Planner codes are not shown.
+   from match boards during `autotft stats`, and Team Planner indexes come from MetaTFT's
+   set lookup. Once a day the update also checks that Data Dragon, CommunityDragon and
+   MetaTFT answer in the format AutoTFT reads (`data/sources.json`): a source that broke
+   shows in a banner and on the Data page, while the last good data stays in use.
 2. **Patches**: since Set 19 matches carry no patch number, so AutoTFT dates them itself.
    Each update hashes the Data Dragon content (augment texts included); when it changes,
    a new patch starts at that moment, games are dated against it, and later updates only
@@ -328,8 +331,8 @@ and analyses it at once.
 - Two 5-cost champions are both named Akali: the pages call them "Akali (K/DA)" and
   "Akali (True Damage)".
 - Team Planner codes use the v2 format since Set 18 (`02` + ten 3-digit hex indexes + set).
-  No source has the Set 19 indexes yet; codes come back by themselves once
-  CommunityDragon's `tftchampions-teamplanner.json` lists `TFTSet19`.
+  CommunityDragon's `tftchampions-teamplanner.json` stops at Set 18, so the Set 19 indexes
+  come from MetaTFT's set lookup (`codeValue`).
 
 ## Development
 

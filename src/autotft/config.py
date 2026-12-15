@@ -8,7 +8,7 @@ from pathlib import Path
 
 from autotft import keystore
 
-DEFAULT_PLATFORMS = ("euw1", "kr", "na1")
+DEFAULT_PLATFORMS = ("euw1", "eun1", "kr", "na1")  # EUW and EUNE share Europe's budget
 APEX_TIERS = ("CHALLENGER", "GRANDMASTER", "MASTER")
 DIVISION_TIERS = ("DIAMOND", "EMERALD", "PLATINUM", "GOLD", "SILVER", "BRONZE", "IRON")
 TIER_ORDER = APEX_TIERS + DIVISION_TIERS
@@ -145,6 +145,11 @@ class Settings:
     def unlocks_path(self) -> Path:
         """The quests that unlock the locked champions, read from Data Dragon."""
         return self.data_dir / "unlocks.json"
+
+    @property
+    def sources_path(self) -> Path:
+        """The daily check of Data Dragon, CommunityDragon and MetaTFT."""
+        return self.data_dir / "sources.json"
 
     @property
     def quiz_path(self) -> Path:
