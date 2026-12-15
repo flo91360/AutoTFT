@@ -6,7 +6,7 @@
 <header class="page-head">
   <div>
     <p class="muted small"><a href="/me">← My games</a></p>
-    <h1><span class="placement p{{ g.placement }}">{{ g.placement }}</span> Game sheet
+    <h1><span class="placement p{{ g.placement }}">{{ g.placement }}</span>{% if g.team_place %} <span class="muted">team {{ g.team_place }}</span>{% endif %} Game sheet
       {% if g.comp %}<span class="muted">· {{ g.comp.name | game_text }}</span>{% else %}<span class="muted">· off-meta</span>{% endif %}</h1>
     <p class="sub">Your final board against the comp's usual board and against the players who went out at the same time.
     After the game, from Riot's match data.{% if lobby %} Lobby: <b>{{ lobby.label }}</b> on average

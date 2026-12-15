@@ -78,6 +78,12 @@ CREATE TABLE IF NOT EXISTS player_ranks (
     tier  TEXT,
     PRIMARY KEY (puuid, at)
 );
+CREATE TABLE IF NOT EXISTS teams (
+    match_id TEXT NOT NULL,
+    puuid    TEXT NOT NULL,
+    team     INTEGER NOT NULL,
+    PRIMARY KEY (match_id, puuid)
+);
 CREATE TABLE IF NOT EXISTS crawled (
     puuid TEXT PRIMARY KEY,
     at    INTEGER NOT NULL
@@ -199,6 +205,7 @@ class Store:
                     ),
                 )
             self._add_finishes(match_id, info)
+            self._add_teams(match_id, info)
             if keep_raw:
                 payload = zlib.compress(json.dumps(match, separators=(",", ":")).encode("utf-8"), 6)
                 self.conn.execute("INSERT OR REPLACE INTO raw_matches VALUES (?, ?)", (match_id, payload))
@@ -237,6 +244,39 @@ class Store:
                 "DELETE FROM matches WHERE kept = 0 AND queue_id = ? AND set_number = ?", (queue_id, set_number)
             )
         return cursor.rowcount
+
+    def _add_teams(self, match_id: str, info: dict) -> None:
+        """The team of each player of a Double Up game (``partner_group_id``); nothing for solo games."""
+        rows = [
+            (match_id, raw.get("puuid") or "", int(raw["partner_group_id"]))
+            for raw in info.get("participants") or []
+            if isinstance(raw.get("partner_group_id"), int)
+        ]
+        self.conn.executemany("INSERT OR REPLACE INTO teams VALUES (?, ?, ?)", rows)
+
+    def backfill_teams(self, queue_id: int) -> int:
+        """Fill ``teams`` for kept games of ``queue_id`` stored before it existed, from their raw payloads."""
+        rows = self.conn.execute(
+            "SELECT r.match_id, r.data FROM raw_matches r JOIN matches m ON m.match_id = r.match_id "
+            "WHERE m.kept = 1 AND m.queue_id = ? AND NOT EXISTS (SELECT 1 FROM teams t WHERE t.match_id = r.match_id)",
+            (queue_id,),
+        ).fetchall()
+        with self.conn:
+            for match_id, blob in rows:
+                self._add_teams(match_id, json.loads(zlib.decompress(blob)).get("info") or {})
+        return len(rows)
+
+    def teams(self, match_ids: Iterable[str]) -> dict[tuple[str, str], int]:
+        """``(match_id, puuid) -> team`` for the Double Up games among ``match_ids``."""
+        ids = list(match_ids)
+        out: dict[tuple[str, str], int] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            rows = self.conn.execute(
+                f"SELECT match_id, puuid, team FROM teams WHERE match_id IN ({','.join('?' * len(chunk))})", chunk
+            )
+            out.update({(m, p): t for m, p, t in rows})
+        return out
 
     def backfill_finishes(self) -> int:
         """Fill ``finishes`` for kept games stored before it existed, from their raw payloads."""

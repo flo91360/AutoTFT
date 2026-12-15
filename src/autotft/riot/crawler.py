@@ -36,7 +36,7 @@ class CrawlOptions:
     max_new_matches_per_platform: int = 1000
     since: datetime | None = None
     queue_ids: tuple[int, ...] = KEPT_QUEUES  # ranked and Double Up, each game stored with its queue
-    double_up_share: float = 0.3  # players taken from the Double Up ladder, so Double Up gets games too
+    double_up_share: float = 0.5  # players taken from the Double Up ladder, so Double Up gets games too
     set_number: int | None = None
     concurrency: int = 6
     rank_lookups_per_platform: int = 300  # TFT-LEAGUE-V1 reads of opponents' ranks, on the platform host

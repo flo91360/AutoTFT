@@ -32,6 +32,7 @@ def double_up_matches(n: int, prefix: str = "EUW1_DU") -> list[dict]:
         match["info"]["queue_id"] = DOUBLE_UP_QUEUE
         for participant in match["info"]["participants"]:
             participant["puuid"] = f"du-{participant['puuid']}"
+            participant["partner_group_id"] = (participant["placement"] + 1) // 2
         out.append(match)
     return out
 
@@ -60,6 +61,10 @@ def test_store_keeps_both_queues_apart():
         patch = store.patch_counts(19)[0][0]
         assert store.region_counts(19, [patch]) == {"europe": 3}
         assert store.region_counts(19, [patch], queue_id=DOUBLE_UP_QUEUE) == {"europe": 2}
+        teams = store.teams(["EUW1_DU0", "EUW1_0"])
+        assert len(teams) == 8 and set(teams.values()) == {1, 2, 3, 4}  # solo games have no teams
+        store.conn.execute("DELETE FROM teams")
+        assert store.backfill_teams(DOUBLE_UP_QUEUE) == 2 and len(store.teams(["EUW1_DU1"])) == 8
 
 
 def test_skipped_double_up_games_are_fetched_again():
@@ -97,6 +102,20 @@ def test_stats_of_each_mode_from_its_own_games(data_dir):
     pairs = json.loads((data_dir / "doubleup" / "stats.json").read_text())
     assert solo["matches"] == 60 and solo["mode"] == SOLO and solo["sources"]["queue_id"] == 1100
     assert pairs["matches"] == 40 and pairs["mode"] == DOUBLE_UP and pairs["sources"]["queue_id"] == DOUBLE_UP_QUEUE
+    # Which comps do well together: one pair per team whose two boards match comps.
+    assert "duo" not in solo
+    duo = pairs["duo"]
+    assert 0 < duo["teams"] <= 40 * 4
+    best = next(c for c in pairs["comps"] if c["id"] in duo["comps"])
+    entry = duo["comps"][best["id"]]
+    assert 1 <= entry["team_avg"] <= 4 and entry["partners"]
+    assert all(1 <= p["team_avg"] <= 4 and p["games"] >= duo["min_games"] for p in entry["partners"])
+
+    settings = Settings(data_dir=data_dir).for_mode(DOUBLE_UP)
+    client = TestClient(create_app(settings))
+    page = html.unescape(client.get(f"/comp/{best['id']}?mode=doubleup").text)
+    assert "With your partner" in page and "Partner plays" in page
+    assert "With your partner" not in html.unescape(client.get(f"/comp/{best['id']}?mode=solo").text)
 
 
 def test_crawl_reads_the_double_up_ladder_without_storing_its_ranks():
@@ -162,6 +181,8 @@ def test_my_games_report_per_mode(gamedata):
     assert analyze_my_games(games, stats, gamedata)["summary"]["games"] == 3
     report = analyze_my_games(games, stats, gamedata, DOUBLE_UP)
     assert report["mode"] == DOUBLE_UP and [g["match_id"] for g in report["games"]] == ["EUW1_3"]
+    assert report["games"][0]["team_place"] == 1 and report["summary"]["team_avg"] == 1
+    assert "team_avg" not in analyze_my_games(games, stats, gamedata)["summary"]
     assert newest_game_mode(games) == DOUBLE_UP
     history: list[dict] = []
     entries = [{"queueType": "RANKED_TFT", "tier": "GOLD"}, {"queueType": "RANKED_TFT_DOUBLE_UP", "tier": "PLATINUM"}]
@@ -192,6 +213,6 @@ def test_mode_switch_on_every_page(tmp_path, gamedata):
     (tmp_path / "my_matches.json").write_text(json.dumps(my_games()))
     save_me(analyze_my_games(my_games(), json.loads(settings.stats_path.read_text()), gamedata), settings.me_path)
     page = html.unescape(client.get("/me?mode=doubleup").text)
-    assert "Your last 1 Double Up games" in page
+    assert "Your last 1 Double Up games" in page and "Team place" in page
     assert json.loads(pairs.me_path.read_text())["mode"] == DOUBLE_UP
     assert "Your last 3 ranked games" in html.unescape(client.get("/me?mode=solo").text)

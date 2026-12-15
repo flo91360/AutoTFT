@@ -937,3 +937,9 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
 .quiz-card h2 { font-size: 18px; margin: 4px 0 12px; }
 .quiz-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
 .quiz-choices .btn { justify-content: flex-start; text-align: left; white-space: normal; padding: 10px 12px; }
+
+/* Double Up: the partner comps of a comp */
+.duo-partners { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.duo-partners th { text-align: left; color: var(--muted); font-weight: 600; padding: 4px 8px; }
+.duo-partners td { padding: 5px 8px; border-top: 1px solid var(--line); }
+.duo-partners .tier-badge { width: 18px; height: 18px; font-size: 11px; border-radius: 5px; }

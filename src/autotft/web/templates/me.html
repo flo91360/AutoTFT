@@ -38,6 +38,14 @@
     <span class="ref">{% if r.recent_lp is not none %}{{ '%+d' | format(r.recent_lp) }} LP over {{ r.recent_lp_games }} recent games{% elif r.since_lp is not none and r.since != r.at %}{{ '%+d' | format(r.since_lp) }} LP since {{ r.since[:10] }}{% else %}LP per game from the next games on{% endif %}</span>
   </div>
   {% endif %}
+  {% if s.team_avg is defined and s.team_avg is not none %}
+  <div class="kpi {{ 'good' if s.team_avg < 2.5 else ('bad' if s.team_avg > 2.5) }}">
+    <span class="label">Team place</span><span class="value">{{ s.team_avg | placement }}</span><span class="ref">1 to 4, 2.50 is the average team</span>
+  </div>
+  <div class="kpi {{ 'good' if s.team_top2_rate >= 0.5 else 'bad' }}">
+    <span class="label">Team top 2</span><span class="value">{{ s.team_top2_rate | percent }}</span><span class="ref">team win {{ s.team_win_rate | percent }}</span>
+  </div>
+  {% endif %}
   <div class="kpi {{ 'good' if s.avg_placement is not none and s.avg_placement < 4.5 else ('bad' if s.avg_placement is not none and s.avg_placement > 4.5) }}">
     <span class="label">Avg place</span><span class="value">{{ s.avg_placement | placement }}</span><span class="ref">4.50 is the lobby average</span>
   </div>
@@ -287,7 +295,7 @@
     <tbody>
     {% for g in me.games %}
       <tr>
-        <td data-sort="{{ g.placement }}"><span class="placement p{{ g.placement }}">{{ g.placement }}</span></td>
+        <td data-sort="{{ g.placement }}"><span class="placement p{{ g.placement }}">{{ g.placement }}</span>{% if g.team_place %} <span class="muted small" title="Your team's place, 1 to 4">team {{ g.team_place }}</span>{% endif %}</td>
         <td data-sort="{{ g.lp_delta if g.lp_delta is not none else 0 }}">{% if g.lp_delta is not none %}<span class="{{ 'good' if g.lp_delta > 0 else ('bad' if g.lp_delta < 0) }}">{{ '%+d' | format(g.lp_delta) }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td data-sort="{{ g.lobby_rank.points if g.lobby_rank else 0 }}">{% if g.lobby_rank %}<span class="small" title="{{ g.lobby_rank.known }} of {{ g.lobby_rank.players }} players ranked">{{ g.lobby_rank.label }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td data-sort="{{ g.played_at }}"><a href="/me/games/{{ g.match_id }}" title="Open the game's sheet"><time datetime="{{ g.played_at }}" data-local>{{ g.played_at[:16] | replace('T', ' ') }}</time></a>{% if g.match_id in noted %} <span class="muted small" title="You noted this game">✎</span>{% endif %}</td>
