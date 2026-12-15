@@ -422,3 +422,21 @@ def test_trends_against_previous_patch_and_korea(gamedata):
     fresh = build_stats(synthetic_boards(60), gamedata)
     attach_trends(fresh["comps"], gamedata, previous=synthetic_boards(20, seed=11))  # too few games
     assert "patch" not in (fresh["comps"][0].get("trend") or {})
+
+
+def test_elo_split_compares_master_lobbies_with_lower_ones(gamedata):
+    from autotft.meta.stats import elo_split
+
+    boards = synthetic_boards(120)
+    matches = sorted({b.match_id for b in boards})
+    lobby_of = {m: ("MASTER" if i % 2 else "GOLD") for i, m in enumerate(matches)}
+    stats = build_stats(boards, gamedata, patches=["16.24"], lobby_of=lobby_of)
+    split = next(c["elo_split"] for c in stats["comps"] if c.get("elo_split"))
+    assert split["high"]["games"] >= 8 and split["low"]["games"] >= 8
+    assert split["verdict"] in ("better high up", "leans on weaker lobbies", "the same")
+    assert "elo_split" not in build_stats(boards, gamedata, patches=["16.24"])["comps"][0]
+
+    good_high = [dataclasses.replace(b, placement=1 if lobby_of[b.match_id] == "MASTER" else 8) for b in boards[:40]]
+    rigged = elo_split(good_high, lobby_of, 4.5, 5)
+    assert rigged["sure"] and rigged["verdict"] == "better high up"
+    assert elo_split(boards[:5], lobby_of, 4.5, 5) is None

@@ -9,7 +9,8 @@
     <h1><span class="placement p{{ g.placement }}">{{ g.placement }}</span> Game sheet
       {% if g.comp %}<span class="muted">· {{ g.comp.name | game_text }}</span>{% else %}<span class="muted">· off-meta</span>{% endif %}</h1>
     <p class="sub">Your final board against the comp's usual board and against the players who went out at the same time.
-    After the game, from Riot's match data.</p>
+    After the game, from Riot's match data.{% if lobby %} Lobby: <b>{{ lobby.label }}</b> on average
+    <span class="muted">({{ lobby.known }} of {{ lobby.players }} other players ranked, rank read after the game)</span>.{% endif %}</p>
   </div>
 </header>
 

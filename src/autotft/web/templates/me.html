@@ -163,6 +163,19 @@
   <p class="muted small">Games less than 75 minutes apart form a session. Times are this computer's. A ? means the gap is within its margin: not sure yet.{% if not S.tilt %} After two bottom 4s in a row: {{ S.tilt_games }} game{{ 's' if S.tilt_games != 1 }} so far, shown from 5.{% endif %}</p>
 </section>
 {% endif %}
+{% if me.lobby_split %}{% set L = me.lobby_split %}
+<section class="panel habits">
+  <div class="section-title"><h2>Stronger and weaker lobbies</h2><span class="muted">your {{ L.games }} games with the lobby's rank, read after each game</span></div>
+  <table class="tier-split small">
+    <thead><tr><th></th><th>Lobby average</th><th>Your avg place</th></tr></thead>
+    <tbody>
+      <tr><td>Weaker half</td><td>{{ L.weaker.label }}</td><td><b>{{ L.weaker.avg_placement | placement }}</b></td></tr>
+      <tr><td>Stronger half</td><td>{{ L.stronger.label }}</td><td><b>{{ L.stronger.avg_placement | placement }}</b></td></tr>
+    </tbody>
+  </table>
+  <p class="muted small">A big gap means your results lean on easy lobbies: the next rank up will be harder than your average suggests.</p>
+</section>
+{% endif %}
 {% if me.best_games %}{% set B = me.best_games %}
 <section class="panel habits">
   <div class="section-title"><h2>What works in your best games</h2><span class="muted">your {{ B.top_games }} top 2s against your {{ B.bottom_games }} bottom 4s</span></div>
@@ -270,12 +283,13 @@
   <div class="section-title"><h2>Games</h2><span class="muted">newest first; click a column to sort</span></div>
   <div class="table-wrap">
   <table class="sortable games-table">
-    <thead><tr><th>Place</th><th title="LP won or lost; blank when several games ended between two rank reads">LP</th><th>Date</th><th>Comp</th><th>Level</th><th>Carry and its items</th><th title="Meta top 3 items your carry held">Meta items</th><th title="Completed items on your final board">Items</th><th title="Gold left when the game ended for you">Gold</th><th title="4- and 5-cost units at 2 stars or better">4-5★★</th></tr></thead>
+    <thead><tr><th>Place</th><th title="LP won or lost; blank when several games ended between two rank reads">LP</th><th title="Average rank of the 7 other players, read after the game (their rank today)">Lobby</th><th>Date</th><th>Comp</th><th>Level</th><th>Carry and its items</th><th title="Meta top 3 items your carry held">Meta items</th><th title="Completed items on your final board">Items</th><th title="Gold left when the game ended for you">Gold</th><th title="4- and 5-cost units at 2 stars or better">4-5★★</th></tr></thead>
     <tbody>
     {% for g in me.games %}
       <tr>
         <td data-sort="{{ g.placement }}"><span class="placement p{{ g.placement }}">{{ g.placement }}</span></td>
         <td data-sort="{{ g.lp_delta if g.lp_delta is not none else 0 }}">{% if g.lp_delta is not none %}<span class="{{ 'good' if g.lp_delta > 0 else ('bad' if g.lp_delta < 0) }}">{{ '%+d' | format(g.lp_delta) }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+        <td data-sort="{{ g.lobby_rank.points if g.lobby_rank else 0 }}">{% if g.lobby_rank %}<span class="small" title="{{ g.lobby_rank.known }} of {{ g.lobby_rank.players }} players ranked">{{ g.lobby_rank.label }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td data-sort="{{ g.played_at }}"><a href="/me/games/{{ g.match_id }}" title="Open the game's sheet"><time datetime="{{ g.played_at }}" data-local>{{ g.played_at[:16] | replace('T', ' ') }}</time></a>{% if g.match_id in noted %} <span class="muted small" title="You noted this game">✎</span>{% endif %}</td>
         <td>{% if g.comp %}{{ comp_link(g.comp) }}{% else %}<span class="muted">off-meta</span>{% endif %}</td>
         <td data-sort="{{ g.level }}">{{ g.level }}{% if g.level_delta is not none %} <small class="{{ 'good' if g.level_delta >= 0.25 else ('bad' if g.level_delta <= -0.25 else 'muted') }}">{{ g.level_delta | delta }}</small>{% endif %}</td>

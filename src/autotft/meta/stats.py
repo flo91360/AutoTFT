@@ -6,7 +6,7 @@ import json
 import math
 import statistics
 from collections import Counter, defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -318,6 +318,31 @@ def place_versus(placements: Sequence[int], comp_avg: float, prior_n: float) -> 
 
 
 MIN_SPLIT_GAMES = 8  # games at a star level or a trait tier before it gets a line
+HIGH_ELO = ("CHALLENGER", "GRANDMASTER", "MASTER")
+
+
+def elo_split(boards: Sequence[Board], lobby_of: Mapping[str, str], comp_avg: float, prior_n: float) -> dict | None:
+    """The comp's average place in Master+ lobbies against lower ones (lobby rank from the
+    players AutoTFT knows): a comp that does better high up is not just farming weaker lobbies,
+    one that does worse leans on them. ``None`` without enough games on both sides."""
+    high = [b.placement for b in boards if lobby_of.get(b.match_id) in HIGH_ELO]
+    low = [b.placement for b in boards if lobby_of.get(b.match_id) and lobby_of[b.match_id] not in HIGH_ELO]
+    if len(high) < MIN_SPLIT_GAMES or len(low) < MIN_SPLIT_GAMES:
+        return None
+    high_row = place_versus(high, comp_avg, prior_n)
+    low_row = place_versus(low, comp_avg, prior_n)
+    gap = high_row["avg_placement"] - low_row["avg_placement"]
+    margin = (high_row["margin"] ** 2 + low_row["margin"] ** 2) ** 0.5
+    sure = abs(gap) > margin
+    verdict = ("better high up" if gap < 0 else "leans on weaker lobbies") if sure else "the same"
+    return {
+        "high": {"games": len(high), **high_row},
+        "low": {"games": len(low), **low_row},
+        "gap": round(gap, 3),
+        "margin": round(margin, 3),
+        "sure": sure,
+        "verdict": verdict,
+    }
 
 
 def star_value(boards: Sequence[Board], unit_id: str, comp_avg: float, prior_n: float) -> list[dict]:
@@ -783,6 +808,7 @@ def build_stats(
     patches: Sequence[str] = (),
     options: StatsOptions = StatsOptions(),
     sources: dict | None = None,
+    lobby_of: Mapping[str, str] | None = None,
 ) -> dict:
     names = _Names(gamedata)
     comps, unclassified = cluster_boards(boards, gamedata, options.cluster)
@@ -792,6 +818,11 @@ def build_stats(
     weigh = recency_weigh(boards, options.half_life_days)
     played_at = [b.played_at for b in boards]
     described = [describe_comp(c, len(boards), gamedata, options, names, baseline, weigh, played_at) for c in comps]
+    if lobby_of:
+        for comp, row in zip(comps, described):
+            split = elo_split(comp.boards, lobby_of, row["avg_placement"], options.prior_boards)
+            if split:
+                row["elo_split"] = split
     profiles = item_profiles(boards, gamedata)
     for comp in described:
         comp["early_holder"] = early_holder(comp, profiles, gamedata)

@@ -287,3 +287,13 @@ def test_style_filter_and_favourites_first(client, settings):
     response = client.post("/favorites/x", data={"next": "//evil.example"}, headers=origin, follow_redirects=False)
     assert response.headers["location"] == "/"
     assert client.post("/favorites/x", headers={"origin": "http://evil.example"}).status_code == 403
+
+
+def test_compare_two_comps(client):
+    page = text(client.get("/compare"))
+    assert "Pick a comp" in page and "Shared units" not in page
+    page = text(client.get("/compare?a=pentakill-karthus&b=k-da-ahri"))
+    assert "Average place" in page and "Carry build" in page and "Shared units" in page
+    assert page.count('class="compare-table"') == 1 and "Pentakill Karthus" in page and "K/DA Ahri" in page
+    assert "Pick a second comp" in text(client.get("/compare?a=pentakill-karthus"))
+    assert 'href="/compare?a=pentakill-karthus"' in text(client.get("/comp/pentakill-karthus"))

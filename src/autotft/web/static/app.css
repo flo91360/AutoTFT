@@ -916,3 +916,10 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
 /* Data and quota page. */
 .data-table th.num, .data-table td.num { text-align: right; }
 .data-table td.bad { color: var(--bad, #e5705f); font-weight: 600; }
+
+/* Compare two comps. */
+.compare-pick select { font: inherit; padding: 4px 8px; background: #121a24; color: inherit; border: 1px solid #2b3a4c; border-radius: 6px; max-width: 42vw; }
+.compare-table { table-layout: fixed; }
+.compare-table th:first-child { width: 150px; text-align: left; color: var(--muted, #8a98a8); font-weight: 500; }
+.compare-table td, .compare-table th { padding: 8px 10px; border-bottom: 1px solid var(--line, #263241); vertical-align: middle; }
+.compare-table td.good { background: rgba(80, 180, 120, .08); }

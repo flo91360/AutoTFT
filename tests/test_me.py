@@ -382,3 +382,45 @@ def test_my_games_page_rebuilds_a_report_from_an_older_autotft(tmp_path, stats, 
     assert saved["version"] == REPORT_VERSION and "lp" in saved["by_comp"][0]
     assert json.loads(settings.my_matches_path.read_text())["week_plan"] == saved["week_plan"]
     assert client.get("/sheet").status_code == 200
+
+
+def test_lobby_rank_read_after_the_game():
+    from autotft.me import LOBBY_GAMES_PER_REFRESH, lobby_rank, lobby_split, points_label, read_lobby_ranks
+
+    ranks = {f"p{i}": {"queueType": "RANKED_TFT", "tier": "DIAMOND", "rank": "II", "leaguePoints": 50} for i in range(5)}
+    ranks["p5"] = {"queueType": "RANKED_TFT", "tier": "MASTER", "rank": "I", "leaguePoints": 120}
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        puuid = request.url.path.rsplit("/", 1)[-1]
+        calls.append(puuid)
+        return httpx.Response(200, json=[ranks[puuid]] if puuid in ranks else [])
+
+    def match(i, others):
+        m = make_match(f"EUW1_{i}", [{"puuid": p} for p in [ME, *others]])
+        m["info"]["game_datetime"] = 1765000000000 + i
+        return m
+
+    matches = {f"EUW1_{i}": match(i, [f"p{j}" for j in range(7)]) for i in range(LOBBY_GAMES_PER_REFRESH + 2)}
+    lobby: dict = {}
+    from conftest import fake_riot_client
+
+    async def run():
+        async with fake_riot_client(handler) as client:
+            return await read_lobby_ranks(client, "euw1", ME, matches, lobby)
+
+    assert asyncio.run(run()) == LOBBY_GAMES_PER_REFRESH  # the newest games first, the rest later
+    assert "EUW1_0" not in lobby and f"EUW1_{LOBBY_GAMES_PER_REFRESH + 1}" in lobby
+    assert ME not in calls and len(calls) == 7  # each player read once per refresh, never you
+    entry = lobby["EUW1_5"]
+    assert entry["points"][-1] is None  # unranked
+    rank = lobby_rank(entry)
+    assert rank["known"] == 6 and rank["players"] == 7 and rank["label"] == "Diamond II"
+    assert lobby_rank({"points": [2400, None, None, None]}) is None  # too few ranked players
+    assert points_label(2950) == "Master+ 150 LP" and points_label(0) == "Iron IV"
+
+    games = [{"placement": p, "lobby_rank": {"points": pts}} for p, pts in
+             [(1, 2000), (2, 2100), (3, 2050), (2, 2000), (6, 2600), (7, 2700), (5, 2650), (8, 2600)]]
+    split = lobby_split(games)
+    assert split["weaker"]["avg_placement"] == 2.0 and split["stronger"]["avg_placement"] == 6.5
+    assert lobby_split(games[:6]) is None

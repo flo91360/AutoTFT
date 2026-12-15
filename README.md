@@ -175,6 +175,11 @@ Useful options for `update` and `crawl`:
 | `--days` | `10` | Ignore games older than this |
 | `--all-patches` | off | Also fetch games from before the current patch |
 
+**Compare** on a comp sheet puts two comps side by side (place, risk, levels, builds, board and
+the units they share). Each comp also shows how it does in Master+ lobbies against lower ones,
+and My games shows the average rank of each game's lobby (the other players' rank, read after
+the game) and your results in stronger against weaker lobbies.
+
 The tier list filters comps by style (reroll, fast 8, fast 9) and shows the comps you star
 first. **Second screen** on a comp sheet opens that comp alone on a compact page (`/focus`):
 board, items, early holder and level plan, a static reference to read between rounds. Champion,

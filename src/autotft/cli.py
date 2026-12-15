@@ -426,7 +426,9 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
     written: set[Path] = set()
     for tier in shown:
         band_boards = boards if tier == widest else [b for b in boards if in_band(lobbies.get(b.match_id), tier, widest)]
-        stats = build_stats(band_boards, gamedata, patches=patches, options=options, sources={**sources, "min_tier": tier})
+        stats = build_stats(
+            band_boards, gamedata, patches=patches, options=options, sources={**sources, "min_tier": tier}, lobby_of=lobbies
+        )
         stats["patch_info"] = patch_info
         stats["input_signature"] = signature
         stats["coach_baseline"] = coach_baseline

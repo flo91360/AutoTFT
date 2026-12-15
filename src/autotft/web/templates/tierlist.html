@@ -98,6 +98,7 @@ opens on a reminder of what to do to unlock it.</p>
         <span><b>{{ comp.top4_rate | percent }}</b>top 4</span>
         <span><b>{{ comp.win_rate | percent }}</b>win</span>
         {{- trend_chip(comp) }}
+        {%- if comp.elo_split and comp.elo_split.verdict != 'the same' %}{% set E = comp.elo_split %}<span class="risk-chip {{ 'steady' if E.verdict == 'better high up' else 'all-in' }}" title="Master+ lobbies {{ E.high.avg_placement | placement }}, lower ones {{ E.low.avg_placement | placement }}">{{ 'high elo' if E.verdict == 'better high up' else 'weak lobbies' }}</span>{% endif %}
         {%- if comp.risk and comp.risk.style %}<span class="risk-chip {{ comp.risk.style }}" title="7th-8th in {{ comp.risk.bottom2_rate | percent }} of its games">{{ {'steady': 'steady', 'all-in': 'all-in', 'win': 'for 1st'}[comp.risk.style] }}</span>{% endif %}
       </div>
       <div class="cr-board">
