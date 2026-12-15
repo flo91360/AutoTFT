@@ -17,7 +17,11 @@ their own tier list, comp sheets, items, early game, stats and **My games** repo
 update collects both: the ranked ladder's players as before, plus players of the Double Up
 ladder (Diamond and up, their Double Up rank is not stored: elo bands always read ranked tiers).
 In Double Up a place is Riot's place for the player, 1 to 8: places 1 and 2 are the first team.
-The Double Up pages fill in after the first update that finds Double Up games.
+The Double Up pages fill in after the first update that finds Double Up games. Each Double Up
+comp sheet adds **With your partner**: the team's place (1 to 4) when the comp is played, and
+the partner comps that finish best with it, from the teams of finished Double Up games
+(`partner_group_id`), each pair seen in at least 4 teams. My games and the game sheets show
+your team's place next to Riot's place, with the team's average place, top 2 and win rates.
 
 The tier list opens with the **10 comps to learn first**, then shows each comp's average
 placement with its **95% margin of error**, its units with their usual star level and its

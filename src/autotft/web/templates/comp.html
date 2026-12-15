@@ -70,6 +70,30 @@
 
 {% for h in heroes %}{{ hero_callout(h) }}{% endfor %}
 
+{% set D = (stats.duo.comps[comp.id] if stats and stats.duo and comp.id in stats.duo.comps else None) %}
+{% if D %}
+<section class="panel duo-panel">
+  <h2>With your partner <span class="muted small">Double Up</span></h2>
+  <p class="muted small">Your team's place, 1 to 4 ({{ stats.duo.average }} is the average), from {{ D.games }} players on this comp in finished Double Up games:
+    <b>{{ '%.2f' | format(D.team_avg) }}</b>, top 2 in {{ D.top2_rate | percent }} of them.</p>
+  {% if D.partners %}
+  <table class="duo-partners small">
+    <thead><tr><th>Partner plays</th><th>Team place</th><th>Top 2</th><th>Teams</th></tr></thead>
+    <tbody>
+    {% for p in D.partners %}
+      <tr><td><span class="tier-badge tier-{{ p.tier }}">{{ p.tier }}</span> <a href="/comp/{{ p.id }}">{{ p.name | game_text }}</a>{% if p.id == comp.id %} <span class="muted">(the same comp)</span>{% endif %}</td>
+        <td class="{{ 'good' if p.team_avg + p.margin < stats.duo.average else ('bad' if p.team_avg - p.margin > stats.duo.average) }}"><b>{{ '%.2f' | format(p.team_avg) }}</b> <span class="muted">± {{ '%.2f' | format(p.margin) }}</span></td>
+        <td>{{ p.top2_rate | percent }}</td><td>{{ p.games }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">Pairs seen in at least {{ stats.duo.min_games }} teams, best team place first. Two comps that want different units and items share the shop and the carousels less.</p>
+  {% else %}
+  <p class="muted small">No pair of comps seen in {{ stats.duo.min_games }} teams yet: it fills in as Double Up games come in.</p>
+  {% endif %}
+</section>
+{% endif %}
+
 {{ early_boards_panel(comp) }}
 
 {%- set carry_id = comp.carry.id if comp.carry else None %}

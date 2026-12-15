@@ -369,6 +369,7 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None, mod
                 "match_id": match_id,
                 "played_at": datetime.fromtimestamp(started / 1000, timezone.utc).isoformat(timespec="minutes"),
                 "placement": board.placement,
+                "team_place": (board.placement + 1) // 2 if mode == DOUBLE_UP else None,
                 "level": board.level,
                 "level_delta": round(level_delta, 2) if level_delta is not None else None,
                 "last_round": raw.get("last_round"),
@@ -471,6 +472,19 @@ def summarize(games: Sequence[dict]) -> dict:
         "level_delta": _avg([g["level_delta"] for g in games if g["level_delta"] is not None]),
         "item_games": len(matches),
         "item_match": _avg(matches),  # out of 3
+        **_team_summary(games),
+    }
+
+
+def _team_summary(games: Sequence[dict]) -> dict:
+    """Double Up: the team's place (1 to 4), how often the team made top 2 and won."""
+    teams = [g["team_place"] for g in games if g.get("team_place")]
+    if not teams:
+        return {}
+    return {
+        "team_avg": _avg(teams),
+        "team_top2_rate": round(sum(t <= 2 for t in teams) / len(teams), 3),
+        "team_win_rate": round(sum(t == 1 for t in teams) / len(teams), 3),
     }
 
 

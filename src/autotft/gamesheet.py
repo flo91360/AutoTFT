@@ -184,6 +184,8 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
         "match_id": match_id,
         "played_at": info.get("game_datetime"),
         "placement": board.placement,
+        # Double Up: the team's place, 1 to 4 (each player of a team holds one of two places in a row)
+        "team_place": (board.placement + 1) // 2 if isinstance(raw.get("partner_group_id"), int) else None,
         "level": board.level,
         "last_round": raw.get("last_round"),
         "comp": {k: comp[k] for k in ("id", "name", "tier", "avg_placement")} if comp else None,

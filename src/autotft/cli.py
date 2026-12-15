@@ -30,6 +30,7 @@ from autotft.gamedata.models import GameData
 from autotft.sources import check_if_due
 from autotft.meta.infer import carry_inferred, enrich_gamedata
 from autotft.coach import COACH_TIER, baselines_from_store, round_baselines_from_store
+from autotft.meta.duo import duo_stats
 from autotft.me import (
     MY_GAMES_LOCK,
     load_me,
@@ -376,6 +377,10 @@ def mode_stats(settings: Settings, args: argparse.Namespace) -> int:
         boards, region_scope = clean_boards(settings, store, boards, gamedata, regions)
         # The rank of each game, from the players AutoTFT knows in it: one set of stats per elo band.
         lobbies = lobby_tiers(store.player_tiers(gamedata.set_number, queue_id=queue_id, patches=patches))
+        teams: dict = {}
+        if settings.mode == DOUBLE_UP:  # who played with whom, for the comps that go well together
+            store.backfill_teams(queue_id)
+            teams = store.teams({b.match_id for b in boards})
         match_ids = {b.match_id for b in boards}
         bands = elo_bands(lobbies, match_ids, settings.min_tier)
         # The coach measures your games against the rank you aim for (Diamond+ by default), whatever
@@ -493,6 +498,8 @@ def mode_stats(settings: Settings, args: argparse.Namespace) -> int:
             early = early_guide(gamedata, stats["comps"])
         stats["early"] = early if tier == default else relink(early, stats["comps"])
         stats["heroes"] = hero_augments(band_boards, gamedata, stats["comps"])
+        if teams:
+            stats["duo"] = duo_stats(band_boards, stats["comps"], gamedata, teams)
         attach_trends(stats["comps"], gamedata, previous=previous_boards, korea=korea_boards if region_scope != "asia" else ())
         save_stats(stats, path)
         written.add(path)

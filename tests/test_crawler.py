@@ -123,7 +123,7 @@ def test_focus_weights():
 def test_crawl_remembers_whose_games_it_read():
     async def main(store: Store):
         async with fake_riot_client(fake_riot({})) as client:
-            options = CrawlOptions(platforms=("euw1",), min_tier="DIAMOND", players_per_platform=3)
+            options = CrawlOptions(platforms=("euw1",), min_tier="DIAMOND", players_per_platform=3, double_up_share=0)
             return await crawl(client, store, options)
 
     with Store(":memory:") as store:
