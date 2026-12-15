@@ -140,11 +140,12 @@ class Store:
         match: dict,
         region: str,
         *,
-        queue_id: int = RANKED_TFT_QUEUE_ID,
+        queue_id: int | Iterable[int] = RANKED_TFT_QUEUE_ID,
         set_number: int | None = None,
         keep_raw: bool = True,
     ) -> bool:
-        """Store a TFT-MATCH-V1 payload. Boards are kept only for the wanted queue and set.
+        """Store a TFT-MATCH-V1 payload. Boards are kept only for the wanted queues and set; each
+        game keeps its queue, so ranked and Double Up boards are always read apart.
 
         Returns ``True`` when the match's boards were kept.
         """
@@ -163,7 +164,8 @@ class Store:
             # Since Set 19 the version string carries no number ("TFT Unreal Version ?.?.?.?"):
             # date the match against the game data versions AutoTFT has seen.
             patch = self.patch_label_at(match_set, game_datetime)
-        kept = match_queue == queue_id and (set_number is None or match_set == set_number)
+        wanted = {queue_id} if isinstance(queue_id, int) else set(queue_id)
+        kept = match_queue in wanted and (set_number is None or match_set == set_number)
         with self.conn:
             self.conn.execute(
                 "INSERT OR REPLACE INTO matches VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -226,6 +228,15 @@ class Store:
                 for raw in info.get("participants") or []
             ],
         )
+
+    def forget_skipped(self, queue_id: int, set_number: int) -> int:
+        """Forget the games of ``queue_id`` and ``set_number`` that were read but not kept (an
+        older AutoTFT kept ranked games only), so the next crawl fetches them again. Returns them."""
+        with self.conn:
+            cursor = self.conn.execute(
+                "DELETE FROM matches WHERE kept = 0 AND queue_id = ? AND set_number = ?", (queue_id, set_number)
+            )
+        return cursor.rowcount
 
     def backfill_finishes(self) -> int:
         """Fill ``finishes`` for kept games stored before it existed, from their raw payloads."""
@@ -501,14 +512,16 @@ class Store:
             out.update(dict(rows.fetchall()))
         return out
 
-    def region_counts(self, set_number: int, patches: Iterable[str]) -> dict[str, int]:
+    def region_counts(
+        self, set_number: int, patches: Iterable[str], *, queue_id: int = RANKED_TFT_QUEUE_ID
+    ) -> dict[str, int]:
         patch_list = list(patches)
         if not patch_list:
             return {}
         rows = self.conn.execute(
-            f"SELECT region, COUNT(*) FROM matches WHERE kept = 1 AND set_number = ? "
+            f"SELECT region, COUNT(*) FROM matches WHERE kept = 1 AND set_number = ? AND queue_id = ? "
             f"AND patch IN ({','.join('?' * len(patch_list))}) GROUP BY region",
-            [set_number, *patch_list],
+            [set_number, queue_id, *patch_list],
         ).fetchall()
         return {region: n for region, n in rows}
 

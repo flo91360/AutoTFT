@@ -10,6 +10,15 @@ Challenger, Grandmaster+, Master+, Diamond+ (the default), Emerald+, Platinum+ o
 the choice. A rank with fewer than 100 games, or with no games of its own yet, is listed
 but greyed out.
 
+The **Ranked / Double Up** switch next to it picks the game mode, and AutoTFT remembers it too.
+The two modes never mix: Double Up games (queue 1160) are stored with their queue, and make
+their own tier list, comp sheets, items, early game, stats and **My games** report, in the
+`doubleup/` folder of the data folder; ranked games (queue 1100) make the ranked ones. Each
+update collects both: the ranked ladder's players as before, plus players of the Double Up
+ladder (Diamond and up, their Double Up rank is not stored: elo bands always read ranked tiers).
+In Double Up a place is Riot's place for the player, 1 to 8: places 1 and 2 are the first team.
+The Double Up pages fill in after the first update that finds Double Up games.
+
 The tier list opens with the **10 comps to learn first**, then shows each comp's average
 placement with its **95% margin of error**, its units with their usual star level and its
 **key units** (the carry and the main item holders, at least three) with their star level

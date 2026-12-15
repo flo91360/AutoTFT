@@ -20,7 +20,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from autotft import __version__, winstart
-from autotft.config import TIER_ORDER as RANKED_TIERS, Settings, parse_reference_players, save_api_key, save_dotenv
+from autotft.config import MODE_LABELS, MODES, SOLO, Settings, parse_reference_players, save_api_key, save_dotenv
+from autotft.config import TIER_ORDER as RANKED_TIERS
 from autotft.gamedata.models import GameData
 from autotft.gamesheet import game_sheet
 from autotft.journal import STREAKS, augment_label, journal_stats, load_journal, save_entry
@@ -31,7 +32,16 @@ from autotft import lan, quiz
 from autotft.fundamentals import INTEREST, level_plans, levels_by_stage
 from autotft.favorites import STYLES, comp_style, load_favorites, toggle_favorite
 from autotft.review import patch_review, trusted_comps
-from autotft.me import RiotIdError, current_me, level_reference, load_cache, lobby_rank, split_riot_id
+from autotft.me import (
+    MY_GAMES_LOCK,
+    RiotIdError,
+    current_me,
+    level_reference,
+    load_cache,
+    lobby_rank,
+    rebuild_me,
+    split_riot_id,
+)
 from autotft.meta.augment_tiers import LIST_MEANING as AUGMENT_LIST_MEANING
 from autotft.meta.augment_tiers import MIN_GAMES as AUGMENT_MIN_GAMES
 from autotft.meta.augment_tiers import TIER_MEANING as AUGMENT_TIER_MEANING
@@ -60,6 +70,17 @@ HIDE_FIVE_COOKIE = "hide_5cost"
 # The elo menu: ``?elo=master`` shows the stats of Master+ games, and a cookie remembers it.
 ELO_COOKIE = "elo"
 COOKIE_AGE = 10 * 365 * 24 * 3600
+# The mode switch: ``?mode=doubleup`` shows the Double Up stats and games on every page, a cookie
+# remembers it. Each mode reads its own files only (see ``Settings.for_mode``).
+MODE_COOKIE = "mode"
+
+
+def mode_choice(request: Request) -> str:
+    """The mode picked with the switch (``?mode=`` first, then the cookie): ranked by default."""
+    for choice in (request.query_params.get("mode"), request.cookies.get(MODE_COOKIE)):
+        if (choice or "").strip().lower() in MODES:
+            return choice.strip().lower()
+    return SOLO
 
 
 def elo_choice(request: Request) -> str | None:
@@ -235,13 +256,32 @@ def create_app(
             saved = None  # read for another set: its augments are not this set's
         return saved or measured_source(stats)
 
+    def mode_settings(request: Request) -> Settings:
+        return settings.for_mode(mode_choice(request))
+
     def stats_or_none(request: Request) -> dict | None:
-        """The stats of the elo band picked in the menu; the default band's without a pick or its file."""
+        """The stats of the mode and elo band picked; the mode's default band without a pick or its file."""
+        chosen = mode_settings(request)
         tier = elo_choice(request)
-        path = settings.band_stats_path(tier) if tier else None
+        path = chosen.band_stats_path(tier) if tier else None
         if path is None or not path.is_file():
-            path = settings.stats_path
+            path = chosen.stats_path
         return mark_unlocks(load_stats(path))
+
+    def my_report(request: Request, stats: dict | None, gamedata: GameData | None) -> dict | None:
+        """The My games report of the mode picked: its own games against its own stats."""
+        chosen = mode_settings(request)
+        report = current_me(chosen.me_path, settings.my_matches_path, stats, gamedata, chosen.mode)
+        if report is None and stats is not None and chosen.mode != SOLO:
+            # The mode's stats arrived after the last game check: build its report from the games kept.
+            with MY_GAMES_LOCK:
+                cache = load_cache(settings.my_matches_path)
+                if cache.get("matches"):
+                    report = rebuild_me(cache, stats, gamedata, chosen.me_path, settings.my_matches_path, chosen.mode)
+        return report
+
+    templates.env.globals["mode_of"] = mode_choice
+    templates.env.globals["modes"] = MODE_LABELS
 
     @app.middleware("http")
     async def phone_access(request: Request, call_next):
@@ -266,6 +306,9 @@ def create_app(
     @app.middleware("http")
     async def remember_elo(request: Request, call_next):
         response = await call_next(request)
+        mode = (request.query_params.get("mode") or "").strip().lower()
+        if mode in MODES:
+            response.set_cookie(MODE_COOKIE, mode, max_age=COOKIE_AGE, samesite="lax")
         choice = (request.query_params.get("elo") or "").strip().upper()
         if choice in RANKED_TIERS:
             response.set_cookie(ELO_COOKIE, choice.lower(), max_age=COOKIE_AGE, samesite="lax")
@@ -466,7 +509,7 @@ def create_app(
         stats = stats_or_none(request)
         gamedata = gamedata_or_none()
         item_icons, champion_icons = icon_index(stats, gamedata)
-        me = current_me(settings.me_path, settings.my_matches_path, stats, gamedata)
+        me = my_report(request, stats, gamedata)
         journal = load_journal(settings.journal_path)
         return templates.TemplateResponse(
             request,
@@ -511,7 +554,7 @@ def create_app(
                 "augment_label": lambda v: augment_label(v, gamedata),
                 "streaks": STREAKS,
                 "saved": request.query_params.get("saved"),
-                "me": current_me(settings.me_path, settings.my_matches_path, stats, gamedata),
+                "me": my_report(request, stats, gamedata),
                 "item_icons": item_icons,
                 "champion_icons": champion_icons,
                 "page": "me",
@@ -525,7 +568,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="No stats yet: run an update first")
         gamedata = gamedata_or_none()
         item_icons, champion_icons = icon_index(stats, gamedata)
-        me = current_me(settings.me_path, settings.my_matches_path, stats, gamedata)
+        me = my_report(request, stats, gamedata)
         return templates.TemplateResponse(
             request,
             "sheet.html",
