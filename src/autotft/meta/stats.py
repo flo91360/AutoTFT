@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 import statistics
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
@@ -13,6 +14,8 @@ from pathlib import Path
 
 from autotft.gamedata.models import GameData
 from autotft.meta.boards import Board
+from autotft.meta.builds import comp_builds, keep_ids
+from autotft.meta.boosts import boost_split, mechanic_traits, trait_boosts
 from autotft.meta.comps import ClusterOptions, Comp, cluster_boards, is_capstone, item_count, playable_units
 from autotft.meta.early_boards import attach_early_boards
 from autotft.meta.holders import early_holder, item_profiles
@@ -48,6 +51,7 @@ class StatsOptions:
     learn_first: int = 10  # comps in the "learn first" list
     half_life_days: float = 2.5  # a game this many days older than the newest one counts half (0: all equal)
     cluster: ClusterOptions = ClusterOptions()
+    trait_mechanics: frozenset[str] = frozenset()  # traits that count above their units by set rule
 
 
 def shrunk_mean(total: float, n: int, prior_mean: float, prior_n: float) -> float:
@@ -303,12 +307,61 @@ def item_table(boards: Sequence[Board], holder: str, comp_avg: float, prior_n: f
     return rows
 
 
+BOOTSTRAP_ROUNDS = 200
+
+
+class CompAverage(float):
+    """A comp's raw average place that also carries bootstrap replicates of itself: its games
+    drawn again at random, with replacement, ``BOOTSTRAP_ROUNDS`` times."""
+
+    replicates: tuple[float, ...] = ()
+
+
+def comp_average(placements: Sequence[int]) -> CompAverage:
+    value = CompAverage(statistics.fmean(placements) if placements else AVERAGE_PLACEMENT)
+    if len(placements) >= 2:
+        rng = random.Random(len(placements) * 1009 + sum(placements))  # same games, same margins
+        n = len(placements)
+        value.replicates = tuple(s / n for s in _resampled_sums(rng, placements))
+    return value
+
+
+EXACT_RESAMPLE = 30  # more games than this: a resampled sum is drawn from its normal law (same result, faster)
+
+
+def _resampled_sums(rng: random.Random, placements: Sequence[int]) -> list[float]:
+    """Sums of ``BOOTSTRAP_ROUNDS`` resamples of the games."""
+    n = len(placements)
+    if n > EXACT_RESAMPLE:
+        total, spread = sum(placements), math.sqrt(n) * statistics.pstdev(placements)
+        return [rng.gauss(total, spread) for _ in range(BOOTSTRAP_ROUNDS)]
+    draws = rng.choices(placements, k=n * BOOTSTRAP_ROUNDS)
+    return [sum(draws[i : i + n]) for i in range(0, len(draws), n)]
+
+
+def _quantile(values: Sequence[float], q: float) -> float:
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, max(0, round(q * (len(ordered) - 1))))]
+
+
 def place_versus(placements: Sequence[int], comp_avg: float, prior_n: float) -> dict:
     """Average place of a subset of a comp's games against the comp's own: the gap, its 95%
-    margin, and whether the gap is sure (the margin does not reach 0)."""
+    margin, and whether the gap is sure (the margin does not reach 0).
+
+    The gap is a composite: a shrunk average of the subset minus the comp's average, which is
+    itself uncertain. When ``comp_avg`` carries bootstrap replicates (``comp_average``), the
+    margin comes from drawing both again many times; it is never narrower than the simple
+    formula, which ignores the comp's own uncertainty."""
     avg = shrunk_mean(sum(placements), len(placements), comp_avg, prior_n)
     margin = margin95(placements)
     delta = avg - comp_avg
+    replicates = getattr(comp_avg, "replicates", ())
+    if replicates and len(placements) >= 2:
+        rng = random.Random(len(placements) * 7919 + sum(placements))
+        n = len(placements)
+        gaps = [shrunk_mean(t, n, c, prior_n) - c for t, c in zip(_resampled_sums(rng, placements), replicates)]
+        low, high = _quantile(gaps, 0.025), _quantile(gaps, 0.975)
+        margin = max(margin, (high - low) / 2, abs(delta - low) if delta > 0 else abs(high - delta))
     return {
         "avg_placement": round(avg, 3),
         "delta": round(delta, 3),
@@ -361,34 +414,36 @@ def star_value(boards: Sequence[Board], unit_id: str, comp_avg: float, prior_n: 
 
 
 def trait_tiers(
-    boards: Sequence[Board], trait: str, comp_avg: float, prior_n: float, gamedata: GameData | None
+    boards: Sequence[Board],
+    trait: str,
+    comp_avg: float,
+    prior_n: float,
+    gamedata: GameData | None,
+    mechanics: frozenset[str] = frozenset(),
 ) -> dict:
-    """Average place by the trait's active tier in the comp's games, and with or without an
-    emblem (more units counted than the champions on the board carry the trait)."""
+    """Average place by the trait's active tier in the comp's games, with an emblem held, and
+    with the trait counted above its champions without one (an augment such as a Heart)."""
     by_units: dict[int, list[int]] = defaultdict(list)
-    emblem: list[int] = []
-    plain: list[int] = []
     for board in boards:
         state = next((t for t in board.traits if t.name == trait), None)
-        if state is None or not state.active:
-            continue
-        by_units[state.num_units].append(board.placement)
-        known = gamedata is not None and all(gamedata.champion_traits(u.character_id) for u in board.units)
-        if known:
-            carriers = sum(1 for u in board.units if trait in gamedata.champion_traits(u.character_id))
-            (emblem if state.num_units > carriers else plain).append(board.placement)
+        if state is not None and state.active:
+            by_units[state.num_units].append(board.placement)
     total = sum(len(p) for p in by_units.values())
     tiers = [
         {"units": n, "games": len(p), "share": round(len(p) / total, 4), **place_versus(p, comp_avg, prior_n)}
         for n, p in sorted(by_units.items())
         if len(p) >= MIN_SPLIT_GAMES
     ]
-    with_emblem = (
-        {"games": len(emblem), "share": round(len(emblem) / total, 4), **place_versus(emblem, comp_avg, prior_n)}
-        if len(emblem) >= MIN_SPLIT_GAMES and len(plain) >= MIN_SPLIT_GAMES
-        else None
-    )
-    return {"tiers": tiers if len(tiers) > 1 else [], "emblem": with_emblem}
+    split = boost_split(boards, trait, gamedata, mechanics)
+    plain = split.get("none", [])
+
+    def line(kind: str) -> dict | None:
+        placements = split.get(kind, [])
+        if len(placements) < MIN_SPLIT_GAMES or len(plain) < MIN_SPLIT_GAMES:
+            return None
+        return {"games": len(placements), "share": round(len(placements) / total, 4), **place_versus(placements, comp_avg, prior_n)}
+
+    return {"tiers": tiers if len(tiers) > 1 else [], "emblem": line("emblem"), "boost": line("extra")}
 
 
 WINNING_BOARDS = 3
@@ -543,7 +598,7 @@ def describe_comp(
 ) -> dict:
     boards = comp.boards
     summary = placement_summary(boards, total_boards, options.prior_boards, weigh)
-    comp_avg = summary["avg_placement_raw"] or AVERAGE_PLACEMENT
+    comp_avg = comp_average([b.placement for b in boards])  # the raw average, with bootstrap replicates
 
     star_totals: dict[str, list[int]] = defaultdict(list)
     for board in boards:
@@ -650,7 +705,7 @@ def describe_comp(
             **names.trait(name),
             "units": num_units,
             "frequency": round(n / len(boards), 4),
-            **trait_tiers(boards, name, comp_avg, options.prior_boards, gamedata),
+            **trait_tiers(boards, name, comp_avg, options.prior_boards, gamedata, options.trait_mechanics),
         }
         for name, (num_units, n) in sorted(
             best_trait_levels.items(), key=lambda kv: (-kv[1][0], -kv[1][1], kv[0])
@@ -710,6 +765,7 @@ def describe_comp(
         "contested": contested,
         "special_items": specials,
         "trend": recent_trend(boards, total_boards, all_played_at),
+        "builds": comp_builds(boards, comp.unit_freq, gamedata, comp_avg, options.prior_boards, place_versus, names),
     }
 
 
@@ -809,15 +865,17 @@ def build_stats(
     options: StatsOptions = StatsOptions(),
     sources: dict | None = None,
     lobby_of: Mapping[str, str] | None = None,
+    previous_comps: Sequence[dict] | None = None,
 ) -> dict:
     names = _Names(gamedata)
     comps, unclassified = cluster_boards(boards, gamedata, options.cluster)
     prior = fitted_prior([[b.placement for b in c.boards] for c in comps], options.prior_boards)
-    options = replace(options, prior_boards=prior)
+    options = replace(options, prior_boards=prior, trait_mechanics=mechanic_traits(boards, gamedata))
     baseline = level_baseline(boards)
     weigh = recency_weigh(boards, options.half_life_days)
     played_at = [b.played_at for b in boards]
     described = [describe_comp(c, len(boards), gamedata, options, names, baseline, weigh, played_at) for c in comps]
+    keep_ids(described, previous_comps)  # a comp renamed since the last stats keeps its id
     if lobby_of:
         for comp, row in zip(comps, described):
             split = elo_split(comp.boards, lobby_of, row["avg_placement"], options.prior_boards)
@@ -845,6 +903,8 @@ def build_stats(
         "prior_boards": prior,
         "level_baseline": {str(k): round(v, 3) for k, v in sorted(baseline.items())},
         "augments": augment_overview(boards, options, names),
+        "trait_boosts": trait_boosts(boards, gamedata, options.trait_mechanics, place_versus, options.prior_boards),
+        "trait_mechanics": sorted(options.trait_mechanics),
     }
 
 

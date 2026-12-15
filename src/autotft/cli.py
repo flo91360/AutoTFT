@@ -454,8 +454,16 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
     written: set[Path] = set()
     for tier in shown:
         band_boards = boards if tier == widest else [b for b in boards if in_band(lobbies.get(b.match_id), tier, widest)]
+        path = settings.stats_path if tier == default else settings.band_stats_path(tier)
+        before = (load_stats(path) or {}).get("comps") if path.is_file() else None
         stats = build_stats(
-            band_boards, gamedata, patches=patches, options=options, sources={**sources, "min_tier": tier}, lobby_of=lobbies
+            band_boards,
+            gamedata,
+            patches=patches,
+            options=options,
+            sources={**sources, "min_tier": tier},
+            lobby_of=lobbies,
+            previous_comps=before,
         )
         stats["patch_info"] = patch_info
         stats["input_signature"] = signature
@@ -469,7 +477,6 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         stats["early"] = early if tier == default else relink(early, stats["comps"])
         stats["heroes"] = hero_augments(band_boards, gamedata, stats["comps"])
         attach_trends(stats["comps"], gamedata, previous=previous_boards, korea=korea_boards if region_scope != "asia" else ())
-        path = settings.stats_path if tier == default else settings.band_stats_path(tier)
         save_stats(stats, path)
         written.add(path)
         log.info(

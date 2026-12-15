@@ -316,6 +316,13 @@ and analyses it at once.
    (Diamond+) goes to `data/stats.json`, the others to `data/stats-<rank>.json`
    (`stats-master.json` holds the Master+ games). My games and its coach always compare
    your games with the Diamond+ games.
+   Each comp sheet splits the comp's games into builds (the flex 4- and 5-cost units and the
+   emblems on the final board), and lists its traits with an emblem held or counted above
+   their champions (an augment such as a Heart; traits that always do so by set rule are left
+   out). The gaps of these subsets are measured against the comp's average with margins from
+   resampling the games (200 draws), which also count the comp's own uncertainty. A comp
+   whose name changed since the last stats (its main trait moved, say) keeps its old id when
+   it has the same carry and much the same units, so favourites and links keep working.
 5. **Augment tiers** (`autotft update`, and at start when the copy is over 12 hours old):
    MetaTFT's augment tier list, saved to `data/augment_stats.json` (see Augments above).
 6. **Web app** (`autotft serve`): reads the stats of the rank picked in the Games menu

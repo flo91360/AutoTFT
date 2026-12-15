@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import augment_tile, champ, comp_link, explain, hero_role, item, place, tier, trait, unit %}
+{% from "_macros.html" import augment_tile, champ, comp_link, explain, gap, hero_role, item, place, tier, trait, unit %}
 {% block title %}AutoTFT · Augments{% endblock %}
 {% block content %}
 {%- set bilingual = table and table.localized and language %}
@@ -131,6 +131,23 @@ trait augments look a bit better than they are, since players mostly take them w
 </section>
 {% endif %}
 <p class="no-match" data-filter-empty="aug">No augment matches this search.</p>
+{% endif %}
+
+{% set boosts = (stats or {}).get('trait_boosts') or [] %}
+{% if boosts %}
+<section class="aug-section panel" id="trait-boosts">
+<h2 class="section-title">Emblems and trait boosts, seen on boards</h2>
+<p class="aug-hint">Crowns, Circlets and emblem augments leave an emblem on a unit; a Heart or another augment makes a trait count
+more champions than the board has. Each line compares those boards with the boards where the trait is active without one.
+Negative is better; a ? means the 95% margin still reaches 0.</p>
+<table class="table small">
+  <thead><tr><th>Trait</th><th>Seen as</th><th>Games</th><th>Share</th><th>Without</th><th>With</th></tr></thead>
+  <tbody>{% for r in boosts %}<tr><td>{{ r.name }}</td>
+    <td>{{ 'an emblem on a unit' if r.kind == 'emblem' else 'counted above its units' }}</td>
+    <td>{{ r.games }}</td><td>{{ r.share | percent }}</td><td>{{ '%.2f' | format(r.plain_avg) }}</td><td>{{ '%.2f' | format(r.avg_placement) }} {{ gap(r) }}</td></tr>{% endfor %}</tbody>
+</table>
+{% if stats.trait_mechanics %}<p class="muted small">Left out of "counted above its units": {{ stats.trait_mechanics | length }} trait(s) that do so on most boards by set rule.</p>{% endif %}
+</section>
 {% endif %}
 
 {% if heroes %}
