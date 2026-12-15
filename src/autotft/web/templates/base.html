@@ -35,6 +35,13 @@
     {%- endif %}
   </nav>
   <div class="topbar-end">
+    {%- set mode = mode_of(request) %}
+    {%- set here = '/' if request.url.path.startswith('/comp/') else ('/me' if request.url.path.startswith('/me/') else request.url.path) %}
+    <nav class="mode-pick" aria-label="Game mode" title="Ranked and Double Up keep their own games, stats and My games">
+      {%- for key, label in modes.items() %}
+      <a href="{{ here }}?mode={{ key }}"{% if key == mode %} aria-current="true"{% endif %}>{{ label }}</a>
+      {%- endfor %}
+    </nav>
     {% if stats and stats.elo and stats.elo.bands | length > 1 %}
     <form class="elo-pick" method="get" action="{{ request.url.path }}" data-autosubmit title="Rank of the games behind every page: that rank and above">
       {%- for key, value in request.query_params.multi_items() if key != 'elo' %}
@@ -78,6 +85,10 @@
     </a>
   </div>
 </header>
+{% if mode_of(request) == 'doubleup' and stats %}
+<div class="banner info mode-doubleup"><strong>Double Up</strong>: only Double Up games behind every page.
+  A place is Riot's place for the player, 1 to 8: places 1 and 2 are the first team, 3 and 4 the second, and so on.</div>
+{% endif %}
 {% if upd.state == 'error' and upd.error %}
 <div class="banner error" role="alert">Last update failed: {{ upd.error }} <a href="/settings">Open Settings</a></div>
 {% endif %}
@@ -101,7 +112,14 @@
 </div>
 {% endif %}
 <main>
-{% if not stats and page not in ('settings', 'data') %}
+{% if not stats and page not in ('settings', 'data') and mode_of(request) == 'doubleup' %}
+  <section class="empty-state">
+    <h1>No Double Up stats yet</h1>
+    <p>Double Up has its own games, tier list and stats, never mixed with ranked. AutoTFT collects
+    Double Up games from the next update on: the Double Up pages fill in once it is done.</p>
+    <p><a class="btn primary" href="{{ request.url.path }}?mode=solo">Back to Ranked</a></p>
+  </section>
+{% elif not stats and page not in ('settings', 'data') %}
   <section class="empty-state">
     <svg class="empty-mark" aria-hidden="true" viewBox="0 0 32 32"><path d="M16 2 29 9.5v13L16 30 3 22.5v-13z" fill="currentColor"/><path d="M16 8.5 23.5 13v7.5L16 25l-7.5-4.5V13z" fill="#0b1016"/></svg>
     <h1>No data yet</h1>

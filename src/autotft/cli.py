@@ -16,7 +16,7 @@ from pathlib import Path
 
 import httpx
 
-from autotft.config import RANKED_TFT_QUEUE_ID, TIER_ORDER, Settings
+from autotft.config import DOUBLE_UP, MODE_LABELS, MODES, SOLO, TIER_ORDER, Settings
 from autotft.gamedata.cdragon import fetch_gamedata
 from autotft.gamedata.ddragon import (
     add_local_augment_texts,
@@ -32,6 +32,7 @@ from autotft.meta.infer import carry_inferred, enrich_gamedata
 from autotft.coach import COACH_TIER, baselines_from_store, round_baselines_from_store
 from autotft.me import (
     MY_GAMES_LOCK,
+    load_me,
     RECENT_GAMES,
     RiotIdError,
     fetch_my_games,
@@ -321,7 +322,7 @@ def stats_signature(settings: Settings, store: Store, gamedata: GameData) -> str
         gamedata.fingerprint,
         gamedata.set_number,
         store.input_marks(gamedata.set_number),
-        [settings.min_tier, settings.stats_region, settings.coach_tier, list(settings.platforms)],
+        [settings.min_tier, settings.stats_region, settings.coach_tier, list(settings.platforms), settings.mode],
         datetime.now(timezone.utc).strftime("%Y-%m-%d"),
     ]
     return hashlib.sha1(json.dumps(inputs, default=str, sort_keys=True).encode("utf-8")).hexdigest()
@@ -335,32 +336,46 @@ def _traits_cache(settings: Settings) -> dict:
 
 
 def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
+    """The stats of each mode, apart: ranked games make the ranked stats, Double Up games the
+    Double Up ones. Ranked is required; Double Up only once some games of it are stored."""
+    code = mode_stats(settings.for_mode(SOLO), args)
+    mode_stats(settings.for_mode(DOUBLE_UP), args)
+    return code
+
+
+def mode_stats(settings: Settings, args: argparse.Namespace) -> int:
     gamedata = _load_or_fetch_gamedata(settings, refresh=False)
     options = StatsOptions()
+    queue_id = settings.queue_id
+    label = MODE_LABELS[settings.mode]
     with Store(settings.db_path) as store:
         if filled := store.backfill_finishes():
             log.info("End-of-game fields stored for %d older games", filled)
-        patch_counts = store.patch_counts(gamedata.set_number, RANKED_TFT_QUEUE_ID)
+        patch_counts = store.patch_counts(gamedata.set_number, queue_id)
         if not patch_counts:
+            if settings.mode != SOLO:
+                log.info("No %s games of Set %s yet: no %s stats", label, gamedata.set_number, label)
+                return 0
             log.error("No ranked matches of Set %s in the database: run `autotft crawl` first", gamedata.set_number)
             return 1
         signature = stats_signature(settings, store, gamedata)
         saved = load_stats(settings.stats_path) if settings.stats_path.is_file() else None
         if not getattr(args, "force", False) and saved and saved.get("input_signature") == signature:
-            log.info("No new games or ranks since the last stats: kept as they are")
+            log.info("%s: no new games or ranks since the last stats, kept as they are", label)
             return 0
         patches = select_patches(patch_counts, options.min_patch_matches)
         # Raw payloads only for the patches the stats read, the one before, and your own games:
         # boards and end-of-game fields stay for every game, so the database stays small and fast.
         keep = {p for p, _ in patch_counts[:RAW_PATCHES_KEPT]} | set(patches)
         mine = set(load_cache(settings.my_matches_path).get("matches") or {})
-        if dropped := store.prune_raw(gamedata.set_number, keep, mine):
+        # Ranked prunes for both modes (Double Up reads the same patches or older ones it then lacks).
+        if settings.mode == SOLO and (dropped := store.prune_raw(gamedata.set_number, keep, mine)):
             log.info("Raw payloads of %d older games dropped (their boards stay)", dropped)
-        boards = list(store.iter_boards(gamedata.set_number, patches=patches))
-        regions = store.region_counts(gamedata.set_number, patches)
+        boards = list(store.iter_boards(gamedata.set_number, queue_id=queue_id, patches=patches))
+        regions = store.region_counts(gamedata.set_number, patches, queue_id=queue_id)
         boards, region_scope = clean_boards(settings, store, boards, gamedata, regions)
         # The rank of each game, from the players AutoTFT knows in it: one set of stats per elo band.
-        lobbies = lobby_tiers(store.player_tiers(gamedata.set_number, patches=patches))
+        lobbies = lobby_tiers(store.player_tiers(gamedata.set_number, queue_id=queue_id, patches=patches))
         match_ids = {b.match_id for b in boards}
         bands = elo_bands(lobbies, match_ids, settings.min_tier)
         # The coach measures your games against the rank you aim for (Diamond+ by default), whatever
@@ -373,19 +388,19 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
             coach_tier = COACH_TIER
             coach_ids = {m for m in match_ids if at_or_above(lobbies.get(m), coach_tier)}
         coach_baseline = baselines_from_store(
-            store.conn, gamedata.set_number, RANKED_TFT_QUEUE_ID, gamedata, patches, coach_ids or None
+            store.conn, gamedata.set_number, queue_id, gamedata, patches, coach_ids or None
         )
         # The same players, by the round they went out at: comparisons at equal round.
         round_baseline = round_baselines_from_store(
-            store.conn, gamedata.set_number, RANKED_TFT_QUEUE_ID, gamedata, patches, coach_ids or None
+            store.conn, gamedata.set_number, queue_id, gamedata, patches, coach_ids or None
         )
         # Trends: the previous patch's boards (not read by the stats) and Korea's, where comps
         # often rise first.
         older = [p for p, _ in patch_counts if p not in patches][:1]
-        previous_boards = [b for b in store.iter_boards(gamedata.set_number, patches=older)] if older else []
+        previous_boards = list(store.iter_boards(gamedata.set_number, queue_id=queue_id, patches=older)) if older else []
         korea_boards = []
         if region_scope and region_scope != "asia" and regions.get("asia", 0):
-            every = list(store.iter_boards(gamedata.set_number, patches=patches))
+            every = list(store.iter_boards(gamedata.set_number, queue_id=queue_id, patches=patches))
             region_of = store.match_regions({b.match_id for b in every})
             korea_boards = [b for b in every if region_of.get(b.match_id) == "asia"]
         current = store.current_patch(gamedata.set_number)
@@ -445,7 +460,8 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         "platforms": list(settings.platforms),
         "regions": [region_scope] if region_scope else sorted(regions),
         "all_regions": {region: n for region, n in sorted(regions.items())},
-        "queue_id": RANKED_TFT_QUEUE_ID,
+        "queue_id": queue_id,
+        "mode": settings.mode,
     }
     widest = bands[-1]["tier"]
     default = default_band(bands) or widest
@@ -467,6 +483,7 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         )
         stats["patch_info"] = patch_info
         stats["input_signature"] = signature
+        stats["mode"] = settings.mode
         stats["coach_baseline"] = coach_baseline
         stats["round_baseline"] = round_baseline
         stats["coach_ref"] = band_label(coach_tier) if coach_ids else "all players"
@@ -480,14 +497,15 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
         save_stats(stats, path)
         written.add(path)
         log.info(
-            "Stats, %s games: %d comps from %d boards (%d matches, patch %s)",
+            "Stats, %s games%s: %d comps from %d boards (%d matches, patch %s)",
             band_label(tier),
+            "" if settings.mode == SOLO else f" ({label})",
             len(stats["comps"]),
             stats["boards"],
             stats["matches"],
             ", ".join(patches),
         )
-    for old in settings.data_dir.glob("stats-*.json"):  # bands without enough games any more
+    for old in settings.mode_dir.glob("stats-*.json"):  # bands without enough games any more
         if old not in written:
             old.unlink(missing_ok=True)
     return 0
@@ -556,10 +574,33 @@ def _refresh_my_games(settings: Settings, *, count: int) -> dict | None:
 
     my_games = asyncio.run(fetch())
     save_json(my_games, settings.my_matches_path)
-    report = rebuild_me(my_games, stats, gamedata, settings.me_path, settings.my_matches_path)
+    report = rebuild_reports(settings, my_games, gamedata)
     s = report["summary"]
     log.info("My games: %d ranked games of the set, average %s", s["games"], s["avg_placement"])
     return report
+
+
+def newest_game_mode(my_games: dict) -> str:
+    """The mode of the newest cached game: ranked unless it was a Double Up game."""
+    infos = [(m.get("info") or {}) for m in (my_games.get("matches") or {}).values()]
+    newest = max(infos, key=lambda i: int(i.get("game_datetime") or 0), default={})
+    queue = newest.get("queue_id", newest.get("queueId"))
+    return next((mode for mode, q in MODES.items() if q == queue), SOLO)
+
+
+def rebuild_reports(settings: Settings, my_games: dict, gamedata: GameData | None) -> dict | None:
+    """The My games report of each mode, from its own games and its own stats; returns ranked's.
+    A mode without stats yet keeps no report."""
+    reports: dict[str, dict] = {}
+    for mode in MODES:
+        mode_settings = settings.for_mode(mode)
+        stats = load_stats(mode_settings.stats_path)
+        if stats is None:
+            continue
+        reports[mode] = rebuild_me(
+            my_games, stats, gamedata, mode_settings.me_path, settings.my_matches_path, mode
+        )
+    return reports.get(SOLO)
 
 
 def cmd_me(settings: Settings, args: argparse.Namespace) -> int:
@@ -670,8 +711,11 @@ class MyGamesWatch:
         if asyncio.run(check()):
             log.info("A game ended: analysing it")
             report = refresh_my_games(settings, count=RECENT_GAMES)
+            mode = newest_game_mode(load_cache(settings.my_matches_path))
+            if mode != SOLO:  # the report of the mode just played: a Double Up game is told as one
+                report = load_me(settings.for_mode(mode).me_path)
             if message := game_message(report):
-                notify("Game analysed", message)
+                notify(f"{MODE_LABELS[mode]} game analysed" if mode != SOLO else "Game analysed", message)
             self.rank_reads = RANK_RECHECKS
             return "new"
         if self.rank_reads <= 0:
@@ -691,10 +735,8 @@ class MyGamesWatch:
                 return False
             self.rank_reads = 0  # the LP moved: that game is settled
             save_json(cache, settings.my_matches_path)
-            stats = load_stats(settings.stats_path)
-            if stats is not None:
-                gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
-                rebuild_me(cache, stats, gamedata, settings.me_path, settings.my_matches_path)
+            gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
+            rebuild_reports(settings, cache, gamedata)
             return True
 
 

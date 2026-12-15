@@ -130,26 +130,28 @@ class RiotClient:
             raise RiotApiError(status, url, response.text[:200])
 
     # -- TFT-LEAGUE-V1 -------------------------------------------------------
-    async def league_apex(self, platform: str, tier: str) -> list[dict]:
-        """Entries of the Challenger, Grandmaster or Master league."""
+    async def league_apex(self, platform: str, tier: str, queue: str = "RANKED_TFT") -> list[dict]:
+        """Entries of the Challenger, Grandmaster or Master league (of ``RANKED_TFT_DOUBLE_UP`` too)."""
         tier_path = {"CHALLENGER": "challenger", "GRANDMASTER": "grandmaster", "MASTER": "master"}[tier.upper()]
         data = await self.get_json(
             platform_host(platform),
             f"/tft/league/v1/{tier_path}",
             method=f"league-{tier_path}",
-            params={"queue": "RANKED_TFT"},
+            params={"queue": queue},
         )
         entries = (data or {}).get("entries") or []
         for entry in entries:
             entry.setdefault("tier", tier.upper())
         return entries
 
-    async def league_entries(self, platform: str, tier: str, division: str, page: int = 1) -> list[dict]:
+    async def league_entries(
+        self, platform: str, tier: str, division: str, page: int = 1, queue: str = "RANKED_TFT"
+    ) -> list[dict]:
         data = await self.get_json(
             platform_host(platform),
             f"/tft/league/v1/entries/{tier.upper()}/{division.upper()}",
             method="league-entries",
-            params={"queue": "RANKED_TFT", "page": page},
+            params={"queue": queue, "page": page},
         )
         return data or []
 

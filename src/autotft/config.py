@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from autotft import keystore
@@ -13,6 +13,15 @@ APEX_TIERS = ("CHALLENGER", "GRANDMASTER", "MASTER")
 DIVISION_TIERS = ("DIAMOND", "EMERALD", "PLATINUM", "GOLD", "SILVER", "BRONZE", "IRON")
 TIER_ORDER = APEX_TIERS + DIVISION_TIERS
 RANKED_TFT_QUEUE_ID = 1100
+DOUBLE_UP_QUEUE_ID = 1160
+# The game modes AutoTFT follows. Each has its own games, stats and My games report: Double Up
+# boards never enter the solo stats, and the other way round.
+SOLO, DOUBLE_UP = "solo", "doubleup"
+MODES = {SOLO: RANKED_TFT_QUEUE_ID, DOUBLE_UP: DOUBLE_UP_QUEUE_ID}
+MODE_LABELS = {SOLO: "Ranked", DOUBLE_UP: "Double Up"}
+# The league entry of each mode in TFT-LEAGUE-V1 answers.
+LEAGUE_QUEUES = {SOLO: "RANKED_TFT", DOUBLE_UP: "RANKED_TFT_DOUBLE_UP"}
+KEPT_QUEUES = tuple(MODES.values())
 
 
 def load_dotenv(path: Path) -> dict[str, str]:
@@ -101,6 +110,20 @@ class Settings:
     lan_access: bool = False  # open from a phone on the same Wi-Fi, behind lan_token (see autotft.lan)
     lan_token: str | None = None
     key_in_store: bool = False  # the key lives in the Windows Credential Manager (see autotft.keystore)
+    mode: str = SOLO  # the game mode whose stats and report the paths below point to
+
+    def for_mode(self, mode: str) -> "Settings":
+        """The same settings, pointed at another mode's stats and My games report."""
+        return replace(self, mode=mode if mode in MODES else SOLO)
+
+    @property
+    def queue_id(self) -> int:
+        return MODES.get(self.mode, RANKED_TFT_QUEUE_ID)
+
+    @property
+    def mode_dir(self) -> Path:
+        """Where a mode's own files live: the data folder for ranked, ``doubleup/`` in it for Double Up."""
+        return self.data_dir if self.mode == SOLO else self.data_dir / self.mode
 
     @property
     def db_path(self) -> Path:
@@ -112,12 +135,12 @@ class Settings:
 
     @property
     def stats_path(self) -> Path:
-        """Stats of the default elo band (Diamond+ when it has enough games)."""
-        return self.data_dir / "stats.json"
+        """Stats of the default elo band (Diamond+ when it has enough games), of this mode."""
+        return self.mode_dir / "stats.json"
 
     def band_stats_path(self, tier: str) -> Path:
         """Stats of another elo band: ``stats-master.json`` holds the Master+ games."""
-        return self.data_dir / f"stats-{tier.lower()}.json"
+        return self.mode_dir / f"stats-{tier.lower()}.json"
 
     @property
     def status_path(self) -> Path:
@@ -163,7 +186,8 @@ class Settings:
 
     @property
     def me_path(self) -> Path:
-        return self.data_dir / "me.json"
+        """The My games report of this mode. The games themselves (``my_matches.json``) are shared."""
+        return self.mode_dir / "me.json"
 
     @property
     def augment_stats_path(self) -> Path:

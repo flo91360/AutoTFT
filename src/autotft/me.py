@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from autotft.charts import progress
-from autotft.config import APEX_TIERS, DIVISION_TIERS, RANKED_TFT_QUEUE_ID
+from autotft.config import APEX_TIERS, DIVISION_TIERS, DOUBLE_UP, LEAGUE_QUEUES, MODES, SOLO
 from autotft.gamedata.models import GameData
 from autotft.coach import coach_strengths, coach_tips, next_game_focus, participant_metrics
 from autotft.meta.boards import Board, parse_participant
@@ -33,7 +33,9 @@ log = logging.getLogger(__name__)
 RECENT_GAMES = 30  # the summary and the coach read your latest games: habits change
 PAGE_SIZE = 50  # match ids per request when walking back through your history
 MAX_HISTORY = 1000  # games kept, at most
-RANKED_QUEUE = "RANKED_TFT"
+RANKED_QUEUE = LEAGUE_QUEUES[SOLO]
+# Each mode's LP history in the games cache: Double Up has its own ladder.
+HISTORY_KEYS = {SOLO: "lp_history", DOUBLE_UP: "lp_history_doubleup"}
 # Bump when the saved report changes shape: an older report is rebuilt from the local games, the page
 # never renders a report its template does not know.
 REPORT_VERSION = 3
@@ -115,13 +117,14 @@ async def fetch_my_games(
         start += len(batch)
     newest = sorted(matches.items(), key=lambda kv: -int((kv[1].get("info") or {}).get("game_datetime") or 0))
     matches = dict(newest[:max_games])
-    lp_history = list(cache.get("lp_history", [])) if same else []
+    histories = {key: list(cache.get(key, [])) if same else [] for key in HISTORY_KEYS.values()}
     try:
         entries = await client.league_by_puuid(platform, puuid)
     except RiotApiError as exc:  # the games still count without the rank
         log.warning("Rank not read: %s", exc)
         entries = []
-    record_rank(lp_history, entries)
+    for mode, key in HISTORY_KEYS.items():
+        record_rank(histories[key], entries, queue=LEAGUE_QUEUES[mode])
     lobby_ranks = dict(cache.get("lobby_ranks") or {}) if same else {}
     await read_lobby_ranks(client, platform, puuid, matches, lobby_ranks)
     return {
@@ -130,7 +133,7 @@ async def fetch_my_games(
         "platform": platform,
         "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "matches": matches,
-        "lp_history": lp_history,
+        **histories,
         "lobby_ranks": {m: r for m, r in lobby_ranks.items() if m in matches},
     }
 
@@ -229,10 +232,14 @@ async def refresh_rank(client: RiotClient, platform: str, cache: dict) -> bool:
     puuid = cache.get("puuid")
     if not puuid:
         return False
-    history = cache.setdefault("lp_history", [])
-    before = len(history)
-    record_rank(history, await client.league_by_puuid(platform, puuid))
-    return len(history) > before
+    entries = await client.league_by_puuid(platform, puuid)
+    moved = False
+    for mode, key in HISTORY_KEYS.items():
+        history = cache.setdefault(key, [])
+        before = len(history)
+        record_rank(history, entries, queue=LEAGUE_QUEUES[mode])
+        moved |= len(history) > before
+    return moved
 
 
 # -- rank and LP ---------------------------------------------------------------
@@ -251,9 +258,12 @@ def ladder_points(tier: str | None, division: str | None, lp: int | None) -> int
     return from_bottom * 400 + divisions.get((division or "").upper(), 0) * 100 + int(lp or 0)
 
 
-def record_rank(history: list[dict], entries: list[dict], *, now: datetime | None = None) -> dict | None:
-    """Add the ranked TFT entry to ``history`` when it changed since the last snapshot; returns it."""
-    entry = next((e for e in entries if e.get("queueType") == RANKED_QUEUE), None)
+def record_rank(
+    history: list[dict], entries: list[dict], *, now: datetime | None = None, queue: str = RANKED_QUEUE
+) -> dict | None:
+    """Add the ``queue`` entry (ranked TFT by default) to ``history`` when it changed since the last
+    snapshot; returns it."""
+    entry = next((e for e in entries if e.get("queueType") == queue), None)
     if entry is None:
         return None
     snapshot = {
@@ -325,8 +335,10 @@ def level_reference(stats: dict) -> dict[int, float]:
     }
 
 
-def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> dict:
+def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None, mode: str = SOLO) -> dict:
+    """The report of one mode's games (ranked or Double Up), against that mode's stats only."""
     puuid = my_games.get("puuid")
+    queue_id = MODES[mode]
     comps = stats.get("comps", [])
     by_id = {c["id"]: c for c in comps}
     ref = stats.get("coach_ref") or "Diamond+"
@@ -337,7 +349,7 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
     ended: list[tuple[str, int]] = []
     for match_id, match in (my_games.get("matches") or {}).items():
         info = match.get("info") or {}
-        if info.get("queue_id", info.get("queueId")) != RANKED_TFT_QUEUE_ID:
+        if info.get("queue_id", info.get("queueId")) != queue_id:
             continue
         started = int(info.get("game_datetime") or 0)
         ended.append((match_id, started + int(float(info.get("game_length") or 0) * 1000)))
@@ -372,7 +384,7 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
                 "lobby_rank": lobby_rank((my_games.get("lobby_ranks") or {}).get(match_id)),
             }
         )
-    history = my_games.get("lp_history") or []
+    history = my_games.get(HISTORY_KEYS[mode]) or []
     deltas = lp_by_match(history, ended)
     rounds = stats.get("round_baseline") or {}
     for game in games:
@@ -392,6 +404,7 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None) -> 
         plan = make_week_plan(comps_report, stats, summary, now)
     return {
         "version": REPORT_VERSION,
+        "mode": mode,
         "riot_id": my_games.get("riot_id"),
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "set_number": stats.get("set_number"),
@@ -679,17 +692,23 @@ def load_me(path: Path) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
-def rebuild_me(my_games: dict, stats: dict, gamedata: GameData | None, me_path: Path, cache_path: Path) -> dict:
+def rebuild_me(
+    my_games: dict, stats: dict, gamedata: GameData | None, me_path: Path, cache_path: Path, mode: str = SOLO
+) -> dict:
     """Analyse the cached games again (no API call), keep the week's plan, and save the report."""
-    report = analyze_my_games(my_games, stats, gamedata)
-    if my_games.get("week_plan") != report["week_plan"]:  # the week's plan stays the same all week
-        my_games["week_plan"] = report["week_plan"]
+    plan_key = "week_plan" if mode == SOLO else f"week_plan_{mode}"
+    view = {**my_games, "week_plan": my_games.get(plan_key)}
+    report = analyze_my_games(view, stats, gamedata, mode)
+    if my_games.get(plan_key) != report["week_plan"]:  # the week's plan stays the same all week
+        my_games[plan_key] = report["week_plan"]
         save_json(my_games, cache_path)
     save_me(report, me_path)
     return report
 
 
-def current_me(me_path: Path, cache_path: Path, stats: dict | None, gamedata: GameData | None) -> dict | None:
+def current_me(
+    me_path: Path, cache_path: Path, stats: dict | None, gamedata: GameData | None, mode: str = SOLO
+) -> dict | None:
     """The saved report, rebuilt from the cached games when an older AutoTFT wrote it.
 
     A report from an older version lacks fields the page reads; with no games or stats to rebuild it from,
@@ -707,4 +726,4 @@ def current_me(me_path: Path, cache_path: Path, stats: dict | None, gamedata: Ga
             log.warning("My games: the saved report is from an older AutoTFT and no games are cached to rebuild it")
             return None
         log.info("My games: rebuilding the report saved by an older AutoTFT")
-        return rebuild_me(cache, stats, gamedata, me_path, cache_path)
+        return rebuild_me(cache, stats, gamedata, me_path, cache_path, mode)

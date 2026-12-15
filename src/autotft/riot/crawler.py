@@ -8,7 +8,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
-from autotft.config import APEX_TIERS, DEFAULT_PLATFORMS, RANKED_TFT_QUEUE_ID, tiers_at_or_above
+from autotft.config import (
+    APEX_TIERS,
+    DEFAULT_PLATFORMS,
+    DOUBLE_UP,
+    KEPT_QUEUES,
+    LEAGUE_QUEUES,
+    MODES,
+    tiers_at_or_above,
+)
 from autotft.riot.client import RiotApiError, RiotClient
 from autotft.riot.routing import region_for
 from autotft.store.db import Store
@@ -27,7 +35,8 @@ class CrawlOptions:
     matches_per_player: int = 10
     max_new_matches_per_platform: int = 1000
     since: datetime | None = None
-    queue_id: int = RANKED_TFT_QUEUE_ID
+    queue_ids: tuple[int, ...] = KEPT_QUEUES  # ranked and Double Up, each game stored with its queue
+    double_up_share: float = 0.3  # players taken from the Double Up ladder, so Double Up gets games too
     set_number: int | None = None
     concurrency: int = 6
     rank_lookups_per_platform: int = 300  # TFT-LEAGUE-V1 reads of opponents' ranks, on the platform host
@@ -107,6 +116,46 @@ async def _tier_players(client: RiotClient, platform: str, tier: str) -> list[di
             entry.setdefault("tier", tier)
         divisions.append(sorted(entries, key=lambda e: e.get("leaguePoints", 0), reverse=True))
     return _interleave(divisions, sum(len(d) for d in divisions))
+
+
+DOUBLE_UP_TIERS = ("CHALLENGER", "GRANDMASTER", "MASTER", "DIAMOND")
+
+
+async def collect_double_up_players(
+    client: RiotClient, platform: str, limit: int, *, crawled: dict[str, int] | None = None
+) -> list[dict]:
+    """Players of the Double Up ladder, Diamond and up, whose games were read longest ago first.
+
+    Only their puuids are used: their Double Up rank is never stored as a player's rank, the elo
+    bands read every player's ranked tier."""
+    if limit <= 0:
+        return []
+    queue = LEAGUE_QUEUES[DOUBLE_UP]
+    groups: list[list[dict]] = []
+    for tier in DOUBLE_UP_TIERS:
+        try:
+            if tier in APEX_TIERS:
+                entries = await client.league_apex(platform, tier, queue=queue)
+            else:
+                entries = []
+                for division in DIVISIONS:
+                    entries += await client.league_entries(platform, tier, division, 1, queue=queue)
+        except RiotApiError as exc:
+            if exc.status in (401, 403):
+                raise
+            log.debug("%s: Double Up %s ladder not read: %s", platform, tier, exc)
+            continue
+        groups.append(sorted(entries, key=lambda e: e.get("leaguePoints", 0), reverse=True))
+    if crawled:
+        groups = [_least_recent_first(g, crawled) for g in groups]
+    seen: set[str] = set()
+    out: list[dict] = []
+    for player in _interleave(groups, sum(len(g) for g in groups)):
+        puuid = player.get("puuid")
+        if puuid and puuid not in seen and len(out) < limit:
+            seen.add(puuid)
+            out.append({"puuid": puuid})
+    return out
 
 
 async def collect_players(
@@ -197,9 +246,19 @@ async def crawl_platform(client: RiotClient, store: Store, platform: str, option
         focus_tier=options.focus_tier,
         crawled=store.last_crawled(),
     )
-    report.players = len(players)
     store.upsert_players(platform, players)
     log.info("%s: %d players at %s or above", platform, len(players), options.min_tier)
+    if MODES[DOUBLE_UP] in options.queue_ids and options.double_up_share > 0:
+        if options.set_number is not None:
+            store.forget_skipped(MODES[DOUBLE_UP], options.set_number)
+        wanted = max(1, round(options.players_per_platform * options.double_up_share))
+        pairs = await collect_double_up_players(client, platform, wanted * 2, crawled=store.last_crawled())
+        have = {p["puuid"] for p in players}
+        pairs = [p for p in pairs if p["puuid"] not in have][:wanted]
+        log.info("%s: %d Double Up players", platform, len(pairs))
+        # Ranked players and Double Up players in turn, so a cap on new matches reaches both.
+        players = _interleave([players, pairs], len(players) + len(pairs))
+    report.players = len(players)
 
     since = options.since_epoch()
     queued: list[str] = []
@@ -233,7 +292,7 @@ async def crawl_platform(client: RiotClient, store: Store, platform: str, option
             if match is None:
                 return
             report.fetched += 1
-            if store.add_match(match, region, queue_id=options.queue_id, set_number=options.set_number):
+            if store.add_match(match, region, queue_id=options.queue_ids, set_number=options.set_number):
                 report.kept += 1
             if report.fetched % 100 == 0:
                 log.info("%s: %d/%d matches fetched", platform, report.fetched, len(queued))

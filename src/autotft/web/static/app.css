@@ -112,6 +112,10 @@ svg { flex: none; }
 .elo-pick select:hover, .elo-pick select:focus { border-color: var(--accent); outline: none; }
 .elo-pick option { background: var(--panel); color: var(--text); font-weight: 500; }
 .elo-pick option:disabled { color: var(--faint); }
+.mode-pick { display: inline-flex; flex: none; border: 1px solid var(--line-2); border-radius: 999px; overflow: hidden; }
+.mode-pick a { padding: 5px 12px; color: var(--muted); font-size: 13px; font-weight: 650; white-space: nowrap; }
+.mode-pick a:hover { color: var(--text); text-decoration: none; }
+.mode-pick a[aria-current="true"] { background: var(--accent); color: #0b1016; }
 .settings-link { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 550; padding: 6px 4px; }
 .settings-link svg { width: 16px; height: 16px; fill: currentColor; }
 .settings-link:hover, .settings-link[aria-current="page"] { color: var(--text); text-decoration: none; }
