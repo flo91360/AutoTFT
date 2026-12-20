@@ -16,9 +16,20 @@
     {% if me %}
     <p class="sub">Your last {{ me.summary.games }} {{ 'Double Up' if me.mode == 'doubleup' else 'ranked' }} games of the set, compared with the {{ me.coach_ref or 'Diamond+' }} games, after they ended{% if me.history and me.history.games > me.summary.games %}; the comp table and the game list cover all {{ me.history.games }}{% endif %}.
     Updated <time datetime="{{ me.generated_at }}" data-ago>{{ me.generated_at | ago }}</time>. Small samples: read these as hints, not verdicts.
-    While AutoTFT runs, each game you finish is analysed within a few minutes.</p>
+    While AutoTFT runs, each game you finish is analysed within a few minutes; the button reads it now.</p>
     {% endif %}
   </div>
+  {% if riot_id or me %}
+  <form class="actions refresh-me" method="post" action="/me/refresh" data-refresh-me>
+    {% set running = refresh.state == 'running' %}
+    <button class="btn primary small" type="submit"{% if running %} disabled{% endif %} title="Read your finished games now and update this page">
+      <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M13.6 2.4v3.8H9.8l1.5-1.5A4.6 4.6 0 1 0 12.6 9h1.6a6.2 6.2 0 1 1-1.8-5.4z"/></svg>
+      <span>{{ 'Reading your games…' if running else 'Refresh my games' }}</span>
+    </button>
+    {% set problem = refresh_problem or (refresh.error if refresh.state == 'error') %}
+    <span class="refresh-note{{ ' bad' if problem }}" data-refresh-note role="status">{% if problem %}{{ problem }}{% elif running %}Fetching your last games from Riot…{% endif %}</span>
+  </form>
+  {% endif %}
 </header>
 
 {% if not me %}
@@ -27,7 +38,7 @@
   <p>Which comps you ended on, how they went for you against the Diamond+ players, your level and your carry's items,
   and a coach that names the habits that cost you the most.</p>
   <p>Add your Riot ID on the <a href="/settings">Settings</a> page, or in <code>.env</code>: <code>AUTOTFT_RIOT_ID=Name#TAG</code>
-  (and <code>AUTOTFT_MY_PLATFORM=euw1</code> if needed), then run <code>autotft me</code>. The auto-update refreshes it after that.</p>
+  (and <code>AUTOTFT_MY_PLATFORM=euw1</code> if needed), then press <strong>Refresh my games</strong> (or run <code>autotft me</code>). The auto-update refreshes it after that.</p>
 </section>
 {% else %}
 {% set s = me.summary %}

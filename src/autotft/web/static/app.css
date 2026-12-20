@@ -133,6 +133,9 @@ main { padding: 22px 24px 48px; max-width: 1480px; margin: 0 auto; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; margin-bottom: 16px; }
 .page-head .sub { color: var(--muted); margin: 5px 0 0; max-width: 820px; }
 .page-head .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.refresh-me { flex-direction: row-reverse; }
+.refresh-note { color: var(--muted); font-size: 13px; max-width: 360px; }
+.refresh-note.bad { color: var(--bad); }
 .back { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; margin-bottom: 10px; }
 .back:hover { color: var(--text); }
 

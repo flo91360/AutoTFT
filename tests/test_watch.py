@@ -2,6 +2,7 @@
 
 import json
 import random
+import time
 from datetime import timedelta
 
 import httpx
@@ -96,3 +97,45 @@ def test_repeater_survives_errors():
     repeater.start()
     repeater._thread.join(2)
     assert len(runs) >= 3
+
+
+def _wait(refresh: cli.MyGamesRefresh) -> dict:
+    for _ in range(500):
+        status = refresh.status()
+        if status["state"] != "running":
+            return status
+        time.sleep(0.01)
+    raise AssertionError("the refresh never finished")
+
+
+def test_refresh_button_reads_the_games_now(riot):
+    state, settings = riot
+    refresh = cli.MyGamesRefresh(settings)
+    assert refresh.status()["state"] == "idle"
+    assert refresh.start() is None
+    status = _wait(refresh)
+    assert status["state"] == "idle" and status["error"] is None and status["games"] == 2
+    assert json.loads(settings.me_path.read_text())["summary"]["games"] == 2
+
+    state["ids"].insert(0, "EUW1_3")  # a game just ended
+    assert refresh.start() is None
+    assert _wait(refresh)["games"] == 3
+
+
+def test_refresh_button_says_what_is_missing(riot, monkeypatch):
+    state, settings = riot
+    monkeypatch.delenv("AUTOTFT_RIOT_ID")
+    assert "Riot ID" in cli.MyGamesRefresh(settings).start()
+    assert state["calls"] == []
+
+
+def test_refresh_button_reports_a_failure(riot):
+    _, settings = riot
+
+    def job(_settings):
+        raise cli.RiotIdError("Riot ID not found: Tester#EUW")
+
+    refresh = cli.MyGamesRefresh(settings, job)
+    assert refresh.start() is None
+    status = _wait(refresh)
+    assert status["state"] == "error" and "not found" in status["error"]

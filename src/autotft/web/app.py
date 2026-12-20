@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -60,6 +61,9 @@ from autotft.store import Store
 from autotft.updater import AutoUpdater, read_status
 from autotft.web.format import FILTERS, fresh
 from autotft.web.locks import mark, mark_unlocks
+
+if TYPE_CHECKING:
+    from autotft.cli import MyGamesRefresh
 
 HERE = Path(__file__).parent
 
@@ -165,8 +169,13 @@ def create_app(
     *,
     updater: AutoUpdater | None = None,
     key_checker: KeyChecker = check_riot_key,
+    my_games_refresh: MyGamesRefresh | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
+    if my_games_refresh is None:
+        from autotft.cli import MyGamesRefresh
+
+        my_games_refresh = MyGamesRefresh(settings)
     load_unlocks(settings.unlocks_path)  # the quests read from Data Dragon at the last update
     app = FastAPI(title="AutoTFT", version=__version__, docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -505,7 +514,7 @@ def create_app(
         return remember(response, hide_five)
 
     @app.get("/me", response_class=HTMLResponse)
-    def my_games(request: Request) -> HTMLResponse:
+    def my_games(request: Request, problem: str = "") -> HTMLResponse:
         stats = stats_or_none(request)
         gamedata = gamedata_or_none()
         item_icons, champion_icons = icon_index(stats, gamedata)
@@ -520,11 +529,28 @@ def create_app(
                 "journal": journal_stats(journal, (me or {}).get("games") or [], gamedata),
                 "noted": set(journal),
                 "riot_id": settings.riot_id,
+                "refresh": my_games_refresh.status(),
+                "refresh_problem": problem[:200],
                 "item_icons": item_icons,
                 "champion_icons": champion_icons,
                 "page": "me",
             },
         )
+
+    @app.post("/me/refresh")
+    async def refresh_me(request: Request):
+        """The "Refresh my games" button: read your finished games now, in the background."""
+        if not _same_origin(request):
+            raise HTTPException(status_code=403, detail="Posted from another site")
+        problem = my_games_refresh.start()
+        if "application/json" in request.headers.get("accept", ""):
+            status = my_games_refresh.status()
+            return JSONResponse({**status, "error": problem or status["error"]}, status_code=409 if problem else 200)
+        return RedirectResponse("/me" + (f"?{urlencode({'problem': problem})}" if problem else ""), status_code=303)
+
+    @app.get("/api/me/refresh")
+    def refresh_me_status() -> JSONResponse:
+        return JSONResponse(my_games_refresh.status())
 
     @app.get("/me/games/{match_id}", response_class=HTMLResponse)
     def my_game(request: Request, match_id: str) -> HTMLResponse:

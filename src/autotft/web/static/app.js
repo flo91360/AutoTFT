@@ -227,6 +227,51 @@ document.querySelectorAll("[data-update-now]").forEach((button) => {
   });
 });
 
+// "Refresh my games": read the player's finished games now, then reload once they are in.
+document.querySelectorAll("form[data-refresh-me]").forEach((form) => {
+  const button = form.querySelector("button");
+  const label = button.querySelector("span") || button;
+  const note = form.querySelector("[data-refresh-note]");
+  const idle = "Refresh my games";
+  const show = (text, bad) => {
+    if (!note) return;
+    note.textContent = text;
+    note.classList.toggle("bad", Boolean(bad));
+  };
+  const fail = (text) => {
+    show(text, true);
+    label.textContent = idle;
+    button.disabled = false;
+  };
+  const poll = async () => {
+    try {
+      const status = await (await fetch("/api/me/refresh")).json();
+      if (status.state === "idle") { window.location.reload(); return; }
+      if (status.state === "error") { fail(status.error || "Refresh failed"); return; }
+    } catch {
+      // the app is restarting: try again
+    }
+    setTimeout(poll, 2000);
+  };
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    label.textContent = "Reading your games…";
+    show("Fetching your last games from Riot…");
+    let response = null;
+    try {
+      response = await fetch(form.action, { method: "POST", headers: { Accept: "application/json" } });
+    } catch {
+      // AutoTFT is not answering
+    }
+    if (!response) { fail("AutoTFT is not answering"); return; }
+    const status = await response.json().catch(() => ({}));
+    if (!response.ok) { fail(status.error || status.detail || "Refresh failed"); return; }
+    setTimeout(poll, 1500);
+  });
+  if (button.disabled) setTimeout(poll, 1500); // opened while a refresh runs
+});
+
 // First run: show the update's progress, and reload once it is done.
 document.querySelectorAll("[data-progress]").forEach((line) => {
   const poll = async () => {
