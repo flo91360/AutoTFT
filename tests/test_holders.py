@@ -61,6 +61,25 @@ def test_item_data_beats_a_unit_without_items(gamedata):
     assert holder["alternatives"][0]["name"] == "Olaf"
 
 
+def test_a_locked_champion_does_not_hold_the_items_early(gamedata, monkeypatch):
+    from autotft.gamedata.unlocks import Unlock
+    from autotft.meta import holders
+
+    comp = {
+        "carry": {"id": "TFT19_Karthus", "name": "Karthus", "items": [{"id": i} for i in AP]},
+        "units": [{"id": "TFT19_Olaf", "frequency": 0.6}, {"id": "TFT19_Jhin", "frequency": 0.6}],
+        "traits": [],
+    }
+    magic = Counter({"TFT_Item_NeedlesslyLargeRod": 40, "TFT_Item_TearOfTheGoddess": 20})
+    profiles = {"TFT19_Jhin": ItemProfile(magic, 60)}
+    assert early_holder(comp, profiles, gamedata)["name"] == "Jhin"
+    # Locked, Jhin is not in the shop when the first items come: Olaf holds them instead.
+    monkeypatch.setattr(holders, "unlocks_for", lambda n: {"TFT19_Jhin": Unlock("Jhin", 2, "Do a quest.")})
+    holder = early_holder(comp, profiles, gamedata)
+    assert holder["name"] == "Olaf"
+    assert "Jhin" not in [a["name"] for a in holder["alternatives"]][:1]
+
+
 def test_no_holder_without_carry_or_game_data(gamedata):
     assert early_holder({"carry": None}, {}, gamedata) is None
     comp = {"carry": {"id": "TFT19_Karthus", "name": "Karthus", "items": []}}
