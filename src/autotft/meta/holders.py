@@ -22,6 +22,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from autotft.gamedata.models import GameData
+from autotft.gamedata.unlocks import unlocks_for
 from autotft.meta.boards import Board
 from autotft.meta.comps import is_capstone, playable_units
 
@@ -179,7 +180,10 @@ def early_holder(
     candidates = [c for c in candidates if c[2] or c[3] or presence.get(c[1].api_name, 0) >= 0.3 or c[5] >= options.fit_center]
     if not candidates:
         return None
-    candidates.sort(key=lambda c: (-c[0], c[1].cost, c[1].name))
+    # A champion that starts the game locked is not in the shop around stage 2, when the
+    # carry's first items arrive: it holds them only when no champion of the shop can.
+    locked = unlocks_for(gamedata.set_number)
+    candidates.sort(key=lambda c: (c[1].api_name in locked, -c[0], c[1].cost, c[1].name))
 
     def describe(entry) -> dict:
         score, champion, shared, comp_shared, profile, fit, confidence = entry

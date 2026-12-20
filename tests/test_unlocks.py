@@ -67,10 +67,12 @@ def test_reminders_on_the_pages(tmp_path, gamedata, locked):
     sheet = html.unescape(client.get("/comp/pentakill-karthus").text)
     assert "ATTENTION" in sheet and "Don't forget to unlock them" in sheet
     warning = sheet[sheet.index("unlock-warning") : sheet.index("</section>", sheet.index("unlock-warning"))]
-    # The carry first, then the unit that holds its items early, then the rest of the board.
+    # The carry first, then the rest of the board by cost.
     assert warning.index("Karthus") < warning.index("Olaf") < warning.index("Evelynn")
     assert "Level 7+: win 3 combats in a row." in warning and "the carry" in warning
-    assert "holds the items early" in warning
+    # Locked, Olaf is not in the shop when the carry's first items come: a champion of the
+    # shop holds them, and Olaf is on the reminder for the final board only.
+    assert "holds the items early" not in warning
     assert 'class="unit lg c4 carry locked' in sheet  # the padlock on the board
 
     tiers = html.unescape(client.get("/").text)
