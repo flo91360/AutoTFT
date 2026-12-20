@@ -310,3 +310,49 @@ def test_basics_page(client):
     rows = levels_by_stage({"12": {"boards": 4, "level": 6.0, "value": 30}, "13": {"boards": 6, "level": 7.0, "value": 40},
                             "30": {"boards": 2, "level": 8.0, "value": 70}})
     assert rows == [{"stage": 3, "boards": 10, "level": 6.6, "value": 36}]  # stage 5 has too few players
+
+
+class FakeRefresh:
+    def __init__(self, problem=None):
+        self.problem, self.started = problem, 0
+        self.state = {"state": "idle", "started_at": None, "finished_at": None, "error": None, "games": None}
+
+    def start(self):
+        if self.problem:
+            return self.problem
+        self.started += 1
+        self.state = {**self.state, "state": "running"}
+        return None
+
+    def status(self):
+        return dict(self.state)
+
+
+def test_my_games_refresh_button(settings, gamedata):
+    save_stats(build_stats(synthetic_boards(60), gamedata, patches=["16.24"]), settings.stats_path)
+    settings.riot_id = "Tester#EUW"
+    refresh = FakeRefresh()
+    client = TestClient(create_app(settings, my_games_refresh=refresh))
+    page = text(client.get("/me"))
+    assert "Refresh my games" in page and 'action="/me/refresh"' in page
+
+    response = client.post("/me/refresh", headers={"Accept": "application/json"})
+    assert response.status_code == 200 and response.json()["state"] == "running"
+    assert refresh.started == 1
+    assert client.get("/api/me/refresh").json()["state"] == "running"
+    assert "Reading your games…" in text(client.get("/me"))  # opened while it runs: the button waits
+
+    response = client.post("/me/refresh", follow_redirects=False)  # without scripts: back to the page
+    assert response.status_code == 303 and response.headers["location"] == "/me"
+    refused = client.post("/me/refresh", headers={"Origin": "http://evil.example"})
+    assert refused.status_code == 403
+
+
+def test_my_games_refresh_button_explains_a_refusal(settings, gamedata):
+    save_stats(build_stats(synthetic_boards(60), gamedata, patches=["16.24"]), settings.stats_path)
+    settings.riot_id = "Tester#EUW"
+    client = TestClient(create_app(settings, my_games_refresh=FakeRefresh("Add your Riot API key on the Settings page first")))
+    response = client.post("/me/refresh", headers={"Accept": "application/json"})
+    assert response.status_code == 409 and "API key" in response.json()["error"]
+    response = client.post("/me/refresh")  # follows the redirect
+    assert "Add your Riot API key on the Settings page first" in text(response)

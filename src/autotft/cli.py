@@ -10,6 +10,7 @@ import logging
 import sys
 import threading
 import webbrowser
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -745,6 +746,70 @@ class MyGamesWatch:
             gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
             rebuild_reports(settings, cache, gamedata)
             return True
+
+
+class MyGamesRefresh:
+    """The My games page's "Refresh my games" button: reads your finished games now, in the background.
+
+    The game watcher does the same within a few minutes of a game; the button saves the wait, and
+    works when the watcher is off. One refresh at a time; the page polls :meth:`status`.
+    """
+
+    def __init__(self, settings: Settings, job: Callable[[Settings], dict | None] | None = None):
+        self.settings = settings
+        self.job = job or (lambda fresh: refresh_my_games(fresh, count=RECENT_GAMES))
+        self._lock = threading.Lock()
+        self._state: dict = {"state": "idle", "started_at": None, "finished_at": None, "error": None, "games": None}
+
+    def _fresh(self) -> Settings:
+        fresh = Settings.from_env(self.settings.env_file)  # a Riot ID saved in Settings works without a restart
+        fresh.data_dir = self.settings.data_dir
+        return fresh
+
+    def status(self) -> dict:
+        with self._lock:
+            return dict(self._state)
+
+    def start(self) -> str | None:
+        """Start a refresh; returns why it cannot start (no Riot ID, no key...), else None."""
+        settings = self._fresh()
+        if not settings.riot_id:
+            return "Add your Riot ID on the Settings page first"
+        if not settings.api_key:
+            return "Add your Riot API key on the Settings page first"
+        if not settings.stats_path.is_file():
+            return "No tier list yet: wait for the first update to finish"
+        with self._lock:
+            if self._state["state"] == "running":
+                return None  # already on it: the page just waits for it
+            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            self._state = {"state": "running", "started_at": now, "finished_at": None, "error": None, "games": None}
+        threading.Thread(target=self._run, args=(settings,), name="autotft-my-games-refresh", daemon=True).start()
+        return None
+
+    def _run(self, settings: Settings) -> None:
+        error, games = None, None
+        try:
+            report = self.job(settings)
+            if report is None:
+                error = "No tier list yet: wait for the first update to finish"
+            else:
+                games = (report.get("summary") or {}).get("games")
+        except RiotIdError as exc:
+            error = str(exc)
+        except RiotApiError as exc:
+            error = f"Riot API: {exc}"
+        except Exception as exc:  # the page shows it; the app keeps running
+            log.exception("My games refresh failed")
+            error = f"Refresh failed: {exc}"
+        with self._lock:
+            self._state = {
+                **self._state,
+                "state": "error" if error else "idle",
+                "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "error": error,
+                "games": games,
+            }
 
 
 def make_game_watch(settings: Settings, minutes: float = WATCH_EVERY_MINUTES) -> Repeater:

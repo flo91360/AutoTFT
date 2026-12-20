@@ -273,7 +273,9 @@ AutoTFT keeps every game it has fetched, so the comp table and the game list cov
 set, while the key numbers and the coach read your last 30 games. It also reads your rank and
 shows the LP each game won or lost. While `autotft serve` (or AutoTFT.exe) runs, it looks for a
 finished game every 3 minutes (one request when there is none; `--watch-every 0` turns it off)
-and analyses it at once.
+and analyses it at once. The **Refresh my games** button at the top of My games does it right away,
+after a game, without waiting for the next check (and works with the watcher off): it reads
+your finished games in the background, then reloads the page.
 
 ## How it works
 
