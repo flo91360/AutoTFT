@@ -169,7 +169,7 @@ def test_page_with_numbers(settings, gamedata):
     assert page.index('id="tier-S"') < page.index('id="tier-A"') < page.index('id="tier-D"')
     best = section(page, "tier-S")
     # The name seen in game first, then the English one; the text in both languages on hover.
-    assert "<b>Spéculation</b><small>Hedge Fund</small>" in best and ">4.05<" in best
+    assert "<b>Spéculation</b><small lang=\"en\">Hedge Fund</small>" in best and ">4.05<" in best
     assert 'data-lang="local" hidden>FR: Gain 22 gold' in best and "Top 4 <b>60%</b>" in best
     assert "0.49 better than the average augment" in best
     assert "Mystery Box" in section(page, "tier-B")

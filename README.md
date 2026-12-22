@@ -214,10 +214,15 @@ it then listens on your local network too, and a phone opens the secret link sho
 once. Without that link another device gets nothing, and Settings never open from it.
 
 The tier list filters comps by style (reroll, fast 8, fast 9) and shows the comps you star
-first. **Second screen** on a comp sheet opens that comp alone on a compact page (`/focus`):
-board, items, early holder and level plan, a static reference to read between rounds. Champion,
-trait and item names follow the game client's language (`AUTOTFT_GAME_LOCALE`, French by
-default) while the interface stays in English; tooltips keep the English name. The **Data and
+first. **Second screen** (`/focus`) keeps one comp on one screen, a second one or a phone: its
+boards from level 4 to the last one, each key unit's items, its Team Planner code, and two comps
+to move to when it does not come together, one that keeps its items and one that keeps its
+champions. They come from the tier list and are the same in every game: a static reference, on
+the comp sheet too. Each mode remembers its own comp.
+
+Champion, trait, item and comp names follow the game client's language on every page
+(`AUTOTFT_GAME_LOCALE`, French by default) while the interface stays in English; tooltips keep
+the English name, and a search finds both. The **Data and
 quota** page (the status chip in the top bar) shows the Riot API requests per day, the
 rate-limit answers by type and the games collected per day, rank and region. AutoTFT.exe also
 shows a Windows notification when a game is analysed, a patch arrives or the first tier list
@@ -281,8 +286,10 @@ static reference for everyone, built from finished games.
 Add your Riot ID to `.env` (`AUTOTFT_RIOT_ID=Name#TAG`, plus `AUTOTFT_MY_PLATFORM=euw1` if you
 play elsewhere) and run `autotft me`. The **My games** page then compares your last 30 ranked games
 of the set with the meta: the comp each board matches, your average on it against the Diamond+
-players, and your final level against theirs at the same place. The page opens with your key
-numbers next to the reference they compare to, then the coach's tips. `autotft update` refreshes
+players, and your final level against theirs at the same place. The page opens with your results
+(your team's in Double Up), your last games and the one thing to change in the next one. Below,
+one line each: every tip of the coach, the week's plan, each game, your comps, your progress... A
+line opens on a click and stays open the next time. `autotft update` refreshes
 it too. It only reads games that are over. The coach compares you with Diamond+ players by
 default; pick the rank you aim for (Master+, say) on the Settings page or with
 `AUTOTFT_COACH_TIER=MASTER`. Until AutoTFT has 100 games of that rank, it compares with Diamond+,

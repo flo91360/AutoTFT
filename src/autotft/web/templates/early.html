@@ -30,10 +30,10 @@ do without them; a later board may add one, after the boards as strong without i
   <h2>Units that fit everywhere <span class="muted">worth buying early: they link several synergies. %: share of the best early boards with the unit</span></h2>
   <div class="hubs">
     {% for h in guide.hubs %}
-    <div class="hub" title="{{ h.name }}: in {{ '%d%%' | format(h.share * 100) }} of the best early boards · {{ h.traits | join(', ') }}">
+    <div class="hub" title="{{ h.name | game_name }}: in {{ '%d%%' | format(h.share * 100) }} of the best early boards · {{ h.traits | map('game_name') | join(', ') }}">
       {{ unit(h, name=True) }}
       <span class="share">{{ '%d%%' | format(h.share * 100) }}</span>
-      <span class="hub-traits">{{ h.traits | join(' · ') }}</span>
+      <span class="hub-traits">{{ h.traits | map('game_name') | join(' · ') }}</span>
     </div>
     {% endfor %}
   </div>
@@ -61,9 +61,9 @@ do without them; a later board may add one, after the boards as strong without i
           <td>{{ comp_link(comp) }} <a class="small" href="/comp/{{ comp.id }}#early">levels 5 to 7 &rarr;</a></td>
           <td><div class="units">{% for u in lv.units %}{{ unit(u, size='md', items=u['items']) }}{% endfor %}</div></td>
           <td class="small">
-            {%- for g in comp.early_boards['items'] if g.early %}
+            {%- for g in comp.early_boards['items'] if g.early %}{% set who = g.unit.name | game_name %}
             <div class="line"><span class="items">{% for i in g['items'][:2] %}{{ item(i, show_name=False, size="xs") }}{% endfor %}</span>
-              {{ g.unit.name }}: {% if g.self %}on {{ g.unit.name }} from the start{% else %}on {{ g.early[0].name }}{% if g.early | length > 1 %} or {{ g.early[1].name }}{% endif %}{% endif %}</div>
+              {{ who }}: on {% if g.self %}{{ who }} from the start{% else %}{{ g.early[:2] | map(attribute='name') | map('game_name') | join(' or ') }}{% endif %}</div>
             {%- endfor %}
           </td>
         </tr>
@@ -85,7 +85,7 @@ do without them; a later board may add one, after the boards as strong without i
       <article class="panel early-board">
         <div class="units">{% for u in b.units %}{{ unit(u) }}{% endfor %}</div>
         {%- for u in b.unlocks %}
-        <p class="unlock-line">{{ lock_icon() }}<strong>ATTENTION</strong> <span>Unlock <b>{{ u.name }}</b> first. {{ u.unlock.text }}</span></p>
+        <p class="unlock-line">{{ lock_icon() }}<strong>ATTENTION</strong> <span>Unlock <b>{{ u.name | game_name }}</b> first. {{ u.unlock.text | game_text }}</span></p>
         {%- endfor %}
         <div class="traits">
           {%- for t in b.traits %}{{ trait(t, count=t.count, active=True, title=(t.count ~ ' units' ~ ('; next at ' ~ t.next if t.next else ''))) }}{% endfor -%}
@@ -93,18 +93,18 @@ do without them; a later board may add one, after the boards as strong without i
         {%- set swaps = b.units | selectattr('or') | list %}
         {%- if swaps %}
         <p class="swaps"><span class="label">Swaps:</span>
-          {% for u in swaps %}<b>{{ u.name }}</b> → {% for a in u['or'] %}<span{% if a.unlock %} class="locked-name" title="Locked: {{ a.unlock.text }}"{% endif %}>{{ a.name }}{% if a.unlock %}{{ lock_icon() }}{% endif %}</span>{% if a.cost == 3 %} (3){% endif %}{{ ', ' if not loop.last }}{% endfor %}{{ ' · ' if not loop.last }}{% endfor %}
+          {% for u in swaps %}<b>{{ u.name | game_name }}</b> → {% for a in u['or'] %}<span{% if a.unlock %} class="locked-name" title="Locked: {{ a.unlock.text | game_text }}"{% endif %}>{{ a.name | game_name }}{% if a.unlock %}{{ lock_icon() }}{% endif %}</span>{% if a.cost == 3 %} (3){% endif %}{{ ', ' if not loop.last }}{% endfor %}{{ ' · ' if not loop.last }}{% endfor %}
         </p>
         {%- endif %}
         {%- if b.almost %}
-        <p class="line small"><span class="label">One unit away:</span> {% for a in b.almost %}<span>{{ a.name }} {{ a.count }}/{{ a.needs }}</span>{{ ' ·' if not loop.last }}{% endfor %}</p>
+        <p class="line small"><span class="label">One unit away:</span> {% for a in b.almost %}<span>{{ a.name | game_name }} {{ a.count }}/{{ a.needs }}</span>{{ ' ·' if not loop.last }}{% endfor %}</p>
         {%- endif %}
         {%- if b.leads_to %}
         <div class="leads">
           <span class="muted small">Leads to</span>
           {% for c in b.leads_to %}
-          <div class="line">{{ comp_link(c) }}{% if c.holder %} <span class="muted">· {{ c.holder.carry }}'s items on {{ c.holder.name }}</span>{% endif %}
-            {%- if c.unlocks %} <span class="lock-note" title="This comp needs champions that start the game locked: its sheet says how to unlock them">{{ lock_icon() }}unlock {{ c.unlocks | join(', ') }}</span>{% endif %}</div>
+          <div class="line">{{ comp_link(c) }}{% if c.holder %} <span class="muted">· {{ c.holder.carry | game_name }}'s items on {{ c.holder.name | game_name }}</span>{% endif %}
+            {%- if c.unlocks %} <span class="lock-note" title="This comp needs champions that start the game locked: its sheet says how to unlock them">{{ lock_icon() }}unlock {{ c.unlocks | map('game_name') | join(', ') }}</span>{% endif %}</div>
           {% endfor %}
         </div>
         {%- endif %}
@@ -132,8 +132,8 @@ do without them; a later board may add one, after the boards as strong without i
     {% for c in guide.champions %}
       <tr data-filter-item="map" data-search="{{ ([c.name] + (c.traits | map(attribute='name') | list) + (c.partners | map(attribute='name') | list)) | join(' ') | both_names | lower }}">
         <td class="nowrap">{{ champ(c) }}</td>
-        <td>{% for t in c.traits %}<span class="trait"><span>{{ t.name }}</span> <small>{{ t.first }}</small></span>{% endfor %}</td>
-        <td>{% for p in c.partners %}<span class="partner c{{ p.cost }}{{ ' locked' if p.unlock }}" title="Shares {{ p.shared | join(', ') }}{% if p.unlock %} · locked: {{ p.unlock.text }}{% endif %}">{{ p.name }}{% if p.unlock %}{{ lock_icon() }}{% endif %} <small>{{ p.shared | join(' + ') }}</small></span>{% endfor %}</td>
+        <td>{% for t in c.traits %}<span class="trait"><span>{{ t.name | game_name }}</span> <small>{{ t.first }}</small></span>{% endfor %}</td>
+        <td>{% for p in c.partners %}<span class="partner c{{ p.cost }}{{ ' locked' if p.unlock }}" title="Shares {{ p.shared | map('game_name') | join(', ') }}{% if p.unlock %} · locked: {{ p.unlock.text | game_text }}{% endif %}">{{ p.name | game_name }}{% if p.unlock %}{{ lock_icon() }}{% endif %} <small>{{ p.shared | map('game_name') | join(' + ') }}</small></span>{% endfor %}</td>
       </tr>
     {% endfor %}
     </tbody>
@@ -152,9 +152,9 @@ do without them; a later board may add one, after the boards as strong without i
       <tr>
         <td class="nowrap">{{ trait(t) }}</td>
         <td class="num">{{ t.breakpoints | join(' / ') }}</td>
-        <td class="costs-cell">{{ t.carriers['1'] | join(', ') or '–' }}</td>
-        <td class="costs-cell">{{ t.carriers['2'] | join(', ') or '–' }}</td>
-        <td class="costs-cell muted">{{ t.carriers['3'] | join(', ') or '–' }}</td>
+        <td class="costs-cell">{{ t.carriers['1'] | map('game_name') | join(', ') or '–' }}</td>
+        <td class="costs-cell">{{ t.carriers['2'] | map('game_name') | join(', ') or '–' }}</td>
+        <td class="costs-cell muted">{{ t.carriers['3'] | map('game_name') | join(', ') or '–' }}</td>
       </tr>
     {% endfor %}
     </tbody>

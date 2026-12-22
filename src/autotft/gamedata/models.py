@@ -128,15 +128,17 @@ class GameData:
         augment = self.augments.get(api_name)
         return augment.name if augment else prettify_api_name(api_name)
 
-    def local_names(self) -> dict[str, str]:
+    def local_names(self, items_first: bool = False) -> dict[str, str]:
         """English name -> name in the game client's language, for champions, traits and items
-        whose names differ. Stats keep English names (comp ids come from them); pages show these."""
-        names: dict[str, str] = {}
-        for group in (self.traits, self.items, self.champions):  # a champion wins a shared name
-            for entry in group.values():
-                if entry.local_name and entry.local_name != entry.name:
-                    names[entry.name] = entry.local_name
-        return names
+        whose names differ. Stats keep English names (comp ids come from them); pages show these.
+
+        A trait and an item can share an English name and not the other one ("Ionic Spark"): the
+        trait's is used, since comps are named after it, unless ``items_first``."""
+        groups = [self.items, self.traits, self.champions]  # the last one wins a shared name
+        if items_first:
+            groups.reverse()
+        names = {entry.name: entry.local_name for group in groups for entry in group.values() if entry.local_name}
+        return {name: local for name, local in names.items() if local != name}
 
     def item_kind(self, api_name: str) -> str:
         item = self.items.get(api_name)

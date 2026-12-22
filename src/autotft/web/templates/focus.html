@@ -4,23 +4,34 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>{% if comp %}{{ comp.name | game_text }} · {% endif %}AutoTFT focus</title>
+  <title>{% if comp %}{{ comp.name | game_text }} · {% endif %}AutoTFT second screen</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', path='icon.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
 </head>
-{% from "_macros.html" import early_holder, item, plan, tier, unit, unlock_warning %}
+{% from "_macros.html" import early_holder, fallback_card, item, plan, planner, tier, unit, unlock_warning %}
+{%- set names = {} %}{% for c in comps %}{% set _ = names.update({c.id: c}) %}{% endfor %}
 <body class="page-focus">
 <header class="focus-bar">
-  <a class="brand" href="{{ '/comp/' ~ comp.id if comp else '/' }}" title="Back to the full sheet">AutoTFT</a>
+  <a class="brand" href="/" title="Back to the tier list"><img src="{{ url_for('static', path='icon.png') }}" alt="" width="22" height="22"><span>AutoTFT</span></a>
+  {% if comps %}
   <form method="get" action="/focus" data-autosubmit>
     <input type="hidden" name="mode" value="{{ mode_of(request) }}">
     <label class="sr-only" for="focus-pick">Comp</label>
     <select id="focus-pick" name="comp">
       {% if not comp %}<option value="">Pick your comp</option>{% endif %}
-      {% for c in comps %}<option value="{{ c.id }}"{% if comp and c.id == comp.id %} selected{% endif %}>{{ c.tier }} · {{ c.name | game_text }}</option>{% endfor %}
+      {% for label, group in (('Your favourites', favorites), ('Every comp', comps | map(attribute='id'))) %}{% set ids = group | list %}{% if ids %}
+      <optgroup label="{{ label }}">
+        {% for id in ids %}{% set c = names[id] %}<option value="{{ c.id }}"{% if comp and c.id == comp.id and (label != 'Every comp' or comp.id not in favorites) %} selected{% endif %}>{{ c.tier }} · {{ c.name | game_text }}</option>{% endfor %}
+      </optgroup>{% endif %}{% endfor %}
     </select>
     <noscript><button class="btn small" type="submit">Show</button></noscript>
   </form>
-  <span class="muted small">Static reference prepared before your games: AutoTFT never reads a game in progress.</span>
+  {% endif %}
+  {% if comp %}
+  {{ planner(comp.planner_code, compact=True) }}
+  <a class="btn ghost small" href="/comp/{{ comp.id }}">Full sheet</a>
+  {% endif %}
+  <span class="focus-source">{{ modes[mode_of(request)] }}{% if stats and stats.elo %}, {{ stats.elo.label }} games{% endif %}{% if stats and stats.patches %}, patch {{ stats.patches[0] }}{% endif %}</span>
 </header>
 {% if comp %}
 {%- set carry_id = comp.carry.id if comp.carry else None %}
@@ -28,29 +39,69 @@
 {%- for k in comp.key_units %}{% if k['items'] %}{% set _ = held.update({k.id: k['items']}) %}{% endif %}{% endfor %}
 {%- if not comp.key_units and comp.carry %}{% set _ = held.update({comp.carry.id: comp.carry['items'][:3]}) %}{% endif %}
 {%- set core = comp.units | selectattr('id', 'in', comp.final_board) | sort(attribute='cost') | list %}
+{%- set levels = (comp.early_boards or {}).levels or [] %}
 <main class="focus">
-  <h1>{{ tier(comp.tier) }} {{ comp.name | game_text }} <span class="muted small">{{ comp.avg_placement | placement }} · {{ comp.games | number }} games</span></h1>
-  {{ unlock_warning(comp.unlocks, compact=True) }}
-  <section class="focus-board">
-    {%- for u in core %}{{ unit(u, size='lg', items=held.get(u.id), carry=(u.id == carry_id)) }}{% endfor -%}
-  </section>
-  <dl class="facts focus-facts">
-    <dt>Levels</dt><dd>{{ plan(comp.plan, full=True) }}{% if comp.plan and comp.plan.detail %} <span class="muted">{{ comp.plan.detail }}</span>{% endif %}</dd>
-    {% if comp.early_holder %}<dt>Early</dt><dd>{{ early_holder(comp.early_holder) }}</dd>{% endif %}
-    {% if comp.carry %}{% set builds = (comp.carry.builds or [])[:2] %}
-    <dt>Carry build</dt><dd><b>{{ comp.carry.name | game_name }}</b>
-      {% if builds %}{% for b in builds %}<span class="focus-build">{% for i in b['items'] %}{{ item(i, show_name=False) }}{% endfor %}<span class="muted small">{{ b.avg_placement | placement if b.avg_placement }}</span></span>{% endfor %}
-      {% else %}{% for i in comp.carry['items'][:3] %}{{ item(i) }}{% endfor %}{% endif %}</dd>
+  <div class="focus-title">
+    <h1>{{ tier(comp.tier, 'mid') }} {{ comp.name | game_text }}</h1>
+    {{ plan(comp.plan, full=True) }}
+    <span class="muted">average {{ comp.avg_placement | placement }} · {{ comp.games | number }} games</span>
+    {{ unlock_warning(comp.unlocks, compact=True, href='/comp/' ~ comp.id ~ '#unlocks') }}
+  </div>
+  <div class="focus-grid">
+    <section class="focus-end">
+      <h2>Final board</h2>
+      <div class="focus-board">
+        {%- for u in core %}{{ unit(u, size='lg', items=held.get(u.id), carry=(u.id == carry_id)) }}{% endfor -%}
+      </div>
+      <dl class="facts focus-facts">
+        {% if comp.plan and comp.plan.detail %}<dt>Levels</dt><dd>{{ comp.plan.detail }}</dd>{% endif %}
+        {% if comp.early_holder %}<dt>Early</dt><dd>{{ early_holder(comp.early_holder) }}</dd>{% endif %}
+        {% if comp.key_components %}<dt>Keep</dt><dd>{% for i in comp.key_components[:4] %}{{ item(i) }}{% endfor %}</dd>{% endif %}
+        {% for k in (comp.key_units or ([comp.carry] if comp.carry else [])) if k['items'] %}
+        <dt{% if k.id == carry_id %} class="carry"{% endif %}>{{ k.name | game_name }}</dt><dd>{% for i in k['items'][:3] %}{{ item(i) }}{% endfor %}</dd>
+        {% endfor %}
+        {% if comp.carry and comp.carry.builds %}<dt title="The three items together with the best average place on the carry">Carry build{{ 's' if comp.carry.builds | length > 1 }}</dt>
+        <dd>{% for b in comp.carry.builds[:2] %}<span class="focus-build">{% for i in b['items'] %}{{ item(i, show_name=False) }}{% endfor %}<span class="muted">average {{ b.avg_placement | placement }} over {{ b.games }} games</span></span>{% endfor %}</dd>{% endif %}
+      </dl>
+    </section>
+    {% if levels %}
+    <section class="focus-levels">
+      <h2>On the way <span class="muted">green: stays in the final board</span></h2>
+      {% for lv in levels %}
+      <div class="focus-level">
+        <span class="lb-head"><b>Level {{ lv.level }}</b> <span class="muted">{{ lv.stage }}</span></span>
+        <span class="units">
+          {%- for u in lv.units %}{{ unit(u, size='sm', stars_n=0, items=u['items'], carry=(u.id == carry_id), extra_class=('kept' if u.keep else '')) }}{% endfor -%}
+        </span>
+      </div>
+      {% endfor %}
+    </section>
     {% endif %}
-    {% if comp.key_components %}<dt>Keep</dt><dd>{% for i in comp.key_components[:4] %}{{ item(i) }}{% endfor %}</dd>{% endif %}
-    {% for k in comp.key_units if k.id != carry_id and k['items'] %}
-    <dt>{{ k.name | game_name }}</dt><dd>{% for i in k['items'][:3] %}{{ item(i) }}{% endfor %}</dd>
+  </div>
+  {% if fallbacks %}
+  <section class="focus-plan-b">
+    <h2>If it does not come together <span class="muted">two comps that reuse what this one builds, the same in every game</span></h2>
+    <div class="fallbacks">{% for f in fallbacks %}{{ fallback_card(f, '/focus?comp=' ~ f.comp.id) }}{% endfor %}</div>
+  </section>
+  {% endif %}
+</main>
+{% elif comps %}
+<main class="focus">
+  <div class="focus-title"><h1>Pick the comp you want to play</h1></div>
+  <p class="muted">This page keeps it, on a second screen or a phone: its boards from level 4 to the last one, its items, who holds them early, and two comps to move to.</p>
+  {% for label, group in (('Your favourites', favorites), ('Every comp', comps | map(attribute='id') | list)) if group %}
+  <h2>{{ label }}</h2>
+  <ul class="focus-picks">
+    {% for id in group %}{% set c = names[id] %}
+    <li><a href="/focus?comp={{ c.id }}">{{ tier(c.tier) }}{% if c.carry %}<span class="champ c{{ c.carry.cost or 0 }}"><span class="face" data-initials="{{ c.carry.name | initials }}">{% if c.carry.icon %}<img src="{{ c.carry.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span></span>{% endif %}<b>{{ c.name | game_text }}</b><span class="muted">{{ c.avg_placement | placement }}</span></a></li>
     {% endfor %}
-  </dl>
+  </ul>
+  {% endfor %}
 </main>
 {% else %}
-<main class="focus"><p class="muted">{% if comps %}Pick the comp you want to play: this page keeps it, on a second screen or a phone, with its board, its items, who holds them early and when to level.{% else %}No comp yet: this page fills in once AutoTFT has stats.{% endif %}</p></main>
+<main class="focus"><p class="muted">No comp yet: this page fills in once AutoTFT has stats.</p></main>
 {% endif %}
+<footer class="focus-foot">Static reference prepared before your games: AutoTFT never reads a game in progress. AutoTFT isn't endorsed by Riot Games.</footer>
 <script src="{{ url_for('static', path='app.js') }}"></script>
 </body>
 </html>

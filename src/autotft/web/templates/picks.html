@@ -65,7 +65,7 @@ with each comp's tier. It reads the same tier list, so prepare your openers befo
         {%- set who = known.get(m.id) %}
         <div class="role role-{{ m.role }}">
           {%- if who %}<span class="champ c{{ who.cost or 0 }}"><span class="face" data-initials="{{ who.name | initials }}">{% if who.icon %}<img src="{{ who.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span></span>{% endif %}
-          <span><strong>{{ m.name }}</strong> {{ m.label }}</span>
+          <span><strong>{{ m.name | game_name }}</strong> {{ m.label }}</span>
         </div>
         {% endfor %}
       </div>

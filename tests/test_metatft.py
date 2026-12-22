@@ -239,7 +239,7 @@ def test_page_with_metatft(gamedata, tmp_path):
     assert "in MetaTFT's augment tier list" in words and "Tier list kept by <b>MetaTFT's esports team</b>" in words
     assert "Where the tiers come from" in page and "Tier list on MetaTFT" in page
     best = section(page, "tier-S")
-    assert "The best augments" in best and "<b>Spéculation</b><small>Hedge Fund</small>" in best
+    assert "The best augments" in best and '<b>Spéculation</b><small lang="en">Hedge Fund</small>' in best
     assert 'class="aug-icon rar-silver"' in best and "Offered at 2-1" in best and "Econ" in best
     assert "aug-tile-place" not in best  # a tier list gives no average place
     assert "Not in MetaTFT's tier list" in section(page, "no-numbers")

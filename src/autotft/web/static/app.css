@@ -559,9 +559,29 @@ td .bar-cell { display: flex; align-items: center; gap: 8px; }
 .kpi { padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); display: grid; gap: 3px; }
 .kpi .label { color: var(--muted); font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; }
 .kpi .value { font-size: 25px; font-weight: 780; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.kpi .value small { white-space: nowrap; }
 .kpi .ref { color: var(--muted); font-size: 12.5px; }
 .kpi.good .value { color: #7ee08f; }
 .kpi.bad .value { color: #ffb689; }
+/* On top of My games: how it goes on the left, the one thing to change on the right. */
+.me-top { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr); gap: 16px; align-items: start; margin-bottom: 18px; }
+.me-kpis.main { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-bottom: 14px; }
+.me-top .strip-wrap { margin-bottom: 10px; }
+.me-top .focus-card { margin: 0; }
+.last-game { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin: 0; }
+a.placement:hover { filter: brightness(1.15); color: #0b1016; text-decoration: none; }
+.folds { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 14px; }
+.fold { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.fold > summary { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; padding: 12px 16px; cursor: pointer; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: "▸"; color: var(--muted); width: 10px; }
+.fold[open] > summary::before { content: "▾"; }
+.fold > summary:hover { background: var(--panel-2); border-radius: var(--radius); }
+.fold > summary h2 { font-size: 15.5px; }
+.fold > summary .muted { font-size: 13.5px; }
+.fold-alert { padding: 1px 8px; border-radius: 6px; background: var(--bad-bg); color: var(--bad); font-size: 12px; font-weight: 650; }
+.fold-body { padding: 4px 16px 16px; }
+.fold-body > .table-wrap { border-radius: 8px; }
 .strip { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .strip-wrap { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
 .strip-wrap .label { color: var(--muted); font-size: 13px; }
@@ -681,7 +701,7 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
   .pick-row .roles, .pick-row .cr-holder { grid-column: 1 / -1; }
 }
 @media (max-width: 980px) {
-  .grid-2, .coach-grid, .settings-grid { grid-template-columns: minmax(0, 1fr); }
+  .grid-2, .coach-grid, .settings-grid, .me-top { grid-template-columns: minmax(0, 1fr); }
   .topbar { gap: 0 10px; padding: 0 12px; }
   .nav-top { padding: 0 10px; }
   .key-unit { grid-template-columns: 1fr; }
@@ -708,7 +728,8 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
   .subnav a { padding: 5px 10px; }
   .kpis > .stat { flex: 1 1 45%; border-right: 0; border-bottom: 1px solid var(--line); }
   .search input { width: 100%; }
-  .me-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .me-kpis, .me-kpis.main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .games-table td.wrap { min-width: 400px; }
   .toolbar .search { flex: 1 1 100%; }
   .mode-pick a { padding: 5px 9px; }
   .data-status { padding: 4px 0; border: 0; }
@@ -927,19 +948,52 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
   a { color: #000; }
 }
 
-/* Second-screen focus view: one comp, compact, readable at a glance. */
+/* The second screen: one comp, everything in sight on a 16:9 screen, one column on a phone. */
 .page-focus { font-size: 15px; }
-.focus-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--line, #263241); }
-.focus-bar .brand { font-weight: 700; color: inherit; text-decoration: none; }
-.focus-bar select { font: inherit; padding: 4px 8px; background: #121a24; color: inherit; border: 1px solid #2b3a4c; border-radius: 6px; max-width: 60vw; }
-.focus { padding: 12px 16px; max-width: 1100px; }
-.focus h1 { font-size: 22px; margin: 0 0 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.focus-board { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 14px; }
-.focus-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; align-items: center; margin: 0; }
-.focus-facts dt { color: var(--muted, #8a98a8); font-size: 13px; }
-.focus-facts dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.focus-bar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.focus-bar form { margin: 0; }
+.focus-bar select { font: inherit; font-weight: 600; height: 30px; padding: 0 8px; background: var(--bg); color: inherit; border: 1px solid var(--line-2); border-radius: 7px; max-width: 62vw; }
+.focus-source { margin-left: auto; color: var(--muted); font-size: 13px; }
+.focus { padding: 14px 20px 8px; max-width: 1760px; }
+.focus h2 { font-size: 13px; font-weight: 650; color: var(--text-2); margin: 0 0 8px; }
+.focus h2 .muted { font-weight: 450; margin-left: 4px; }
+.focus-title { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; margin-bottom: 14px; }
+.focus-title h1 { display: flex; align-items: center; gap: 10px; }
+.focus-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 14px 36px; }
+.focus-board { display: flex; flex-wrap: wrap; gap: 14px 6px; padding-top: 6px; margin-bottom: 16px; }
+.focus-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; align-items: center; margin: 0; }
+.focus-facts dt { color: var(--muted); font-size: 13px; }
+.focus-facts dt.carry { color: var(--accent-2); font-weight: 650; }
+.focus-facts dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
 .focus-facts .early-holder { margin: 0; }
-.focus-build { display: inline-flex; gap: 3px; align-items: center; padding: 2px 6px; border: 1px solid #263241; border-radius: 6px; }
+.focus-build { display: inline-flex; align-items: center; gap: 4px; }
+.focus-build .muted { margin-left: 4px; font-size: 13px; }
+.focus-levels { display: grid; gap: 6px; align-content: start; }
+.focus-levels h2 { margin: 0; }
+.focus-level { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 10px; padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; }
+.focus-level .lb-head { display: grid; gap: 0; }
+.focus-level .units { gap: 4px 2px; padding-top: 0; align-items: flex-start; }
+.focus-plan-b { margin-top: 18px; }
+.focus-picks { list-style: none; margin: 0 0 18px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); gap: 8px; }
+.focus-picks a { display: flex; align-items: center; gap: 9px; padding: 9px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; color: var(--text); }
+.focus-picks a:hover { border-color: var(--line-2); background: var(--panel-2); text-decoration: none; }
+.focus-picks .muted { margin-left: auto; font-variant-numeric: tabular-nums; }
+.focus-foot { padding: 6px 20px 16px; color: var(--faint); font-size: 12px; }
+@media (max-width: 1000px) {
+  .focus-grid { grid-template-columns: minmax(0, 1fr); }
+  .focus-bar, .focus { padding-left: 12px; padding-right: 12px; }
+  .focus-bar .brand span { display: none; }
+}
+/* A comp to move to, on the second screen and on a comp sheet. */
+.fallbacks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 10px; }
+.fallback { display: grid; gap: 7px; align-content: start; padding: 10px 14px; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-left: 4px solid var(--tier, var(--line-2)); border-radius: 9px; }
+.fallback:hover { border-color: var(--line-2); border-left-color: var(--tier, var(--line-2)); color: var(--text); text-decoration: none; }
+.fb-why { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.fb-name { display: flex; align-items: center; gap: 6px 9px; flex-wrap: wrap; }
+.fb-name b { font-size: 16px; }
+.fb-items, .fb-champions { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; }
+.fb-item { display: inline-flex; align-items: center; gap: 4px; }
+.fb-champions .champ-name { font-weight: 500; }
 
 /* Tier list: style filter and favourite stars. */
 .style-filter { display: flex; gap: 6px; flex-wrap: wrap; }

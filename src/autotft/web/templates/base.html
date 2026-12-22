@@ -115,7 +115,7 @@
 {% if stats and stats.patch_info and stats.patch_info.hotfix_hint and not hand and not live_patch() %}{% set h = stats.patch_info.hotfix_hint %}
 <div class="banner info hotfix-hint">
   <strong>Likely hotfix on {{ h.at[:10] }}</strong>: from that day (UTC), {{ h.shifted }} champions do very differently
-  ({% for u in h.units[:3] %}{{ u.name }} {{ '%.2f' | format(u.avg_before) }} → {{ '%.2f' | format(u.avg_after) }}{{ ', ' if not loop.last }}{% endfor %}, average place).
+  ({% for u in h.units[:3] %}{{ u.name | game_name }} {{ '%.2f' | format(u.avg_before) }} → {{ '%.2f' | format(u.avg_after) }}{{ ', ' if not loop.last }}{% endfor %}, average place).
   Mixing both sides blurs the meta.
   <button class="btn ghost small" type="button" data-hotfix="{{ h.at_ms }}"><span>Start a new patch there</span></button>
 </div>
