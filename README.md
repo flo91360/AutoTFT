@@ -151,14 +151,24 @@ AutoTFT.exe keeps it in the Windows Credential Manager ("AutoTFT/RiotApiKey"), e
 your Windows login, and moves there a key an older version saved in `settings.env`.
 
 At each launch, AutoTFT.exe asks GitHub whether a newer AutoTFT.exe was published (each change
-merged into `main` publishes one). If so, the black window asks `Update now? [Y/n]`: press Enter
-to download it, replace the exe in place and restart, or type `n` to start the current version.
-Settings, the API key and the data are kept: before installing, AutoTFT copies the database and
-your own files (My games, journal, favourites) to `data\backups\`, checks the copy (SQLite
-integrity check, JSON read back) and keeps the last 5 copies. If the copy fails, the update
-waits for the next launch. Without internet, AutoTFT just starts as it is.
+merged into `main` publishes one, once all the tests pass). If so, the black window asks
+`Update now? [Y/n]`: press Enter to download it, replace the exe in place and restart, or type `n`
+to start the current version. Settings, the API key and the data are kept. Before installing,
+AutoTFT backs everything up (see below; if that fails, the update waits for the next launch) and
+starts the new exe once on an empty folder: one that does not run on your computer is not
+installed. Without internet, AutoTFT just starts as it is.
 `AutoTFT.exe --no-update` (or `AUTOTFT_NO_UPDATE=1`) skips the check.
 A development key expires every 24 hours: paste the new one on the Settings page.
+
+**The version you used before stays on your computer**: Settings, **About**, **Go back to build ...**
+restarts AutoTFT with it, and only the next version is offered from then on. A page that fails has the same
+button. The last five builds are also on the [releases page](https://github.com/flo91360/AutoTFT/releases).
+
+**Backups** (Settings) are in `data\backups\`. Once a day AutoTFT copies what only you have: games
+and LP, journal, quiz, openings, starred comps and settings, never the API key nor the phone link.
+Before each new version it copies the database of collected games too, and checks the copy. The last 14 and
+the last 5 are kept. **Restore** brings one back, after a copy of what you have now, so it can be
+undone; games and LP read since the backup stay.
 
 ## Install from source (Windows)
 
@@ -219,7 +229,9 @@ tier and level plan) and brings each one back in 1, 3, 7 then 14 days.
 
 To read AutoTFT on your phone, tick **Open AutoTFT from my phone** in Settings and restart it:
 it then listens on your local network too, and a phone opens the secret link shown in Settings
-once. Without that link another device gets nothing, and Settings never open from it.
+once. Without that link another device gets nothing, and Settings never open from it. AutoTFT only
+answers to an address (`127.0.0.1`, `192.168.1.10`) or `localhost`: a web site that makes its own
+name lead to your computer is refused.
 
 The tier list filters comps by style (reroll, fast 8, fast 9) and shows the comps you star
 first. **Second screen** (`/focus`) keeps one comp on one screen, a second one or a phone: its

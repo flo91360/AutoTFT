@@ -23,6 +23,13 @@ MODE_LABELS = {SOLO: "Ranked", DOUBLE_UP: "Double Up"}
 # The league entry of each mode in TFT-LEAGUE-V1 answers.
 LEAGUE_QUEUES = {SOLO: "RANKED_TFT", DOUBLE_UP: "RANKED_TFT_DOUBLE_UP"}
 KEPT_QUEUES = tuple(MODES.values())
+# The settings a backup carries, by their name in the settings file: your choices, never the Riot API
+# key, the phone's secret link, or what belongs to this computer.
+KEPT_SETTINGS = (
+    "AUTOTFT_RIOT_ID", "AUTOTFT_MY_PLATFORM", "AUTOTFT_COACH_TIER", "AUTOTFT_STATS_REGION",
+    "AUTOTFT_REFERENCE_PLAYERS", "AUTOTFT_PLATFORMS", "AUTOTFT_MIN_TIER", "AUTOTFT_LOCALE",
+    "AUTOTFT_GAME_LOCALE", "AUTOTFT_CDRAGON_CHANNEL",
+)
 
 
 def load_dotenv(path: Path) -> dict[str, str]:
@@ -115,6 +122,13 @@ class Settings:
     def for_mode(self, mode: str) -> "Settings":
         """The same settings, pointed at another mode's stats and My games report."""
         return replace(self, mode=mode if mode in MODES else SOLO)
+
+    def reread(self) -> None:
+        """Take the choices of KEPT_SETTINGS from the settings file as it is now."""
+        fresh = Settings.from_env(self.env_file)
+        for name in KEPT_SETTINGS:
+            attribute = name.removeprefix("AUTOTFT_").lower()
+            setattr(self, attribute, getattr(fresh, attribute))
 
     @property
     def queue_id(self) -> int:

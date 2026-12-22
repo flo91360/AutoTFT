@@ -2,6 +2,8 @@
 
 from autotft import desktop
 
+real = desktop.check_pages
+
 
 def test_home_and_settings(tmp_path, monkeypatch):
     monkeypatch.delenv("AUTOTFT_DATA_DIR", raising=False)
@@ -21,8 +23,14 @@ def test_local_app_data(tmp_path, monkeypatch):
     assert desktop.app_home() == tmp_path / "AutoTFT"
 
 
-def test_check_starts_the_app(tmp_path, monkeypatch, capsys):
+def test_check_opens_every_page(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("AUTOTFT_HOME", str(tmp_path))
     monkeypatch.delenv("RIOT_API_KEY", raising=False)
     assert desktop.main(["--check"]) == 0
-    assert "'/settings': 200" in capsys.readouterr().out
+    assert "(build source): " in (out := capsys.readouterr().out) and "pages open" in out
+    seen = {}
+    monkeypatch.setattr(desktop, "check_pages", lambda app: seen.update(real(app)) or {**seen, "/me?mode=doubleup": 500})
+    assert desktop.main(["--check"]) == 1
+    assert "these pages fail: /me?mode=doubleup (500)" in capsys.readouterr().out
+    assert {"/?mode=solo", "/me?mode=doubleup", "/settings?mode=solo", "/openings?mode=doubleup", "/static/app.css"} <= set(seen)
+    assert set(seen.values()) == {200}

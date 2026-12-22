@@ -67,6 +67,20 @@ def save_cache(path: Path, data: dict) -> None:
     save_own(path, data, indent=None)
 
 
+def merge_games(saved: dict, now: dict) -> dict:
+    """Your games and LP from a backup, put back into the ones of today: what was read since stays.
+    Another account's games never mix with yours."""
+    if saved.get("puuid") != now.get("puuid"):
+        return saved
+    merged = {**saved, **now}
+    for key in ("matches", "lobby_ranks"):
+        merged[key] = {**(now.get(key) or {}), **(saved.get(key) or {})}
+    for key in HISTORY_KEYS.values():
+        snapshots = {s["at"]: s for s in [*(now.get(key) or []), *(saved.get(key) or [])]}
+        merged[key] = [snapshots[at] for at in sorted(snapshots)]
+    return merged
+
+
 async def fetch_my_games(
     client: RiotClient,
     riot_id: str,

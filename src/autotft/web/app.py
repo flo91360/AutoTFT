@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import sqlite3
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from pathlib import Path
@@ -21,6 +21,8 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from autotft import __version__, winstart
@@ -33,7 +35,7 @@ from autotft.meta.boards import parse_participant
 from autotft.meta.builds import find_comp
 from autotft.meta.comps import match_comp
 from autotft.references import load_references
-from autotft import lan, quiz, trainer
+from autotft import backup, lan, quiz, trainer
 from autotft.fundamentals import INTEREST, level_plans, levels_by_stage
 from autotft.favorites import STYLES, comp_style, current_ids, load_favorites, toggle_favorite
 from autotft.review import patch_review, trusted_comps
@@ -61,6 +63,7 @@ from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
 from autotft.riot.routing import PLATFORM_TO_REGION
 from autotft.gamedata.unlocks import load_unlocks
 from autotft.riot.usage import usage_report
+from autotft.selfupdate import BUILD_COMMIT, RELEASES_PAGE, Installed
 from autotft.sources import load_sources
 from autotft.sources import problems as source_problems
 from autotft.store import Store
@@ -153,7 +156,9 @@ async def check_riot_key(api_key: str, platform: str) -> str:
 
 
 def _same_origin(request: Request) -> bool:
-    """Refuse form posts made by other web sites (the app listens on this computer only)."""
+    """Whether a form was posted by AutoTFT's own pages, as far as the browser says."""
+    if request.headers.get("sec-fetch-site") == "cross-site":  # the browser says so itself
+        return False
     origin = request.headers.get("origin") or request.headers.get("referer")
     if not origin:
         return True
@@ -187,6 +192,7 @@ def create_app(
     updater: AutoUpdater | None = None,
     key_checker: KeyChecker = check_riot_key,
     my_games_refresh: MyGamesRefresh | None = None,
+    installed: Installed | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     if my_games_refresh is None:
@@ -214,9 +220,8 @@ def create_app(
         "auto": updater is not None,
     }
     templates.env.globals["configured"] = lambda: bool(settings.api_key)
-    from autotft.selfupdate import BUILD_COMMIT
-
-    templates.env.globals["build"] = (BUILD_COMMIT or "source")[:7]
+    build = (BUILD_COMMIT or "source")[:7]
+    templates.env.globals["build"] = build
 
     def gamedata_or_none() -> GameData | None:
         return GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
@@ -302,8 +307,9 @@ def create_app(
         """The My games report of the mode picked: its own games against its own stats."""
         chosen = mode_settings(request)
         report = current_me(chosen.me_path, settings.my_matches_path, stats, gamedata, chosen.mode)
-        if report is None and stats is not None and chosen.mode != SOLO:
-            # The mode's stats arrived after the last game check: build its report from the games kept.
+        if report is None and stats is not None:
+            # The mode's stats arrived after the last game check, or a backup was restored: build the
+            # report from the games kept.
             with MY_GAMES_LOCK:
                 cache = load_cache(settings.my_matches_path)
                 if cache.get("matches"):
@@ -356,10 +362,27 @@ def create_app(
         context = {"stats": stats_or_none(request), "problem": exc.detail, "page": "problem"}
         return page(request, "problem.html", context, status_code=exc.status_code)
 
+    @app.exception_handler(Exception)
+    async def crashed(request: Request, exc: Exception):
+        """A page that fails says so, on a page that needs no data, with the way back to the version before."""
+        if request.url.path.startswith("/api/") or "text/html" not in request.headers.get("accept", ""):
+            return JSONResponse({"detail": "AutoTFT failed on this request: see its window"}, status_code=500)
+        here = lan.is_local(request.client.host if request.client else None)
+        html = templates.get_template("crash.html").render(
+            request=request, error=f"{type(exc).__name__}: {exc}", previous=installed.previous if installed and here else None
+        )
+        return HTMLResponse(html, status_code=500)
+
     @app.middleware("http")
-    async def phone_access(request: Request, call_next):
-        """Another device gets in only with the secret link, and never to Settings (see autotft.lan)."""
-        if lan.is_local(request.client.host if request.client else None):
+    async def guard(request: Request, call_next):
+        """Who gets in: this computer; another device with the secret link, never to Settings; and no web
+        site, whether it borrows AutoTFT's address or posts a form to it (see autotft.lan)."""
+        client = request.client.host if request.client else None
+        if not lan.host_ok(request.headers.get("host"), client):
+            return PlainTextResponse("AutoTFT does not answer to this address: open http://127.0.0.1 with its port.", status_code=403)
+        if request.method not in ("GET", "HEAD") and not _same_origin(request):
+            return PlainTextResponse("This was sent by another site.", status_code=403)
+        if lan.is_local(client):
             return await call_next(request)
         if not (settings.lan_access and settings.lan_token):
             return PlainTextResponse("AutoTFT opens on this computer only.", status_code=403)
@@ -624,8 +647,6 @@ def create_app(
     @app.post("/me/refresh")
     async def refresh_me(request: Request):
         """The "Refresh my games" button: read your finished games now, in the background."""
-        if not _same_origin(request):
-            raise HTTPException(status_code=403, detail="Posted from another site")
         problem = my_games_refresh.start()
         if "application/json" in request.headers.get("accept", ""):
             status = my_games_refresh.status()
@@ -698,8 +719,6 @@ def create_app(
     @app.post("/favorites/{comp_id}")
     async def star_comp(request: Request, comp_id: str):
         """Star or unstar a comp, then go back to the page the star was on."""
-        if not _same_origin(request):
-            raise HTTPException(status_code=403, detail="Form posted from another site")
         toggle_favorite(settings.favorites_path, comp_id, (stats_or_none(request) or {}).get("comps", []))
         form = {k: v[0] for k, v in parse_qs((await request.body()).decode("utf-8")).items()}
         back = form.get("next") or "/"
@@ -758,8 +777,6 @@ def create_app(
 
     @app.post("/quiz")
     async def quiz_answer(request: Request):
-        if not _same_origin(request):
-            raise HTTPException(status_code=403, detail="Form posted from another site")
         form = {k: v[0] for k, v in parse_qs((await request.body()).decode("utf-8")).items()}
         _, all_questions = quiz_questions(request)
         question = next((x for x in all_questions if x["id"] == form.get("q")), None)
@@ -824,8 +841,6 @@ def create_app(
 
     @app.post("/openings")
     async def openings_answer(request: Request):
-        if not _same_origin(request):
-            raise HTTPException(status_code=403, detail="Form posted from another site")
         form = {k: v[0] for k, v in parse_qs((await request.body()).decode("utf-8")).items()}
         _, coach = opening_trainer(request)
         if coach:
@@ -928,8 +943,6 @@ def create_app(
 
     @app.post("/me/games/{match_id}/journal")
     async def save_journal(request: Request, match_id: str):
-        if not _same_origin(request):
-            raise HTTPException(status_code=403, detail="Form posted from another site")
         cache = load_cache(settings.my_matches_path)
         if match_id not in (cache.get("matches") or {}):
             raise HTTPException(status_code=404, detail="Game not found in My games")
@@ -938,8 +951,12 @@ def create_app(
         save_entry(settings.journal_path, match_id, {k: v[0] for k, v in fields.items()}, gamedata_or_none(), opening)
         return RedirectResponse(f"/me/games/{match_id}?saved=1#journal", status_code=303)
 
-    @app.get("/settings", response_class=HTMLResponse)
-    def settings_page(request: Request, saved: str | None = None, key: str | None = None) -> HTMLResponse:
+    def settings_view(
+        request: Request, *, saved: str | None = None, key_check: str | None = None, restored: str | None = None,
+        games: bool = False, errors: Sequence[str] = (), backup_error: str | None = None,
+        version_error: str | None = None, status_code: int = 200,
+    ) -> HTMLResponse:
+        saves = backup.backups(settings)
         return page(
             request,
             "settings.html",
@@ -948,16 +965,67 @@ def create_app(
                 "settings": settings,
                 "platforms": sorted(PLATFORM_TO_REGION),
                 "saved": saved,
-                "key_check": key,
-                "errors": [],
+                "key_check": key_check,
+                "errors": errors,
+                "backups": saves,
+                "backup_error": backup_error,
+                "restored": next((s for s in saves if s.name == restored), None),
+                "games_restored": games,
+                "installed": installed,
+                "releases_page": RELEASES_PAGE,
+                "version_error": version_error,
                 "page": "settings",
             },
+            status_code=status_code,
         )
+
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings_page(
+        request: Request, saved: str | None = None, key: str | None = None, restored: str | None = None, games: bool = False
+    ) -> HTMLResponse:
+        return settings_view(request, saved=saved, key_check=key, restored=restored, games=games)
+
+    @app.post("/settings/backup", response_class=HTMLResponse)
+    async def back_up_now(request: Request):
+        """Copy everything now: your files and the collected games."""
+        try:
+            await run_in_threadpool(backup.backup_data, settings, backup.BY_HAND)
+        except backup.BackupError as exc:
+            return settings_view(request, backup_error=f"{exc}.", status_code=500)
+        return RedirectResponse("/settings#backups", status_code=303)
+
+    @app.post("/settings/restore", response_class=HTMLResponse)
+    async def restore_backup(request: Request):
+        """Bring a backup back, after a copy of what is there now."""
+        form = {k: v[0] for k, v in parse_qs((await request.body()).decode("utf-8")).items()}
+        name, games = form.get("name") or "", form.get("database") == "on"
+        if games and current_status().get("state") == "running":
+            return settings_view(
+                request, backup_error="An update is running: bring the collected games back once it is done.", status_code=409
+            )
+        try:
+            await run_in_threadpool(backup.restore, settings, name, database=games)
+        except backup.BackupError as exc:
+            return settings_view(request, backup_error=f"{exc}.", status_code=409)
+        if games and updater is not None:
+            updater.trigger()  # the stats of the games brought back
+        done = {"restored": name, **({"games": 1} if games else {})}
+        return RedirectResponse(f"/settings?{urlencode(done)}#backups", status_code=303)
+
+    @app.post("/settings/previous-version", response_class=HTMLResponse)
+    async def use_previous_version(request: Request):
+        """Put the AutoTFT.exe used before this one back, then stop: the launcher starts it."""
+        if installed is None or installed.previous is None:
+            raise HTTPException(status_code=404, detail="The version before this one is not on this computer")
+        try:
+            before = await run_in_threadpool(installed.go_back)
+        except OSError as exc:
+            return settings_view(request, version_error=f"The version before could not be put back ({exc}).", status_code=500)
+        html = templates.get_template("restarting.html").render(request=request, before=before)
+        return HTMLResponse(html, background=BackgroundTask(request.app.state.stop))
 
     @app.post("/settings", response_class=HTMLResponse)
     async def save_settings(request: Request):
-        if not _same_origin(request):
-            raise HTTPException(status_code=403, detail="Form posted from another site")
         form = {k: v[0].strip() for k, v in parse_qs((await request.body()).decode("utf-8")).items()}
         errors = []
         api_key = form.get("api_key") or settings.api_key
@@ -977,20 +1045,7 @@ def create_app(
         if platform not in PLATFORM_TO_REGION:
             errors.append(f"Unknown server {platform!r}")
         if errors:
-            return page(
-                request,
-                "settings.html",
-                {
-                    "stats": stats_or_none(request),
-                    "settings": settings,
-                    "platforms": sorted(PLATFORM_TO_REGION),
-                    "saved": None,
-                    "key_check": None,
-                    "errors": errors,
-                    "page": "settings",
-                },
-                status_code=400,
-            )
+            return settings_view(request, errors=errors, status_code=400)
         refs = parse_reference_players(form.get("reference_players") or "")
         key_changed = bool(form.get("api_key"))
         save_dotenv(
@@ -1029,7 +1084,7 @@ def create_app(
 
     @app.get("/api/status")
     def api_status() -> JSONResponse:
-        return JSONResponse({**current_status(), "auto": updater is not None})
+        return JSONResponse({**current_status(), "auto": updater is not None, "build": build})
 
     @app.post("/api/update")
     def api_update() -> JSONResponse:
@@ -1041,8 +1096,6 @@ def create_app(
     @app.post("/api/hotfix")
     async def api_hotfix(request: Request) -> JSONResponse:
         """Start a new patch for a hotfix: now, or at ``at_ms`` (the day the stats point to)."""
-        if not _same_origin(request):
-            raise HTTPException(status_code=403, detail="Posted from another site")
         form = {k: v[0].strip() for k, v in parse_qs((await request.body()).decode("utf-8")).items()}
         gamedata = gamedata_or_none()
         if gamedata is None:
@@ -1057,10 +1110,8 @@ def create_app(
         return JSONResponse({"patch": patch.label, "started_at": patch.started_at.isoformat(timespec="seconds")})
 
     @app.post("/api/hotfix/undo")
-    async def api_undo_hotfix(request: Request) -> JSONResponse:
+    async def api_undo_hotfix() -> JSONResponse:
         """Take back a new patch started by mistake: its games go back to the patch before."""
-        if not _same_origin(request):
-            raise HTTPException(status_code=403, detail="Posted from another site")
         gamedata = gamedata_or_none()
         patch = None
         if gamedata is not None and settings.db_path.is_file():

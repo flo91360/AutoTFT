@@ -4,6 +4,10 @@ Off by default: AutoTFT listens on this computer only. Turned on in Settings, it
 local network too, and a device other than this computer must open the link shown in Settings
 once (it carries a random access code, then kept in a cookie). Without it, the page answers 401.
 The Settings page and the API key never open from another device.
+
+AutoTFT is opened by an address (127.0.0.1, 192.168.1.10) or as ``localhost``. A web site can make
+its own name point to this computer (DNS rebinding): its page would then read and change your data as
+if it were AutoTFT's own, so a request made under any other name is refused.
 """
 
 from __future__ import annotations
@@ -11,8 +15,12 @@ from __future__ import annotations
 import ipaddress
 import secrets
 import socket
+from urllib.parse import urlsplit
 
 COOKIE = "autotft_lan"
+# The web server's options. A device's address comes from its connection, never from a header such as
+# X-Forwarded-For: AutoTFT is behind no proxy, and any web page can send one.
+SERVER = {"proxy_headers": False, "log_level": "warning"}
 LOCAL_ONLY = ("/settings", "/api/update", "/api/hotfix")  # never from another device
 
 
@@ -28,6 +36,20 @@ def is_local(host: str | None) -> bool:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return host == "localhost"
+
+
+def host_ok(host: str | None, client: str | None) -> bool:
+    """Whether a request's ``Host`` is an address or ``localhost``, never the name of a site."""
+    if client == "testclient":  # the tests: no network connection can have this address
+        return True
+    try:
+        name = urlsplit(f"//{host or ''}").hostname
+        if name == "localhost":
+            return True
+        ipaddress.ip_address(name or "")
+    except ValueError:
+        return False
+    return True
 
 
 def token_ok(given: str | None, token: str | None) -> bool:

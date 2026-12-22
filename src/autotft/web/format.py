@@ -37,6 +37,11 @@ def number(value: int | float | None) -> str:
     return "–" if value is None else f"{value:,.0f}"
 
 
+def file_size(value: int) -> str:
+    """``61865984`` -> ``59 MB``."""
+    return f"{value / 1_048_576:.0f} MB" if value >= 1_048_576 else f"{max(value / 1024, 1):.0f} KB"
+
+
 def parse_time(value: str | None) -> datetime | None:
     if not value:
         return None
@@ -149,6 +154,7 @@ FILTERS = {
     "delta": delta,
     "margin": margin,
     "number": number,
+    "file_size": file_size,
     "when": when,
     "ago": ago,
     "until": until,

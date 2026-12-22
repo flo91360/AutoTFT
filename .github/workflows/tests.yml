@@ -1,9 +1,9 @@
 name: Tests
 
+# On main, "Windows app" runs them: nothing is published before they pass.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
