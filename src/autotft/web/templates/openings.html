@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import explain, item, opening_board, opening_fit, tier %}
+{% block title %}AutoTFT · Opening trainer{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Opening trainer</h1>
+    <p class="sub">A made-up opening at 2-1: which comp would you head for? A minute between two games. A missed one comes back
+    the next day, then 3 and 7 days later.</p>
+  </div>
+</header>
+
+{% call explain("How the answer is found") %}
+<p>AutoTFT makes the opening up: champions from the shop at level 3, four components, three augments of the same rarity. It never
+comes from a game. The answer comes from your tier list: the usual items these components already make, the champions of each
+comp's first boards and what they do there, an augment for its traits or its plan, then the comp's average place.</p>
+<p>Riot's data only has final boards, so no one can measure what an opening is worth: this is a rule of thumb. That is why an
+opening is only asked when one comp clearly stands out.</p>
+{% endcall %}
+
+{% if answers.asked %}<p class="muted small">{{ answers.asked }} opening{{ 's' if answers.asked != 1 }} played · {{ answers.right }} right
+{%- if answers.again %} · {{ answers.again | length }} missed, to see again{% endif %}</p>{% endif %}
+
+{% if last %}
+<section class="panel quiz-card">
+  <p class="notice {{ 'good' if last.right else 'bad' }}">{% if last.right %}<b>Right</b>: {{ fits[0].comp.name | game_text }}{% if last.given != fits[0].comp.id %} fits best, and your pick is as good{% endif %}.
+    {%- else %}<b>Not the best one here.</b> You picked {{ picked.comp.name | game_text }}; {{ fits[0].comp.name | game_text }} fits better.{% endif %}</p>
+  {{ opening_board(opening) }}
+  <h2 class="fit-title">The three comps that fit best</h2>
+  <div class="fits">
+    {% for f in fits %}{{ opening_fit(f, loop.index, picked=(f.comp.id == last.given)) }}{% endfor %}
+  </div>
+  {% if picked and picked.comp.id not in (fits | map(attribute='comp') | map(attribute='id') | list) %}
+  <h2 class="fit-title">Your pick</h2>
+  <div class="fits">{{ opening_fit(picked, picked_rank, picked=True) }}</div>
+  {% endif %}
+  <p class="picker-actions"><a class="btn primary" href="/openings">Next opening</a></p>
+</section>
+{% elif question %}
+<section class="panel quiz-card">
+  <p class="muted small">You are at 2-1, level 4 soon{% if question.again %} · <b>missed before</b>{% endif %}</p>
+  {{ opening_board(opening) }}
+  <h2 class="fit-title">Which comp do you head for?</h2>
+  <form method="post" action="/openings" class="quiz-choices opening-choices">
+    {% for c in choices %}
+    <button class="btn" type="submit" name="given" value="{{ c.id }}">
+      <span class="champ c{{ c.carry.cost or 0 }}"><span class="face" data-initials="{{ c.carry.name | initials }}">{% if c.carry.icon %}<img src="{{ c.carry.icon }}" alt="" onerror="this.remove()">{% endif %}</span></span>
+      <span>{{ c.name | game_text }}<small>{{ c.plan.summary if c.plan else '' }}</small></span>
+    </button>
+    {% endfor %}
+  </form>
+</section>
+{% else %}
+<section class="panel"><p class="muted">No opening to play yet: the trainer needs a tier list with a few comps.</p></section>
+{% endif %}
+{% endblock %}

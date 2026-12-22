@@ -248,6 +248,21 @@ comps they lead to, with each comp's tier: first the comps where a pick holds th
 early or is the carry, then those where it stays on the final board. It is a lookup in the same
 tier list, by champion, to prepare your openers before the game.
 
+### Opening trainer
+
+**Opening trainer** (`/openings`) trains the choice that starts every game. It makes up an
+opening as you may have it at 2-1 (five champions from the shop at level 3, four components,
+three augments of one rarity) and gives four comps to choose from; the answer shows the three
+comps that fit best and why: the usual items those components already make, the champions of
+each comp's first boards and what they do there, an augment for its traits or its plan, then its
+average place. Every comp of the tier list takes its turn, an opening is only asked when one
+comp clearly stands out, and a missed one comes back 1, 3 and 7 days later. Riot's data only has
+final boards, so nobody can measure what an opening is worth: it is a rule of thumb. It is made
+to train between games, and never reads one.
+
+After a finished game, its sheet takes the opening you had (in **Your notes on this game**) and
+shows the same reading next to the comp you played.
+
 ### Items guide
 
 The **Items** page lists, for each component, the comps that need it and the items the meta

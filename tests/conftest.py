@@ -13,6 +13,30 @@ from autotft.meta.boards import Board, parse_participant, patch_from_version
 from autotft.riot.client import RiotClient
 from autotft.riot.ratelimit import RateLimiter
 
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """A test never reaches a real site: only this computer, and the answers it makes up."""
+    send, send_async = httpx.HTTPTransport.handle_request, httpx.AsyncHTTPTransport.handle_async_request
+
+    def refused(request: httpx.Request) -> bool:
+        return request.url.host not in ("127.0.0.1", "localhost")
+
+    def handle(self, request):
+        if refused(request):
+            raise httpx.ConnectError(f"no network in tests ({request.url.host})", request=request)
+        return send(self, request)
+
+    async def handle_async(self, request):
+        if refused(request):
+            raise httpx.ConnectError(f"no network in tests ({request.url.host})", request=request)
+        return await send_async(self, request)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle_async)
+
+
 SET = 19
 VERSION = "Version 16.24.712.3453 (Dec 01 2026/12:00:00) [PUBLIC] <Releases/16.24>"
 
