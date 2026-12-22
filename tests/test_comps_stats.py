@@ -293,6 +293,29 @@ def test_one_team_is_one_comp_whoever_ends_with_the_items(gamedata):
     assert match_comp(one_team(1, "TFT19_Kayle", 1, 9), [comp], gamedata) is comp
 
 
+def test_a_small_group_joins_the_team_it_resembles(gamedata):
+    # Half the champions are other ones: far enough for a comp of its own with many games, not with a few.
+    def other_team(i: int) -> Board:
+        team = ("TFT19_Karthus", "TFT19_Mordekaiser", "TFT19_Yorick", "TFT19_Olaf", "TFT19_Kaisa", "TFT19_Akali", "TFT19_Jhin")
+        items = ("TFT_Item_InfinityEdge", "TFT_Item_GiantSlayer", "TFT_Item_GuinsoosRageblade")
+        units = tuple(Unit(u, 2, items if u == "TFT19_Kaisa" else ()) for u in team)
+        return Board(f"T{i}", f"R{i}", 1 + i % 3, 9, "16.24", (), units, (TraitState("TFT19_Sniper", 4, 2, 2, 2),))
+
+    many = [one_team(i, "TFT19_Karthus", 1 + i % 8, 8) for i in range(2500)]
+    comps, _ = cluster_boards([*many, *(other_team(i) for i in range(25))], gamedata)
+    assert [len(c.boards) for c in comps] == [2525]
+    comps, _ = cluster_boards([*many[:400], *(other_team(i) for i in range(100))], gamedata)
+    assert sorted(len(c.boards) for c in comps) == [100, 400]
+
+
+def test_the_carry_holds_the_damage_items(gamedata):
+    tank = Unit("TFT19_Seraphine", 2, ("TFT_Item_WarmogsArmor", "TFT_Item_BrambleVest", "TFT_Item_DragonsClaw"))
+    carry = Unit("TFT19_Kaisa", 2, ("TFT_Item_GuinsoosRageblade", "TFT_Item_GiantSlayer"))
+    board = Board("M", "P", 1, 8, "16.24", (), (tank, carry), ())
+    assert find_carry(board, gamedata) == "TFT19_Kaisa"  # though the tank costs more and holds more
+    assert find_carry(dataclasses.replace(board, units=(tank,)), gamedata) == "TFT19_Seraphine"
+
+
 def test_two_teams_sharing_a_carry_stay_apart(gamedata, boards):
     items = ("TFT_Item_RabadonsDeathcap", "TFT_Item_BlueBuff", "TFT_Item_JeweledGauntlet")
     other = tuple(Unit(u, 2, items if u == "TFT19_Karthus" else ()) for u in ("TFT19_Karthus", "TFT19_Kaisa", "TFT19_Evelynn"))

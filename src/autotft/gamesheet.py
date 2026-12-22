@@ -7,12 +7,13 @@ Post-game analysis only: the game is over and comes from TFT-MATCH-V1.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 from autotft.coach import participant_metrics
 from autotft.gamedata.models import GameData
 from autotft.meta.boards import Board, parse_participant
-from autotft.meta.comps import match_comp
+from autotft.meta.comps import carry_ids, closest_comp, find_carry, match_comp
 
 CORE_FREQUENCY = 0.6  # a comp unit on at least this share of its boards is one you are expected to field
 STAR_VALUE = {1: 1, 2: 3, 3: 9}  # copies of a unit behind each star level
@@ -106,32 +107,31 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
     board = parse_participant(raw, match_id=match_id, patch="")
     comps = stats.get("comps", [])
     comp = match_comp(board, comps, gamedata)
+    # Off-meta: the comp this board was closest to, and what it lacked to be it.
+    closest = closest_comp(board, comps, gamedata) if comp is None else None
     metrics = participant_metrics(raw, gamedata)
     mine = {u.character_id: u for u in board.units}
+    wanted = comp or closest
 
     missing, low_stars = [], []
-    if comp:
-        for unit in comp.get("units", []):
-            if unit.get("frequency", 0) < CORE_FREQUENCY:
-                continue
-            have = mine.get(unit["id"])
-            if have is None:
-                missing.append(unit["name"])
-            elif unit.get("stars") and have.stars < unit["stars"]:
-                low_stars.append(f"{unit['name']} {have.stars}★ (usually {unit['stars']}★)")
+    core = [u for u in (wanted or {}).get("units", []) if u.get("frequency", 0) >= CORE_FREQUENCY]
+    for unit in core:
+        have = mine.get(unit["id"])
+        if have is None:
+            missing.append(unit["name"])
+        elif comp and unit.get("stars") and have.stars < unit["stars"]:
+            low_stars.append(f"{unit['name']} {have.stars}★ (usually {unit['stars']}★)")
 
-    carry_items, meta_items, item_match = [], [], None
-    if comp and comp.get("carry"):
-        carry = comp["carry"]
-        meta_items = [i["name"] for i in carry.get("items", [])[:3]]
-        held = mine.get(carry["id"])
-        if held is not None:
-            carry_items = [_item(gamedata, i) for i in held.items]
-            item_match = len(set(carry_items) & set(meta_items))
+    # The carry is the unit that ended with the items; the comp's own when none has two.
+    carry_id = find_carry(board, gamedata) or next((c for c in carry_ids(comp or {}) if c in mine), None)
+    held = mine.get(carry_id)
+    carry_items = [
+        _item(gamedata, i) for i in (held.items if held else ()) if gamedata is None or gamedata.item_kind(i) != "component"
+    ]
+    fielded = any(c in mine for c in carry_ids(comp)) if comp and comp.get("carry") else True
 
     others = [p for p in participants if p.get("puuid") != puuid]
     table = lobby(participants, puuid, comps, gamedata)
-    carry_id = comp["carry"]["id"] if comp and comp.get("carry") else None
     contested = sum(1 for row in table if not row["me"] and carry_id in row["unit_ids"]) if carry_id else None
     same_comp = sum(1 for row in table if not row["me"] and comp and row["comp"] and row["comp"]["id"] == comp["id"])
     for row in table:
@@ -145,14 +145,25 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
     my_items = metrics["items"]
 
     gaps: list[tuple[float, str]] = []
-    if missing:
+    if closest:  # always first: the other gaps read better knowing what the board was close to
+        shared = [u["name"] for u in core if u["id"] in mine]
+        lacked = f"; it lacked {', '.join(missing)}" if missing else ""
+        gaps.append(
+            (math.inf, f"The board matches no meta comp. The closest is {closest['name']} "
+                       f"({len(shared)} of its {len(core)} usual units){lacked}.")
+        )
+    elif not comp:
+        gaps.append((math.inf, "The board matches no meta comp, and none is close."))
+    if comp and missing:
         gaps.append((len(missing) * 1.5, f"Missing from the comp's usual board: {', '.join(missing)}."))
     if low_stars:
         gaps.append((len(low_stars) * 1.2, f"Less upgraded than usual: {', '.join(low_stars)}."))
-    if item_match is not None and item_match < 2 and meta_items:
-        gaps.append(((2 - item_match) * 1.5, f"Your carry held {item_match} of its top 3 items ({', '.join(meta_items)})."))
-    elif comp and comp.get("carry") and item_match is None:
+    if not fielded:
         gaps.append((2.0, f"You did not field the comp's carry, {comp['carry']['name']}."))
+    elif not metrics["carry_full"]:
+        who = f"Your carry, {_name(gamedata, carry_id)}, held {len(carry_items)}" if carry_id else "No unit held three"
+        gaps.append((2.5, f"{who} finished item{'s' if not carry_id or len(carry_items) != 1 else ''}: "
+                          "a carry with three wins far more fights, whichever they are."))
     if level_gap is not None and level_gap <= -0.5:
         gaps.append((-level_gap * 2, f"Level {board.level}: {-level_gap:.1f} below the reference players who finish {board.placement}."))
     # The reference players out at the same round say more than one or two players of this lobby.
@@ -173,10 +184,8 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
         gaps.append((metrics["components"] * 0.8, f"{metrics['components']} unfinished components on the board."))
     if metrics["empty_slots"]:
         gaps.append((metrics["empty_slots"] * 1.5, f"{metrics['empty_slots']} empty slot{'s' if metrics['empty_slots'] > 1 else ''} at level {board.level}."))
-    if not comp:
-        gaps.append((1.0, "The board matches no meta comp."))
     if contested and contested >= 2 and board.placement > 4:
-        gaps.append((contested * 0.9, f"{contested} other players ended with {comp['carry']['name']}: a contested carry. "
+        gaps.append((contested * 0.9, f"{contested} other players ended with {_name(gamedata, carry_id)}: a contested carry. "
                                       "Look at the other boards by stage 3 and pivot when two players share yours."))
     gaps.sort(key=lambda g: -g[0])
 
@@ -189,13 +198,12 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
         "level": board.level,
         "last_round": raw.get("last_round"),
         "comp": {k: comp[k] for k in ("id", "name", "tier", "avg_placement")} if comp else None,
-        "units": _units(board, comp, gamedata),
+        "closest": {k: closest[k] for k in ("id", "name", "tier", "avg_placement")} if closest else None,
+        "units": _units(board, wanted, gamedata),
         "missing": missing,
         "low_stars": low_stars,
-        "carry": comp["carry"]["name"] if comp and comp.get("carry") else None,
+        "carry": _name(gamedata, carry_id) if carry_id else None,
         "carry_items": carry_items,
-        "meta_items": meta_items,
-        "item_match": item_match,
         "value": value,
         "peers": peers,
         "same_round": same_round,

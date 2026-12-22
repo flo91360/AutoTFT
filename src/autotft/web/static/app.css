@@ -576,10 +576,6 @@ td .bar-cell { display: flex; align-items: center; gap: 8px; }
 .games-table .wrap { white-space: normal; min-width: 180px; }
 .games-table .item-names { display: flex; flex-wrap: wrap; gap: 4px; }
 .games-table .item-names .chip { font-size: 12px; padding: 1px 7px; }
-.games-table .item-names .chip.hit { border-color: rgba(63, 185, 80, .45); background: var(--good-bg); }
-.match-score { font-weight: 700; font-size: 12px; padding: 1px 6px; border-radius: 4px; background: var(--panel-3); }
-.match-score.m3, .match-score.m2 { color: var(--good); }
-.match-score.m1, .match-score.m0 { color: var(--bad); }
 .gap-cell { display: flex; align-items: center; gap: 8px; }
 .gap-bar { position: relative; width: 90px; height: 6px; border-radius: 3px; background: var(--panel-3); }
 .gap-bar span { position: absolute; top: 0; bottom: 0; border-radius: 3px; }

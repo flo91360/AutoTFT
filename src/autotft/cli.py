@@ -10,6 +10,7 @@ import logging
 import sys
 import threading
 import webbrowser
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -30,7 +31,7 @@ from autotft.gamedata.unlocks import UNLOCKS, load_unlocks, merge_unlocks, parse
 from autotft.gamedata.models import GameData
 from autotft.sources import check_if_due
 from autotft.meta.infer import carry_inferred, enrich_gamedata
-from autotft.coach import COACH_TIER, baselines_from_store, round_baselines_from_store
+from autotft.coach import COACH_TIER, baselines, participant_metrics, read_participants, round_baselines_from_store
 from autotft.meta.duo import duo_stats
 from autotft.me import (
     MY_GAMES_LOCK,
@@ -38,7 +39,9 @@ from autotft.me import (
     RECENT_GAMES,
     RiotIdError,
     fetch_my_games,
+    game_row,
     latest_game_is_new,
+    level_reference,
     load_cache,
     rebuild_me,
     refresh_rank,
@@ -52,6 +55,7 @@ from autotft.meta.hotfix import detect_hotfix
 from autotft.meta.trends import attach_trends
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
 from autotft.notify import game_message, notify
+from autotft.peers import peer_profile, regular_players
 from autotft.planner import decode_team, encode_team
 from autotft.references import fetch_references, load_references
 from autotft.riot.client import RiotApiError, RiotClient
@@ -63,8 +67,8 @@ from autotft.updater import AutoUpdater, Repeater, read_status, write_status
 log = logging.getLogger("autotft")
 
 WATCH_EVERY_MINUTES = 3.0
-RAW_PATCHES_KEPT = 2
-MIN_COACH_GAMES = 100  # games of the chosen rank before the coach compares with them  # the current patch and the previous one keep their raw payloads
+RAW_PATCHES_KEPT = 2  # the current patch and the previous one keep their raw payloads
+MIN_COACH_GAMES = 100  # games of a rank before the coach compares with them
 RANK_RECHECKS = 3  # reads of the rank after a game: Riot's league data can lag behind the match
 
 
@@ -386,19 +390,27 @@ def mode_stats(settings: Settings, args: argparse.Namespace) -> int:
         bands = elo_bands(lobbies, match_ids, settings.min_tier)
         # The coach measures your games against the rank you aim for (Diamond+ by default), whatever
         # band the pages show; with too few such games, against Diamond+, then every game.
-        coach_tier = settings.coach_tier
-        coach_ids = {m for m in match_ids if at_or_above(lobbies.get(m), coach_tier)}
-        if len(coach_ids) < MIN_COACH_GAMES and coach_tier != COACH_TIER:
-            log.info("Only %d %s games: the coach compares with %s", len(coach_ids), band_label(coach_tier),
-                     band_label(COACH_TIER))
-            coach_tier = COACH_TIER
-            coach_ids = {m for m in match_ids if at_or_above(lobbies.get(m), coach_tier)}
-        coach_baseline = baselines_from_store(
-            store.conn, gamedata.set_number, queue_id, gamedata, patches, coach_ids or None
-        )
+        coach_ref, coach_ids = bands[-1]["label"], match_ids
+        for coach_tier in (settings.coach_tier, COACH_TIER):
+            ids = {m for m in match_ids if at_or_above(lobbies.get(m), coach_tier)}
+            if len(ids) >= MIN_COACH_GAMES:
+                coach_ref, coach_ids = band_label(coach_tier), ids
+                break
+        if coach_ref != band_label(settings.coach_tier):
+            log.info("Too few %s games (%s): the coach compares with %s", band_label(settings.coach_tier), label, coach_ref)
+        regulars = regular_players(boards, coach_ids)
+        peers: dict[str, list[tuple[str, dict]]] = defaultdict(list)  # their final boards, read like yours below
+
+        def reference_boards():
+            for match_id, raw in read_participants(store.conn, gamedata.set_number, queue_id, patches, coach_ids):
+                if raw.get("puuid") in regulars:
+                    peers[raw["puuid"]].append((match_id, raw))
+                yield participant_metrics(raw, gamedata)
+
+        coach_baseline = baselines(reference_boards())
         # The same players, by the round they went out at: comparisons at equal round.
         round_baseline = round_baselines_from_store(
-            store.conn, gamedata.set_number, queue_id, gamedata, patches, coach_ids or None
+            store.conn, gamedata.set_number, queue_id, gamedata, patches, coach_ids
         )
         # Trends: the previous patch's boards (not read by the stats) and Korea's, where comps
         # often rise first.
@@ -492,8 +504,15 @@ def mode_stats(settings: Settings, args: argparse.Namespace) -> int:
         stats["app_version"] = _code_version()
         stats["mode"] = settings.mode
         stats["coach_baseline"] = coach_baseline
+        if tier == default:  # the band My games reads
+            levels, comps = level_reference(stats), stats["comps"]
+            coach_baseline["players"] = peer_profile(
+                [[game_row(raw, m, comps, gamedata, levels, settings.mode) for m, raw in games] for games in peers.values()],
+                coach_baseline,
+                comps,
+            )
         stats["round_baseline"] = round_baseline
-        stats["coach_ref"] = band_label(coach_tier) if coach_ids else "all players"
+        stats["coach_ref"] = coach_ref
         stats["elo"] = band_index(bands, tier, default)
         # The early boards only depend on the game data: search them once, link them to each band's comps.
         if early is None:

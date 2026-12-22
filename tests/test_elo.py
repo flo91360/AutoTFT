@@ -75,6 +75,7 @@ def data_dir(tmp_path, monkeypatch, gamedata):
     for name in ("RIOT_API_KEY", "AUTOTFT_DATA_DIR", "AUTOTFT_PLATFORMS", "AUTOTFT_MIN_TIER"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr("autotft.meta.elo.MIN_BAND_MATCHES", 30)
+    monkeypatch.setattr("autotft.cli.MIN_COACH_GAMES", 60)
     data = tmp_path / "data"
     gamedata.save(data / "gamedata.json")
     return data
@@ -108,6 +109,7 @@ def test_stats_for_each_elo_band(data_dir):
     assert [b["tier"] for b in default["elo"]["bands"] if b["available"]] == ["DIAMOND", "GOLD"]
     # The coach always compares with the Diamond+ games.
     assert default["coach_baseline"]["1"]["boards"] == gold["coach_baseline"]["1"]["boards"] == 60
+    assert default["coach_ref"] == gold["coach_ref"] == "Diamond+"
     # The same early boards, each band's comps behind them.
     assert [b["size"] for b in gold["early"]["boards"]] == [b["size"] for b in default["early"]["boards"]]
     shown = {c["id"] for c in gold["comps"]}
