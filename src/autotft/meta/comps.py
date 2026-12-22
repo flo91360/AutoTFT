@@ -1,7 +1,7 @@
 """Group final boards into comps: one comp per team of champions.
 
-Boards are first grouped by *signature*: the carry (the unit holding the most items) and
-the main trait (the highest active non-unique trait). Frequent signatures become groups;
+Boards are first grouped by *signature*: the carry (the unit holding the most damage items)
+and the main trait (the highest active non-unique trait). Frequent signatures become groups;
 every other board joins the group whose unit profile it matches best, or stays
 unclassified.
 
@@ -40,6 +40,10 @@ class ClusterOptions:
     # Groups at least this alike are one team. Checked against public averages of millions of
     # boards: higher leaves teams split by how long the game lasted, lower mixes real comps.
     team_similarity: float = 0.5
+    # A group of less than this share of the boards is a comp only when it looks like no bigger team:
+    # its few games are mostly the ones where a team found a late carry.
+    small_share: float = 0.012
+    small_similarity: float = 0.4
     iterations: int = 2
 
 
@@ -75,12 +79,27 @@ def core_units(board: Board, gamedata: GameData | None) -> list[Unit]:
     return [u for u in playable_units(board, gamedata) if not is_capstone(u.character_id, gamedata)]
 
 
+def damage_items(unit: Unit, gamedata: GameData | None) -> int:
+    """The unit's completed items that are not tank items."""
+    if gamedata is None:
+        return len(unit.items)
+    return sum(
+        1
+        for item in unit.items
+        if gamedata.item_kind(item) not in ("component", "emblem") and not gamedata.is_tank_item(item)
+    )
+
+
 def find_carry(board: Board, gamedata: GameData | None) -> str | None:
+    """The unit the board's damage items went to. A full tank only carries a board without any."""
     candidates = [u for u in core_units(board, gamedata) if item_count(u, gamedata) >= 2]
     if not candidates:
         return None
     cost = (lambda u: gamedata.champion_cost(u.character_id)) if gamedata else (lambda u: 0)
-    best = min(candidates, key=lambda u: (-item_count(u, gamedata), -cost(u), -u.stars, u.character_id))
+    best = min(
+        candidates,
+        key=lambda u: (-damage_items(u, gamedata), -item_count(u, gamedata), -cost(u), -u.stars, u.character_id),
+    )
     return best.character_id
 
 
@@ -147,6 +166,16 @@ def match_comp(
     return best
 
 
+def closest_comp(board: Board, comps: Sequence[dict], gamedata: GameData | None) -> dict | None:
+    """The comp sharing the most with an off-meta board, however far it is; ``None`` when no comp
+    has two of its units."""
+    units = {u.character_id for u in core_units(board, gamedata)}
+    shared = [c for c in comps if len(units & {u["id"] for u in c.get("units", [])}) >= 2]
+    return max(
+        shared, key=lambda c: weighted_jaccard(units, {u["id"]: u["frequency"] for u in c["units"]}), default=None
+    )
+
+
 def profile_similarity(a: dict[str, float], b: dict[str, float]) -> float:
     keys = set(a) | set(b)
     upper = sum(max(a.get(k, 0.0), b.get(k, 0.0)) for k in keys)
@@ -154,18 +183,22 @@ def profile_similarity(a: dict[str, float], b: dict[str, float]) -> float:
 
 
 def merge_teams(
-    groups: Sequence[list[Board]], gamedata: GameData | None, similarity: float
+    groups: Sequence[list[Board]], gamedata: GameData | None, options: ClusterOptions = ClusterOptions()
 ) -> list[list[Board]]:
     """Put together the groups of boards that field the same team, the closest two first, until
-    no two groups are at least ``similarity`` alike."""
+    no two groups are alike enough (``team_similarity``, or ``small_similarity`` for a small one)."""
     teams = [list(group) for group in groups]
     profiles = [unit_frequencies(team, gamedata, core_only=True) for team in teams]
+    small = options.small_share * sum(map(len, teams))
     alive = list(range(len(teams)))
     alike = {(i, j): profile_similarity(profiles[i], profiles[j]) for i in alive for j in alive if i < j}
-    while alike:
-        i, j = max(alike, key=lambda pair: (alike[pair], -pair[0], -pair[1]))
-        if alike[i, j] < similarity:
-            break
+
+    def same_team(pair: tuple[int, int]) -> bool:
+        few = min(len(teams[k]) for k in pair) < small
+        return alike[pair] >= (options.small_similarity if few else options.team_similarity)
+
+    while pairs := [pair for pair in alike if same_team(pair)]:
+        i, j = max(pairs, key=lambda pair: (alike[pair], -pair[0], -pair[1]))
         teams[i].extend(teams[j])
         alive.remove(j)
         alike = {pair: score for pair, score in alike.items() if j not in pair}
@@ -247,7 +280,7 @@ def cluster_boards(
     used_ids: set[str] = set()
     signature_of = {id(board): sig for board, sig in zip(boards, signatures)}
     ordered = sorted(groups.values(), key=len, reverse=True)
-    for members_list in sorted(merge_teams(ordered, gamedata, options.team_similarity), key=len, reverse=True):
+    for members_list in sorted(merge_teams(ordered, gamedata, options), key=len, reverse=True):
         # The team is named after its usual carry and trait: what most of its games end with.
         ends = [signature_of[id(board)] for board in members_list]
         carry, trait = most_common(e[0] for e in ends), most_common(e[1] for e in ends)

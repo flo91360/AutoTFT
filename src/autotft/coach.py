@@ -4,6 +4,11 @@ Each of your finished games is measured the same way as the Diamond+ games AutoT
 collects: gold left, round reached, board filled, items finished, units upgraded.
 Comparing them at the same placement points at habits, not luck: a bottom-4 finish with
 30 gold left is a different problem from one with a full board and no items.
+
+Two rules keep the tips few and true. A tip shows only when fewer than 1 in 10 Diamond+
+players would get it (``peers.py`` reads their games exactly like yours): a habit good
+players share is not what costs you places. And the tips come in the order of how much
+each habit goes with the place, measured on the same players' other games.
 """
 
 from __future__ import annotations
@@ -13,14 +18,18 @@ import math
 import statistics
 import zlib
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 
 from autotft.gamedata.models import GameData
 
 METRICS = (
     "gold_left", "last_round", "empty_slots", "items", "components", "upgraded", "level", "big_twostars",
+    "carry_full",
 )  # Set 19's match data has damage and eliminations at 0 for everyone: they are not compared
+CARRY_ITEMS = 3  # finished items a carry can hold
 MIN_GAMES = 5  # your games before any tip
+MIN_TIP_GAMES = 5  # games a tip must rest on before it shows
 COACH_TIER = "DIAMOND"  # your games are measured against the games of this rank and above
 MAX_TIPS = 6
 
@@ -32,6 +41,17 @@ def _cost(unit: dict, gamedata: GameData | None) -> int:
     if gamedata is not None:
         return gamedata.champion_cost(unit["character_id"]) or 0
     return RARITY_COST.get(int(unit.get("rarity") or 0), 1)
+
+
+def _carry_full(units: Sequence[dict], gamedata: GameData | None) -> bool:
+    """Whether a unit holds three finished items that are not tank items: a carry with its slots full."""
+
+    def counts(item: str) -> bool:
+        if gamedata is None:
+            return "Component" not in item
+        return gamedata.item_kind(item) != "component" and not gamedata.is_tank_item(item)
+
+    return any(sum(counts(item) for item in unit.get("itemNames") or []) >= CARRY_ITEMS for unit in units)
 
 
 def participant_metrics(raw: dict, gamedata: GameData | None) -> dict:
@@ -63,6 +83,7 @@ def participant_metrics(raw: dict, gamedata: GameData | None) -> dict:
         "damage": int(raw.get("total_damage_to_players") or 0),
         "eliminated": int(raw.get("players_eliminated") or 0),
         "big_twostars": len(big),
+        "carry_full": int(_carry_full(units, gamedata)),
     }
 
 
@@ -84,31 +105,27 @@ def baselines(participants: Iterable[dict]) -> dict:
     return out
 
 
-def baselines_from_store(
+def read_participants(
     conn,
     set_number: int,
     queue_id: int,
-    gamedata: GameData | None,
     patches: Sequence[str],
     match_ids: Collection[str] | None = None,
-) -> dict:
-    """Baselines over the raw matches kept for these patches (only ``match_ids`` when given)."""
+) -> Iterator[tuple[str, dict]]:
+    """``(match_id, participant)`` of the raw matches kept for these patches (only ``match_ids``
+    when given), as Riot sent them."""
     marks = ",".join("?" * len(patches)) or "''"
     rows = conn.execute(
         "SELECT r.match_id, r.data FROM raw_matches r JOIN matches m ON m.match_id = r.match_id "
         f"WHERE m.kept = 1 AND m.set_number = ? AND m.queue_id = ? AND m.patch IN ({marks})",
         [set_number, queue_id, *patches],
     )
-
-    def participants():
-        for match_id, blob in rows:
-            if match_ids is not None and match_id not in match_ids:
-                continue
-            match = json.loads(zlib.decompress(blob))
-            for raw in (match.get("info") or {}).get("participants") or []:
-                yield participant_metrics(raw, gamedata)
-
-    return baselines(participants())
+    for match_id, blob in rows:
+        if match_ids is not None and match_id not in match_ids:
+            continue
+        match = json.loads(zlib.decompress(blob))
+        for raw in (match.get("info") or {}).get("participants") or []:
+            yield match_id, raw
 
 
 MIN_ROUND_BOARDS = 20  # boards out at one round before it gets a baseline
@@ -179,16 +196,17 @@ def _focus(metric: str, op: str, target: float, label: str, *, scope: str = "all
 
 def game_value(game: dict, metric: str) -> float | None:
     """A game's value for a focus metric: from its row on My games, or its end-of-game metrics."""
-    if metric in ("item_match", "level_delta", "placement"):
+    if metric in ("level_delta", "placement"):
         return game.get(metric)
     if metric == "meta_comp":
         return 1 if game.get("comp") else 0
-    if metric == "top_comp":
-        return 1 if (game.get("comp") or {}).get("tier") in ("S", "A") else 0
     return (game.get("metrics") or {}).get(metric)
 
 
-BINARY_METRICS = {"meta_comp": "End the game on a meta comp", "top_comp": "Play an S or A comp"}
+BINARY_METRICS = {
+    "meta_comp": "End the game on a meta comp",
+    "carry_full": "End with three finished items on your carry",
+}
 
 
 def _goal(focus: dict) -> str:
@@ -225,21 +243,62 @@ def next_game_focus(tips: Sequence[dict], games: Sequence[dict], *, track: int =
         "checked": len(checked),
     }
 
-def _diffs(games: Sequence[dict], base: dict, metric: str) -> list[float]:
-    """Per game: your value minus the Diamond+ average at the same placement."""
-    return [
-        g["metrics"][metric] - base[str(g["placement"])][metric]
-        for g in games
-        if str(g["placement"]) in base and base[str(g["placement"])].get(metric) is not None
-    ]
+
+# -- the habits compared with the reference players ---------------------------------
+@dataclass(frozen=True)
+class Habit:
+    """A number of the final board (``key``, one of METRICS) compared at the same place."""
+
+    key: str
+    worse: int  # 1: more is worse; -1: less is worse
+    bottom: bool = False  # only read in the games outside the top 4
 
 
-def _gap(games: Sequence[dict], base: dict, metric: str) -> float | None:
-    """Your average minus the Diamond+ average at the same placements."""
-    return _mean(_diffs(games, base, metric))
+HABITS = (
+    Habit("gold_left", 1, bottom=True),
+    Habit("carry_full", -1),
+    Habit("components", 1),
+    Habit("big_twostars", -1),
+    Habit("items", -1),
+    Habit("level", -1),
+    Habit("upgraded", -1),
+    Habit("last_round", -1, bottom=True),
+    Habit("empty_slots", 1),
+)
+# The order the tips show in: how well each habit, read on half of a player's games, tells the
+# average place of the other half (190 players over 2,572 ranked games, December 2026: from 0.14 for
+# the gold left to 0.08 for the level, nothing measurable for the last three habits). A comp that
+# goes badly and the 7th and 8th places come last: they are results, not habits.
+TIP_ORDER = (
+    "gold_left", "carry_full", "components", "off_meta", "big_twostars", "items", "level",
+    "upgraded", "last_round", "empty_slots", "comp", "last_places",
+)
+# Until enough reference players are known (see peers.py): the gap that 1 in 10 Diamond+ players
+# goes beyond, and the usual share of off-meta games, from the same games.
+DEFAULT_CUTS = {
+    "gold_left": 7.5, "carry_full": -0.04, "components": 0.2, "big_twostars": -0.71, "items": -0.7, "level": -0.24,
+    "upgraded": -0.08, "last_round": -1.05, "empty_slots": 0.05, "off_meta": 0.3,
+}
+DEFAULT_USUAL = {"off_meta": 0.12}
 
 
-MIN_TIP_GAMES = 5  # games a tip must rest on before it shows
+@dataclass(frozen=True)
+class Reading:
+    """One habit over a player's games: the average gap with the reference players at the same
+    places, the player's own average, and the 95% margin of the gap."""
+
+    gap: float
+    mine: float
+    games: int
+    margin: float
+
+    @property
+    def theirs(self) -> float:
+        return self.mine - self.gap
+
+    @property
+    def sure(self) -> bool:
+        return self.games >= MIN_TIP_GAMES and abs(self.gap) > self.margin
 
 
 def _margin(values: Sequence[float]) -> float:
@@ -249,11 +308,33 @@ def _margin(values: Sequence[float]) -> float:
     return 1.96 * statistics.pstdev(values) / math.sqrt(len(values))
 
 
+def read_habit(games: Sequence[dict], base: Mapping[str, dict], habit: Habit) -> Reading | None:
+    mine, gaps = [], []
+    for game in games:
+        theirs = (base.get(str(game["placement"])) or {}).get(habit.key)
+        value = game["metrics"].get(habit.key)
+        if theirs is None or value is None or (habit.bottom and game["placement"] <= 4):
+            continue
+        mine.append(value)
+        gaps.append(value - theirs)
+    if not gaps:
+        return None
+    return Reading(statistics.fmean(gaps), statistics.fmean(mine), len(gaps), _margin(gaps))
+
+
+def _beyond(value: float, cut: float, worse: int) -> bool:
+    """Whether ``value`` is on the bad side of 0 and further than ``cut``."""
+    return value * worse > max(cut * worse, 0.0) + 1e-6
+
+
+def off_meta_share(games: Sequence[dict]) -> float:
+    return sum(not g.get("comp") for g in games) / len(games)
+
+
 def _rate_sure(k: int, n: int, expected: float) -> bool:
-    """Whether k out of n is surely above ``expected`` (one-sided, 95%)."""
-    if not n:
-        return False
-    return (k / n - expected) / math.sqrt(expected * (1 - expected) / n) > 1.645
+    """Whether k games out of n are too many for luck at a rate of ``expected`` (less than 1 chance
+    in 20)."""
+    return sum(math.comb(n, i) * expected**i * (1 - expected) ** (n - i) for i in range(k, n + 1)) < 0.05
 
 
 def _round_label(last_round: float) -> str:
@@ -265,6 +346,121 @@ def _round_label(last_round: float) -> str:
     return f"{stage + 2}-{rnd + 1}"
 
 
+Advice = tuple[str, str, str, dict]  # title, evidence, advice, the number to watch next game
+
+
+def _top4(base: Mapping[str, dict], metric: str) -> float:
+    return (base.get("top4") or {}).get(metric) or 0.0
+
+
+def _gold_left(r: Reading, base: Mapping[str, dict], ref: str) -> Advice:
+    return (
+        "You die with gold in the bank",
+        f"In your {r.games} bottom-4 games you were knocked out with {r.mine:.0f} gold on average; "
+        f"{ref} players at the same places keep {r.theirs:.0f}.",
+        "Gold is worth nothing once you are out. Below 40 HP, stop saving: level or roll until the board "
+        "is strong enough to win fights, and roll down fully when one more loss can kill you.",
+        _focus("gold_left", "<=", round(r.theirs) + 5, "Gold left when you go out", scope="bottom"),
+    )
+
+
+def _full_carry(r: Reading, base: Mapping[str, dict], ref: str) -> Advice:
+    return (
+        "Your carry ends without its three items",
+        f"One of your units held three finished damage items in {r.mine:.0%} of your games; {ref} players at "
+        f"the same places: {r.theirs:.0%}.",
+        "Which three matters much less than having three. Finish items as soon as you have the components, "
+        "stack them on one unit, and move them to your final carry when it comes.",
+        _focus("carry_full", ">=", 1, "Three finished items on your carry"),
+    )
+
+
+def _components(r: Reading, base: Mapping[str, dict], ref: str) -> Advice:
+    return (
+        "You hold components instead of finishing items",
+        f"You end with {r.mine:.1f} unfinished components on average; {ref} players at the same places: "
+        f"{r.theirs:.1f}.",
+        "A finished item wins more fights than two components on the bench. Slam the best item your "
+        "components make for a unit you will keep, and check the Items page for what your comp wants.",
+        _focus("components", "<=", 1, "Unfinished components at the end"),
+    )
+
+
+def _level(r: Reading, base: Mapping[str, dict], ref: str) -> Advice:
+    return (
+        "You level too late",
+        f"You end {-r.gap:.1f} level below {ref} players at the same places.",
+        "Level to 8 at 4-1 (4-2 at the latest) unless you play a reroll comp, and to 9 when the comp "
+        "needs a 5-cost carry. Keep 50 gold from stage 3 so you level without breaking your economy.",
+        _focus("level_delta", ">=", 0, f"Final level against {ref} at your place"),
+    )
+
+
+def _big_twostars(r: Reading, base: Mapping[str, dict], ref: str) -> Advice:
+    return (
+        "Your late board lacks 2-star 4- and 5-costs",
+        f"You end with {-r.gap:.1f} fewer 4- and 5-cost units at 2 stars than {ref} players at the same places.",
+        "From level 8, roll for the 4-costs of your comp and keep their copies; a 2-star 4-cost carry wins "
+        "more late fights than a wider board of 1-stars.",
+        _focus("big_twostars", ">=", max(1, round(_top4(base, "big_twostars"))), "2-star 4- and 5-costs at the end"),
+    )
+
+
+def _items(r: Reading, base: Mapping[str, dict], ref: str) -> Advice:
+    return (
+        "You finish games with fewer items",
+        f"You end with {-r.gap:.1f} completed items fewer than {ref} players at the same places.",
+        "Pick up the item orbs and carousel items, take item augments when your board is weak, and "
+        "put the items on units you will keep so they are never stuck on the bench.",
+        _focus("items", ">=", max(1, round(_top4(base, "items"))), "Completed items at the end"),
+    )
+
+
+def _upgraded(r: Reading, base: Mapping[str, dict], ref: str) -> Advice:
+    return (
+        "Your units are less upgraded",
+        f"{r.mine:.0%} of your units are 2-star or better; {ref} players at the same places: {r.theirs:.0%}.",
+        "Before you level, buy the pairs you already hold. A 2-star carry beats one more 1-star unit. "
+        "When you roll, stop at the gold you need to keep levelling on time.",
+        _focus("upgraded", ">=", round(_top4(base, "upgraded") or 0.5, 2), "Share of 2-star units or better"),
+    )
+
+
+def _last_round(r: Reading, base: Mapping[str, dict], ref: str) -> Advice:
+    return (
+        "You go out early when the game goes wrong",
+        f"In your bottom-4 games you are out around round {_round_label(r.mine)}, {-r.gap:.0f} rounds before "
+        f"{ref} players at the same places.",
+        "Stabilize sooner: from stage 3 put your strongest units on the board, even if they are not your "
+        "final comp, and slam items instead of holding components. Lose streaks are fine before 3-2, "
+        "not after.",
+        _focus("last_round", ">=", round(r.theirs), "Round you go out at", scope="bottom"),
+    )
+
+
+def _empty_slots(r: Reading, base: Mapping[str, dict], ref: str) -> Advice:
+    return (
+        "Your board has empty slots",
+        f"You end games with {r.mine:.1f} empty slots on average; {ref} players at the same places: {r.theirs:.1f}.",
+        "Every level is one more unit. Fill each slot, even with a 1-star unit that only adds a trait or a "
+        "body to tank: an empty hex never helps a fight. Check the board after every level up.",
+        _focus("empty_slots", "<=", 0, "Empty slots at the end"),
+    )
+
+
+ADVICE: dict[str, Callable[[Reading, Mapping[str, dict], str], Advice]] = {
+    "gold_left": _gold_left,
+    "carry_full": _full_carry,
+    "components": _components,
+    "level": _level,
+    "big_twostars": _big_twostars,
+    "items": _items,
+    "upgraded": _upgraded,
+    "last_round": _last_round,
+    "empty_slots": _empty_slots,
+}
+
+
 def coach_tips(
     games: Sequence[dict],
     base: dict | None,
@@ -273,258 +469,115 @@ def coach_tips(
     ref: str = "Diamond+",
     held_back: list[str] | None = None,
 ) -> list[dict]:
-    """The habits that cost you the most, worst first. Each tip: title, evidence, advice, weight,
-    and the number of games it rests on. Tips not sure yet go to ``held_back`` (their titles)."""
+    """The habits to change, the ones most linked with the place first. Each tip: key, title,
+    evidence, advice, and the number of games it rests on. Tips not sure yet go to ``held_back``
+    (their titles)."""
     if len(games) < MIN_GAMES or not base:
         return []
-    tips: list[dict] = []
-    bottom = [g for g in games if g["placement"] > 4]
+    players = base.get("players") or {}
+    cuts = {**DEFAULT_CUTS, **(players.get("cuts") or {})}
+    usual = {**DEFAULT_USUAL, **(players.get("usual") or {})}
+    common = set(players.get("too_common") or ())
     n = len(games)
+    tips: list[dict] = []
+    held: list[str] = []
 
-    def add(
-        weight: float,
-        title: str,
-        evidence: str,
-        advice: str,
-        focus: dict | None = None,
-        *,
-        games: int,
-        values: Sequence[float] | None = None,
-        sure: bool | None = None,
-    ) -> None:
-        """A tip shows only when it rests on MIN_TIP_GAMES games and the gap is sure: the 95%
-        margin of the per-game gaps (``values``) does not reach 0, or ``sure`` for rates."""
-        margin = _margin(values) if values is not None else None
-        if values is not None:
-            sure = abs(statistics.fmean(values)) > margin if values else False
-        if games < MIN_TIP_GAMES or sure is False:
+    def add(key: str, title: str, evidence: str, advice: str, focus: dict | None = None, *,
+            games: int, sure: bool, margin: float | None = None) -> None:
+        if key in common:  # most reference players would get it: it says nothing about you
+            return
+        if not sure or games < MIN_TIP_GAMES:
             held.append(title)
             return
-        tip = {"weight": round(weight, 2), "title": title, "evidence": evidence, "advice": advice, "games": games}
+        tip = {"key": key, "title": title, "evidence": evidence, "advice": advice, "games": games}
         if margin is not None and math.isfinite(margin):
             tip["margin"] = round(margin, 2)
         if focus:
             tip["focus"] = focus
         tips.append(tip)
 
-    held: list[str] = []
+    # 1. Habits of the final board, each one worse than 9 in 10 reference players.
+    for habit in HABITS:
+        reading = read_habit(games, base, habit)
+        if reading is None or not _beyond(reading.gap, cuts[habit.key], habit.worse):
+            continue
+        title, evidence, advice, focus = ADVICE[habit.key](reading, base, ref)
+        add(habit.key, title, evidence, advice, focus, games=reading.games, sure=reading.sure, margin=reading.margin)
 
-    # 1. Dying rich.
-    if bottom:
-        gold_bottom = _mean(g["metrics"]["gold_left"] for g in bottom)
-        base_bottom = _mean(base[str(p)]["gold_left"] for p in range(5, 9) if str(p) in base)
-        if gold_bottom is not None and base_bottom is not None and gold_bottom - base_bottom >= 8:
-            add(
-                (gold_bottom - base_bottom) / 10 * len(bottom) / n * 4,
-                "You die with gold in the bank",
-                f"In your {len(bottom)} bottom-4 games you were knocked out with {gold_bottom:.0f} gold on average; "
-                f"{ref} players who finish 5th-8th keep {base_bottom:.0f}.",
-                "Gold is worth nothing once you are out. Below 40 HP, stop saving: level or roll until the board "
-                "is strong enough to win fights, and roll down fully when one more loss can kill you.",
-                _focus("gold_left", "<=", round(base_bottom) + 5, "Gold left when you go out", scope="bottom"),
-                games=len(bottom),
-                values=_diffs(bottom, base, "gold_left"),
-            )
-
-    # 2. Going out early.
-    if bottom:
-        gap = _gap(bottom, base, "last_round")
-        if gap is not None and gap <= -2:
-            mine = _mean(g["metrics"]["last_round"] for g in bottom)
-            add(
-                -gap / 3 * len(bottom) / n * 4,
-                "You go out early when the game goes wrong",
-                f"In your bottom-4 games you are out around round {_round_label(mine)}, {-gap:.0f} rounds before "
-                f"{ref} players at the same places.",
-                "Stabilize sooner: from stage 3 put your strongest units on the board, even if they are not your "
-                "final comp, and slam items instead of holding components. Lose streaks are fine before 3-2, "
-                "not after.",
-                _focus("last_round", ">=", round(mine - gap), "Round you go out at", scope="bottom"),
-                games=len(bottom),
-                values=_diffs(bottom, base, "last_round"),
-            )
-
-    # 3. Empty slots.
-    empty = _mean(g["metrics"]["empty_slots"] for g in games)
-    if empty is not None and empty >= 0.4:
+    # 2. The comps you play. Boards of your own that do as well as the meta's need no advice.
+    on_meta = [g["placement"] for g in games if g.get("comp")]
+    own = [g["placement"] for g in games if not g.get("comp")]
+    if own and _beyond(len(own) / n, cuts["off_meta"], 1) and (
+        not on_meta or statistics.fmean(own) > statistics.fmean(on_meta)
+    ):
+        against = f", against {statistics.fmean(on_meta):.2f} on meta comps" if on_meta else ""
         add(
-            empty * 2.5,
-            "Your board has empty slots",
-            f"You end games with {empty:.1f} empty slot{'s' if empty >= 1.5 else ''} on average "
-            f"({ref} top 4: {base['top4']['empty_slots'] or 0:.1f}).",
-            "Every level is one more unit. Fill each slot, even with a 1-star unit that only adds a trait or a "
-            "body to tank: an empty hex never helps a fight. Check the board after every level up.",
-            _focus("empty_slots", "<=", 0, "Empty slots at the end"),
-            games=n,
-            values=[g["metrics"]["empty_slots"] for g in games],
-        )
-
-    # 4. Unfinished items.
-    components = _gap(games, base, "components")
-    if components is not None and components >= 0.7:
-        add(
-            components * 2,
-            "You hold components instead of finishing items",
-            f"You end with {components:.1f} more unfinished components than {ref} players at the same places.",
-            "A finished item wins more fights than two components on the bench. Slam the best item your "
-            "components make for a unit you will keep, and check the Items page for what your comp wants.",
-            _focus("components", "<=", 1, "Unfinished components at the end"),
-            games=n,
-            values=_diffs(games, base, "components"),
-        )
-
-    # 5. Fewer items.
-    items = _gap(games, base, "items")
-    if items is not None and items <= -1.0:
-        add(
-            -items * 1.5,
-            "You finish games with fewer items",
-            f"You end with {-items:.1f} completed items fewer than {ref} players at the same places.",
-            "Pick up the item orbs and carousel items, take item augments when your board is weak, and "
-            "put the items on units you will keep so they are never stuck on the bench.",
-            _focus("items", ">=", max(1, round(base["top4"]["items"] or 0)), "Completed items at the end"),
-            games=n,
-            values=_diffs(games, base, "items"),
-        )
-
-    # 5b. The carry's items.
-    matches = [g["item_match"] for g in games if g.get("item_match") is not None]
-    if len(matches) >= 3 and _mean(matches) < 1.8:
-        add(
-            (1.8 - _mean(matches)) * 3 + 0.5,
-            "Your carry does not get the meta's items",
-            f"Your carry held {_mean(matches):.1f} of its comp's top 3 items on average, over {len(matches)} games.",
-            "Before the game, look up your comp's carry items on its sheet or the Items page, and hold the "
-            "components for them. Build the other items for the tank or the second carry.",
-            _focus("item_match", ">=", 2, "Meta top-3 items on your carry"),
-            games=len(matches),
-            values=[m - 3 for m in matches],
-        )
-
-    # 6. Upgrades.
-    upgraded = _gap(games, base, "upgraded")
-    if upgraded is not None and upgraded <= -0.1:
-        add(
-            -upgraded * 12,
-            "Your units are less upgraded",
-            f"{-upgraded * 100:.0f}% fewer of your units are 2-star or better than {ref} players at the same places.",
-            "Before you level, buy the pairs you already hold. A 2-star carry beats one more 1-star unit. "
-            "When you roll, stop at the gold you need to keep levelling on time.",
-            _focus("upgraded", ">=", round(base["top4"]["upgraded"] or 0.5, 2), "Share of 2-star units or better"),
-            games=n,
-            values=_diffs(games, base, "upgraded"),
-        )
-
-    # 7. Level (from the comp report's level delta).
-    levels = [g["level_delta"] for g in games if g.get("level_delta") is not None]
-    if levels and _mean(levels) <= -0.3:
-        add(
-            -_mean(levels) * 4,
-            "You level too late",
-            f"You end {-_mean(levels):.1f} level below {ref} players at the same places.",
-            "Level to 8 at 4-1 (4-2 at the latest) unless you play a reroll comp, and to 9 when the comp "
-            "needs a 5-cost carry. Keep 50 gold from stage 3 so you level without breaking your economy.",
-            _focus("level_delta", ">=", 0, f"Final level against {ref} at your place"),
-            games=len(levels),
-            values=levels,
-        )
-
-    # 8. Comp choice.
-    off = [g for g in games if not g.get("comp")]
-    if len(off) / n >= 0.25:
-        add(
-            len(off) / n * 6,
+            "off_meta",
             "You play off-meta boards",
-            f"{len(off)} of your {n} games ended on a board that matches no meta comp.",
+            f"{len(own)} of your {n} games ended on a board that matches no meta comp (average "
+            f"{statistics.fmean(own):.2f}{against}).",
             "Pick a meta comp that fits your first items and units by stage 3 and commit to it. "
             "Start with the comps under 'Learn these first' on the Comps page.",
             _focus("meta_comp", ">=", 1, "Games ended on a meta comp"),
             games=n,
-            sure=True,
-        )
-    low_tier = [g for g in games if g.get("comp") and g["comp"]["tier"] in ("C", "D")]
-    overall = _mean(g["placement"] for g in games)
-    low_avg = _mean(g["placement"] for g in low_tier)
-    if len(low_tier) >= 3 and len(low_tier) / n >= 0.3 and low_avg is not None and low_avg > overall:
-        add(
-            len(low_tier) / n * 5,
-            "You play weaker comps",
-            f"{len(low_tier)} of your games were on C or D tier comps, where you average {low_avg:.2f} "
-            f"against {overall:.2f} overall.",
-            "S and A comps forgive mistakes; C and D comps need a perfect game. Keep the low tiers for when "
-            "the game hands you their exact units.",
-            _focus("top_comp", ">=", 1, "Games on an S or A comp"),
-            games=n,
-            values=[g["placement"] - overall for g in low_tier],
+            sure=_rate_sure(len(own), n, max(usual["off_meta"], 0.05)),
         )
     for comp in comps_report:
         if comp["games"] >= 3 and comp["diff"] >= 0.75:
-            items_note = (
-                f" Your carry held {comp['item_match']:.1f} of its top 3 items: aim for {', '.join(comp['meta_items'])}."
-                if comp.get("item_match") is not None and comp["item_match"] < 1.5 and comp.get("meta_items")
-                else " Open its sheet and compare your units, items and level with it."
-            )
             add(
-                comp["diff"] * comp["games"] / n * 4,
+                "comp",
                 f"{comp['name']} goes worse for you than for the meta",
                 f"You average {comp['my_avg']:.2f} over {comp['games']} games with it; the meta averages "
                 f"{comp['meta_avg']:.2f}.",
-                "Play it the way the meta does." + items_note,
+                "Play it the way the meta does: open its sheet and compare your units, items and level with it.",
                 games=comp["games"],
                 sure=comp["diff"] > comp.get("margin", 0),
             )
 
-    # 8b. Late-game strength: 4- and 5-cost units at 2 stars.
-    big = _gap(games, base, "big_twostars")
-    if big is not None and big <= -0.6:
+    # 3. The result itself, when nothing above explains it.
+    last = sum(g["placement"] >= 7 for g in games)
+    if last / n >= 0.3:
         add(
-            -big * 3,
-            "Your late board lacks 2-star 4- and 5-costs",
-            f"You end with {-big:.1f} fewer 4- and 5-cost units at 2 stars than {ref} players at the same places.",
-            "From level 8, roll for the 4-costs of your comp and keep their copies; a 2-star 4-cost carry wins "
-            "more late fights than a wider board of 1-stars.",
-            _focus("big_twostars", ">=", max(1, round(base["top4"].get("big_twostars") or 1)), "2-star 4- and 5-costs at the end"),
-            games=n,
-            values=_diffs(games, base, "big_twostars"),
-        )
-
-    # 9. 8th places.
-    eighths = sum(g["placement"] >= 7 for g in games)
-    if eighths / n >= 0.3:
-        add(
-            eighths / n * 5,
+            "last_places",
             "Too many 7th and 8th places",
-            f"{eighths} of your {n} games ended 7th or 8th (expected: 25%).",
+            f"{last} of your {n} games ended 7th or 8th (expected: 25%).",
             "When the start goes badly, play for 4th instead of 1st: stop forcing your comp, take the strongest "
             "board you can find, and keep HP. A 4th place keeps LP; an 8th costs the most.",
             _focus("placement", "<=", 6, "Place"),
             games=n,
-            sure=_rate_sure(eighths, n, 0.25),
+            sure=_rate_sure(last, n, 0.25),
         )
 
-    tips.sort(key=lambda t: -t["weight"])
     if held_back is not None:
         held_back.extend(held)
+    tips.sort(key=lambda tip: TIP_ORDER.index(tip["key"]))
     return tips[:MAX_TIPS]
 
 
-def coach_strengths(games: Sequence[dict], base: dict | None, *, ref: str = "Diamond+") -> list[str]:
-    """What already matches the reference players: worth keeping, and not worth worrying about."""
+STRENGTHS = {
+    "gold_left": "You spend your gold before going out",
+    "carry_full": "Your carry gets its three finished items",
+    "components": "You finish your items instead of holding components",
+    "level": "You reach the level your place needs",
+    "big_twostars": "Your late board has its 2-star 4- and 5-costs",
+    "items": "You finish as many items",
+    "upgraded": "Your units are as upgraded",
+    "last_round": "You survive as long when a game goes wrong",
+    "empty_slots": "Your board is full at the end of your games",
+}
+
+
+def coach_strengths(games: Sequence[dict], base: dict | None) -> list[str]:
+    """The habits where you do at least as well as the median reference player at the same places:
+    worth keeping, and not worth worrying about."""
     if len(games) < MIN_GAMES or not base:
         return []
+    usual = (base.get("players") or {}).get("usual") or {}
     out = []
-    bottom = [g for g in games if g["placement"] > 4]
-    if bottom and (gap := _gap(bottom, base, "gold_left")) is not None and gap <= 2:
-        out.append(f"You spend your gold before going out, like {ref} players.")
-    if bottom and (gap := _gap(bottom, base, "last_round")) is not None and gap >= -1:
-        out.append(f"When a game goes wrong you survive as long as {ref} players at the same places.")
-    if (gap := _gap(games, base, "upgraded")) is not None and gap >= -0.05:
-        out.append(f"Your units are as upgraded as {ref} players' at the same places.")
-    if (empty := _mean(g["metrics"]["empty_slots"] for g in games)) is not None and empty < 0.4:
-        out.append("Your board is full at the end of your games.")
-    if (gap := _gap(games, base, "components")) is not None and gap < 0.3:
-        out.append("You finish your items instead of holding components.")
-    levels = [g["level_delta"] for g in games if g.get("level_delta") is not None]
-    if levels and abs(_mean(levels)) < 0.3:
-        out.append(f"You reach the same level as {ref} players at the same places.")
+    for habit in HABITS:
+        reading = read_habit(games, base, habit)
+        if reading is None or reading.games < MIN_TIP_GAMES:
+            continue
+        if reading.gap * habit.worse <= (usual.get(habit.key) or 0.0) * habit.worse:
+            out.append(f"{STRENGTHS[habit.key]}.")
     return out

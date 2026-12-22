@@ -14,15 +14,14 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
 from autotft.charts import progress
 from autotft.config import APEX_TIERS, DIVISION_TIERS, DOUBLE_UP, LEAGUE_QUEUES, MODES, SOLO
 from autotft.gamedata.models import GameData
-from autotft.coach import coach_strengths, coach_tips, next_game_focus, participant_metrics
+from autotft.coach import MIN_GAMES, coach_strengths, coach_tips, next_game_focus, participant_metrics
 from autotft.meta.boards import Board, parse_participant
 from autotft.meta.builds import find_comp
-from autotft.meta.comps import find_carry, item_count, match_comp
+from autotft.meta.comps import find_carry, match_comp
 from autotft.meta.stats import margin95
 from autotft.gamesheet import board_value
 from autotft.habits import best_games, session_report
@@ -39,10 +38,9 @@ RANKED_QUEUE = LEAGUE_QUEUES[SOLO]
 HISTORY_KEYS = {SOLO: "lp_history", DOUBLE_UP: "lp_history_doubleup"}
 # Bump when the saved report changes shape: an older report is rebuilt from the local games, the page
 # never renders a report its template does not know.
-REPORT_VERSION = 3
+REPORT_VERSION = 4
 MY_GAMES_LOCK = threading.Lock()  # the update, the game watcher and the page all write the My games files
-MIN_COMP_GAMES = 2  # games on one comp before saying anything about it
-WEAK_GAP = 0.75  # places worse than the meta on a comp before calling it out
+MIN_COMP_GAMES = 3  # games on one comp before saying anything about it
 
 
 class RiotIdError(ValueError):
@@ -309,23 +307,15 @@ def lp_by_match(history: Sequence[dict], ranked: Sequence[tuple[str, int]]) -> d
 
 # -- analysis ------------------------------------------------------------------
 def _carry_items(board: Board, comp: dict | None, gamedata: GameData | None) -> tuple[str | None, list[str]]:
-    """The unit to judge items on (the comp's carry if fielded, else the board's) and its items."""
-    wanted = comp["carry"]["id"] if comp and comp.get("carry") else None
-    holder = wanted if wanted and any(u.character_id == wanted for u in board.units) else find_carry(board, gamedata)
+    """The unit that ended with the items (else the comp's carry when it is on the board) and its
+    finished items."""
+    holder = find_carry(board, gamedata)
+    if holder is None and comp and comp.get("carry"):
+        holder = next((u.character_id for u in board.units if u.character_id == comp["carry"]["id"]), None)
     for unit in board.units:
         if unit.character_id == holder:
-            items = [i for i in unit.items if gamedata is None or gamedata.item_kind(i) not in ("component", "emblem")]
-            return holder, items
+            return holder, [i for i in unit.items if gamedata is None or gamedata.item_kind(i) != "component"]
     return holder, []
-
-
-def best_build_match(comp: dict | None, holder: str | None, items: Sequence[str], gamedata: GameData | None) -> int | None:
-    """Items of the comp's best full build (S1) your carry held, out of 3; None without a build."""
-    builds = ((comp or {}).get("carry") or {}).get("builds") or []
-    if not builds or holder != comp["carry"]["id"]:
-        return None
-    best = {i["id"] for i in builds[0]["items"]}
-    return len(best & set(items))
 
 
 def level_reference(stats: dict) -> dict[int, float]:
@@ -333,6 +323,30 @@ def level_reference(stats: dict) -> dict[int, float]:
     coach_base = stats.get("coach_baseline") or {}
     return {int(k): v["level"] for k, v in coach_base.items() if k.isdigit() and v.get("level")} or {
         int(k): v for k, v in (stats.get("level_baseline") or {}).items()
+    }
+
+
+def game_row(
+    raw: dict, match_id: str, comps: Sequence[dict], gamedata: GameData | None, levels: dict[int, float], mode: str = SOLO
+) -> dict:
+    """What one player's final board says, as the coach and the My games page read it: ``raw`` is
+    the participant Riot sent, ``levels`` the reference level at each place."""
+    board = parse_participant(raw, match_id=match_id, patch="")
+    comp = match_comp(board, comps, gamedata)
+    holder, items = _carry_items(board, comp, gamedata)
+    level_delta = board.level - levels[board.placement] if board.placement in levels and board.level else None
+    return {
+        "match_id": match_id,
+        "placement": board.placement,
+        "team_place": (board.placement + 1) // 2 if mode == DOUBLE_UP else None,
+        "level": board.level,
+        "level_delta": round(level_delta, 2) if level_delta is not None else None,
+        "last_round": raw.get("last_round"),
+        "comp": {k: comp[k] for k in ("id", "name", "tier", "avg_placement")} if comp else None,
+        "carry": (gamedata.champion_name(holder) if gamedata else holder) if holder else None,
+        "carry_items": [gamedata.item_name(i) if gamedata else i for i in items],
+        "value": board_value(board, gamedata),
+        "metrics": participant_metrics(raw, gamedata),
     }
 
 
@@ -344,7 +358,6 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None, mod
     by_id = {c["id"]: c for c in comps}
     ref = stats.get("coach_ref") or "Diamond+"
     baseline = level_reference(stats)
-    names = {c["id"]: c for c in comps}
 
     games = []
     ended: list[tuple[str, int]] = []
@@ -359,29 +372,10 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None, mod
         raw = next((p for p in info.get("participants", []) if p.get("puuid") == puuid), None)
         if raw is None:
             continue
-        board = parse_participant(raw, match_id=match_id, patch="")
-        comp = match_comp(board, comps, gamedata)
-        holder, items = _carry_items(board, comp, gamedata)
-        top_items = [i["id"] for i in (comp["carry"]["items"][:3] if comp and comp.get("carry") else [])]
-        item_match = len(set(items) & set(top_items)) if top_items and holder == (comp or {}).get("carry", {}).get("id") else None
-        level_delta = board.level - baseline[board.placement] if board.placement in baseline and board.level else None
         games.append(
             {
-                "match_id": match_id,
+                **game_row(raw, match_id, comps, gamedata, baseline, mode),
                 "played_at": datetime.fromtimestamp(started / 1000, timezone.utc).isoformat(timespec="minutes"),
-                "placement": board.placement,
-                "team_place": (board.placement + 1) // 2 if mode == DOUBLE_UP else None,
-                "level": board.level,
-                "level_delta": round(level_delta, 2) if level_delta is not None else None,
-                "last_round": raw.get("last_round"),
-                "comp": {k: comp[k] for k in ("id", "name", "tier", "avg_placement")} if comp else None,
-                "carry": (gamedata.champion_name(holder) if gamedata else holder) if holder else None,
-                "carry_items": [gamedata.item_name(i) if gamedata else i for i in items],
-                "meta_items": [i["name"] for i in comp["carry"]["items"][:3]] if comp and comp.get("carry") else [],
-                "item_match": item_match,
-                "best_build": best_build_match(comp, holder, items, gamedata),
-                "value": board_value(board, gamedata),
-                "metrics": participant_metrics(raw, gamedata),
                 "lp_delta": None,
                 "lobby_rank": lobby_rank((my_games.get("lobby_ranks") or {}).get(match_id)),
             }
@@ -424,11 +418,12 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None, mod
         "week": week_review(plan, games),
         "rank": rank_card(history, recent),
         "coach_ref": ref,
-        "insights": insights(recent, summary, recent_comps, names, ref=ref),
+        "insights": insights(recent_comps),
+        "coach_ready": len(recent) >= MIN_GAMES and bool(stats.get("coach_baseline")),
         "coach": tips,
         "coach_held_back": held_back,
         "focus": next_game_focus(tips, games),
-        "strengths": coach_strengths(recent, stats.get("coach_baseline"), ref=ref),
+        "strengths": coach_strengths(recent, stats.get("coach_baseline")),
     }
 
 
@@ -461,7 +456,6 @@ def summarize(games: Sequence[dict]) -> dict:
     placements = [g["placement"] for g in games]
     meta = [g["placement"] for g in games if g["comp"]]
     off = [g["placement"] for g in games if not g["comp"]]
-    matches = [g["item_match"] for g in games if g["item_match"] is not None]
     return {
         "games": len(games),
         "avg_placement": _avg(placements),
@@ -472,8 +466,7 @@ def summarize(games: Sequence[dict]) -> dict:
         "off_meta_games": len(off),
         "off_meta_avg": _avg(off),
         "level_delta": _avg([g["level_delta"] for g in games if g["level_delta"] is not None]),
-        "item_games": len(matches),
-        "item_match": _avg(matches),  # out of 3
+        "carry_full": round(sum(g["metrics"]["carry_full"] for g in games) / len(games), 3) if games else None,
         **_team_summary(games),
     }
 
@@ -506,8 +499,6 @@ def by_comp(games: Sequence[dict], comps: dict[str, dict]) -> list[dict]:
         half = len(oldest_first) // 2
         # Getting better on it: the recent half's average against the older half's (negative is better).
         trend = round(_avg(oldest_first[half:]) - _avg(oldest_first[:half]), 2) if half >= 3 else None
-        best = [g["best_build"] for g in members if g.get("best_build") is not None]
-        builds = ((comp.get("carry") or {}).get("builds") or []) if isinstance(comp, dict) else []
         rows.append(
             {
                 "id": comp_id,
@@ -517,14 +508,10 @@ def by_comp(games: Sequence[dict], comps: dict[str, dict]) -> list[dict]:
                 "my_avg": mine,
                 "meta_avg": round(comp["avg_placement"], 2),
                 "diff": round(mine - comp["avg_placement"], 2),
-                "item_match": _avg([g["item_match"] for g in members if g["item_match"] is not None]),
-                "meta_items": members[0]["meta_items"],
                 "lp": sum(lp) if lp else None,
                 "lp_games": len(lp),
                 "margin": margin,
                 "trend": trend,
-                "best_build_match": _avg(best),
-                "best_build": [i["name"] for i in builds[0]["items"]] if builds else [],
                 "mastery": mastery(len(members), mine, comp["avg_placement"], margin),
             }
         )
@@ -575,19 +562,16 @@ def loss_profile(games: Sequence[dict]) -> dict | None:
     }
 
 
-MASTERY_GAMES = 5
+MASTERY_GAMES = 10  # on fewer, a lucky run looks like mastery
+SOLID_GAMES = 5
 
 
 def mastery(games: int, mine: float, meta: float, margin: float) -> str:
-    """"mastered": at least as good as the meta on it with a margin that rules out luck;
-    "solid": as good as the meta; "learning": below it or too few games to say."""
-    if games < MASTERY_GAMES:
-        return "learning"
-    if mine + margin <= meta + 0.5:
+    """"mastered": at least as good as the meta on it over 10 games, with a margin that rules out
+    luck; "solid": as good as the meta; "learning": below it or too few games to say."""
+    if games >= MASTERY_GAMES and mine + margin <= meta + 0.5:
         return "mastered"
-    if mine <= meta:
-        return "solid"
-    return "learning"
+    return "solid" if games >= SOLID_GAMES and mine <= meta else "learning"
 
 
 # -- the week's plan -------------------------------------------------------------
@@ -655,62 +639,15 @@ def week_review(plan: dict, games: Sequence[dict]) -> dict:
     }
 
 
-def insights(
-    games: Sequence[dict], summary: dict, comps: Sequence[dict], names: dict[str, Any], *, ref: str = "Diamond+"
-) -> list[str]:
-    """A few plain findings, the strongest first. Rules of thumb, not verdicts: samples are small."""
-    out: list[str] = []
-    n = summary["games"]
-    if not n:
-        return out
-    if summary["off_meta_games"] and summary["off_meta_games"] / n >= 0.25:
-        out.append(
-            f"{summary['off_meta_games']} of your {n} games ended on a board that matches no meta comp "
-            f"(average {summary['off_meta_avg']:.2f}, against {summary['meta_avg']:.2f} on meta comps)."
-            if summary["meta_avg"] is not None
-            else f"{summary['off_meta_games']} of your {n} games ended on a board that matches no meta comp."
-        )
-    delta = summary["level_delta"]
-    if delta is not None and delta <= -0.25:
-        out.append(
-            f"You end {-delta:.1f} level below the {ref} players who finish at the same place: "
-            "level up earlier, especially to 8 at 4-1."
-        )
-    elif delta is not None and delta >= 0.25:
-        out.append(f"You end {delta:.1f} level above the players who finish at the same place: your econ is not the issue.")
-    weak = [c for c in comps if c["games"] >= MIN_COMP_GAMES and c["diff"] >= WEAK_GAP]
-    for c in sorted(weak, key=lambda c: -c["diff"] * c["games"])[:2]:
-        line = (
-            f"On {c['name']} you average {c['my_avg']:.2f} over {c['games']} games, against {c['meta_avg']:.2f} "
-            "for the meta"
-        )
-        if c.get("item_match") is not None and c["item_match"] < 1.5 and c.get("meta_items"):
-            line += (
-                f", and your carry held {c['item_match']:.1f} of its top 3 items on average: "
-                f"aim for {', '.join(c['meta_items'])}."
-            )
-        else:
-            line += ": open its sheet and compare your units and level."
-        out.append(line)
-    strong = [c for c in comps if c["games"] >= MIN_COMP_GAMES and c["my_avg"] <= 3.0]
-    for c in sorted(strong, key=lambda c: (-c["games"], c["my_avg"]))[:2]:
-        out.append(
-            f"{c['name']} works for you: {c['my_avg']:.2f} on average over {c['games']} games "
-            f"(meta {c['meta_avg']:.2f}). Keep it as a go-to when the units come."
-        )
-    low_tier = [g for g in games if g["comp"] and g["comp"]["tier"] in ("C", "D")]
-    low_avg = _avg([g["placement"] for g in low_tier])
-    if len(low_tier) >= 3 and len(low_tier) / n >= 0.3 and low_avg > summary["avg_placement"]:
-        out.append(
-            f"{len(low_tier)} of your games were on C or D tier comps "
-            f"(average {_avg([g['placement'] for g in low_tier]):.2f}): the S and A comps are more forgiving."
-        )
-    if summary["item_games"] >= 3 and summary["item_match"] is not None and summary["item_match"] < 1.5:
-        out.append(
-            f"Your carry held {summary['item_match']:.1f} of the meta's top 3 items on average: "
-            "check each comp's item table before you slam."
-        )
-    return out
+def insights(comps: Sequence[dict]) -> list[str]:
+    """The comps that surely go better for you than for the meta over your last games. The habits,
+    and the comps that go worse, are the coach's business."""
+    strong = [c for c in comps if c["games"] >= MIN_COMP_GAMES and c["diff"] + c["margin"] < 0]
+    return [
+        f"{c['name']} works for you: {c['my_avg']:.2f} on average over {c['games']} games "
+        f"(meta {c['meta_avg']:.2f}). Keep it as a go-to when the units come."
+        for c in sorted(strong, key=lambda c: (-c["games"], c["my_avg"]))[:2]
+    ]
 
 
 def save_me(report: dict, path: Path) -> None:

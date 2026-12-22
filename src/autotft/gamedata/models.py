@@ -8,9 +8,12 @@ import os
 import re
 import threading
 from dataclasses import asdict, dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 ITEM_KINDS = ("component", "completed", "emblem", "radiant", "artifact", "other")
+# The defensive components, by the end of their api names (the same in every set).
+TANK_COMPONENTS = ("ChainVest", "NegatronCloak", "GiantsBelt")
 
 
 def prettify_api_name(api_name: str) -> str:
@@ -142,6 +145,25 @@ class GameData:
     def components_of(self, api_name: str) -> tuple[str, ...]:
         item = self.items.get(api_name)
         return item.components if item else ()
+
+    @cached_property
+    def tank_items(self) -> frozenset[str]:
+        """The items made mostly of defensive components (Warmog's Armor, not Titan's Resolve) and
+        their radiant versions. An artifact has no components to tell."""
+        plain = {
+            item.name: api
+            for api, item in self.items.items()
+            if sum(part.endswith(TANK_COMPONENTS) for part in item.components) * 2 > len(item.components)
+        }
+        radiant = {
+            api
+            for api, item in self.items.items()
+            if item.kind == "radiant" and item.name.removeprefix("Radiant ") in plain
+        }
+        return frozenset(plain.values()) | radiant
+
+    def is_tank_item(self, api_name: str) -> bool:
+        return api_name in self.tank_items
 
     # -- persistence ---------------------------------------------------------
     def to_dict(self) -> dict:

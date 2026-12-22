@@ -68,7 +68,7 @@ def test_analysis_matches_comps_and_skips_other_queues(stats, gamedata):
     assert report["by_comp"][0]["games"] == 6
     game = report["games"][0]
     assert game["level_delta"] is not None
-    assert game["carry"] and len(game["meta_items"]) <= 3
+    assert game["carry"] and game["carry_items"] and report["summary"]["carry_full"] == 1.0
     assert isinstance(report["insights"], list)
 
 
@@ -239,6 +239,43 @@ def test_game_sheet(tmp_path, stats, gamedata):
     assert client.get("/me/games/EUW1_404").status_code == 404
 
 
+def test_an_off_meta_game_names_the_closest_comp(stats, gamedata):
+    from autotft.gamesheet import game_sheet
+
+    match = my_matches()["matches"]["EUW1_91"]
+    raw = next(p for p in match["info"]["participants"] if p["puuid"] == ME)
+    raw["units"] = [
+        {"character_id": "TFT19_Karthus", "itemNames": ["TFT_Item_RabadonsDeathcap"], "tier": 1},
+        {"character_id": "TFT19_Mordekaiser", "itemNames": [], "tier": 2},
+    ]
+    raw["level"] = 2
+    sheet = game_sheet(match, ME, stats, gamedata)
+    assert sheet["comp"] is None and sheet["closest"] is not None
+    assert sheet["missing"] and "Karthus" not in sheet["missing"]
+    first = sheet["gaps"][0]
+    assert first.startswith("The board matches no meta comp. The closest is ") and "it lacked" in first
+    assert any(u["in_comp"] for u in sheet["units"]) and sheet["low_stars"] == []
+
+    raw["units"] = [{"character_id": "TFT19_Jhin", "itemNames": [], "tier": 1}]
+    alone = game_sheet(match, ME, stats, gamedata)
+    assert alone["closest"] is None and "none is close" in " ".join(alone["gaps"])
+
+
+def test_a_game_without_a_full_carry_says_so(stats, gamedata):
+    from autotft.gamesheet import game_sheet
+
+    match = my_matches()["matches"]["EUW1_91"]
+    raw = next(p for p in match["info"]["participants"] if p["puuid"] == ME)
+    carry = next(u for u in raw["units"] if u["character_id"] == "TFT19_Karthus")
+    carry["itemNames"] = carry["itemNames"][:2]
+    for unit in raw["units"]:
+        if unit is not carry:
+            unit["itemNames"] = []
+    sheet = game_sheet(match, ME, stats, gamedata)
+    assert sheet["comp"] and sheet["carry"] == "Karthus" and len(sheet["carry_items"]) == 2
+    assert any("Your carry, Karthus, held 2 finished items" in line for line in sheet["gaps"])
+
+
 def test_fetch_stops_at_the_previous_set():
     history = [f"EUW1_{n}" for n in range(80, 0, -1)]  # newest first; EUW1_40 and older are Set 18
     fetched = []
@@ -270,7 +307,8 @@ def test_mastery_and_week_plan(stats, gamedata):
     from autotft.me import make_week_plan, mastery, week_of, week_review
 
     assert mastery(3, 2.0, 4.0, 0.5) == "learning"  # too few games
-    assert mastery(8, 3.0, 4.0, 1.0) == "mastered"
+    assert mastery(9, 3.0, 4.0, 1.0) == "solid"  # nine good games are not mastery yet
+    assert mastery(10, 3.0, 4.0, 1.0) == "mastered"
     assert mastery(8, 3.9, 4.0, 1.5) == "solid"
     assert mastery(8, 5.0, 4.0, 1.0) == "learning"
 

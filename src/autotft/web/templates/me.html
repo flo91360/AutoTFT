@@ -2,9 +2,9 @@
 {% from "_macros.html" import champ, comp_link, explain, tier %}
 {% block title %}AutoTFT · My games{% endblock %}
 
-{% macro item_chip(name, hit=False) -%}
+{% macro item_chip(name) -%}
 {%- set icon = item_icons.get(name) -%}
-<span class="chip{{ ' hit' if hit }}" title="{{ name }}{{ ': one of the meta top 3' if hit }}">
+<span class="chip" title="{{ name }}">
   {%- if icon %}<span class="item xs"><span class="item-icon" data-initials="{{ name | initials }}"><img src="{{ icon }}" alt="" loading="lazy" onerror="this.remove()"></span></span>{% endif -%}
   {{ name }}</span>
 {%- endmacro %}
@@ -35,8 +35,8 @@
 {% if not me %}
 <section class="panel" style="max-width: 760px">
   <h2>Compare your games with the meta</h2>
-  <p>Which comps you ended on, how they went for you against the Diamond+ players, your level and your carry's items,
-  and a coach that names the habits that cost you the most.</p>
+  <p>Which comps you ended on, how they went for you against the Diamond+ players, your level and your items,
+  and a coach that names the habits few Diamond+ players have.</p>
   <p>Add your Riot ID on the <a href="/settings">Settings</a> page, or in <code>.env</code>: <code>AUTOTFT_RIOT_ID=Name#TAG</code>
   (and <code>AUTOTFT_MY_PLATFORM=euw1</code> if needed), then press <strong>Refresh my games</strong> (or run <code>autotft me</code>). The auto-update refreshes it after that.</p>
 </section>
@@ -73,8 +73,8 @@
   <div class="kpi {{ 'good' if s.level_delta is not none and s.level_delta >= -0.1 else ('bad' if s.level_delta is not none and s.level_delta <= -0.25) }}" title="Your final level minus the {{ me.coach_ref or 'Diamond+' }} average at the same place">
     <span class="label">Level vs same place</span><span class="value">{{ s.level_delta | delta }}</span><span class="ref">against {{ me.coach_ref or 'Diamond+' }} at the same place</span>
   </div>
-  <div class="kpi {{ 'good' if s.item_match is not none and s.item_match >= 2 else ('bad' if s.item_match is not none and s.item_match < 1.5) }}" title="Meta top 3 items your carry held, out of 3">
-    <span class="label">Carry items</span><span class="value">{% if s.item_match is not none %}{{ '%.1f' | format(s.item_match) }}/3{% else %}–{% endif %}</span><span class="ref">of the meta's top 3 on your carry</span>
+  <div class="kpi" title="Games where one of your units ended with three finished items, tank items apart. Which three matters much less than having three">
+    <span class="label">Full carry</span><span class="value">{{ s.carry_full | percent }}</span><span class="ref">of your games: three finished items on one unit</span>
   </div>
 </div>
 
@@ -136,7 +136,7 @@
 {% endif %}
 
 {% if me.week_plan and me.week_plan.comps %}{% set wp = me.week_plan %}{% set wk = me.week %}
-<section class="panel week-plan">
+<section class="panel week-plan" id="week-plan">
   <div class="section-title"><h2>This week's plan</h2><span class="muted">{{ wp.week }} · a new plan each Monday</span></div>
   <ol class="plan-comps">
     {% for c in wp.comps %}<li><a href="/comp/{{ c.id }}"><b>{{ c.name | game_text }}</b></a> <span class="muted">({{ c.tier }})</span>: {{ c.why }}.</li>{% endfor %}
@@ -228,7 +228,7 @@
   <p class="advice">{{ f.advice }}</p>
   <p><b>Goal:</b> {{ f.goal }}.{% if f.checked %} <span class="{{ 'good' if f.hits * 2 >= f.checked else 'bad' }}">Reached in {{ f.hits }} of your last {{ f.checked }} games.</span>{% endif %}</p>
   <div class="strip" aria-label="Last games, oldest first">
-    {% for r in f.games %}<span class="placement {{ 'focus-hit' if r.hit else ('focus-miss' if r.hit is sameas false else 'focus-na') }}" title="Place {{ r.placement }}{% if r.value is not none %} · {{ f.label }}: {{ r.value }}{% endif %}{% if r.hit is none %} · not counted{% endif %}">{% if r.hit is none or r.value is none %}·{% elif f.metric in ('meta_comp', 'top_comp') %}{{ '✓' if r.hit else '✗' }}{% else %}{{ r.value }}{% endif %}</span>{% endfor %}
+    {% for r in f.games %}<span class="placement {{ 'focus-hit' if r.hit else ('focus-miss' if r.hit is sameas false else 'focus-na') }}" title="Place {{ r.placement }}{% if r.value is not none %} · {{ f.label }}: {{ r.value }}{% endif %}{% if r.hit is none %} · not counted{% endif %}">{% if r.hit is none or r.value is none %}·{% elif f.metric in ('meta_comp', 'carry_full') %}{{ '✓' if r.hit else '✗' }}{% else %}{{ r.value }}{% endif %}</span>{% endfor %}
   </div>
 </section>
 {% endif %}
@@ -236,7 +236,7 @@
 {% if me.coach %}
 <div class="coach-grid">
   <section class="coach">
-    <div class="section-title"><h2>Coach: what costs you the most</h2><span class="muted">worst habit first, measured like the {{ me.coach_ref or 'Diamond+' }} games at the same places</span></div>
+    <div class="section-title"><h2>Coach: what to change</h2><span class="muted">habits fewer than 1 in 10 {{ me.coach_ref or 'Diamond+' }} players have, the most linked with the place first</span></div>
     <ol class="tips">
     {% for tip in me.coach %}
       <li class="tip">
@@ -259,12 +259,19 @@
     {% endif %}
   </section>
 </div>
-{% elif me.insights %}
+{% elif me.coach_ready %}
 <section class="panel">
-  <h2>What to work on</h2>
-  <ul class="insights">{% for line in me.insights %}<li>{{ line }}</li>{% endfor %}</ul>
-  {% if me.summary.games >= 5 %}<p class="muted small" style="margin: 10px 0 0">More coaching tips appear after the next update.</p>{% endif %}
+  <h2 class="good">Coach: nothing to change</h2>
+  <p>None of the habits AutoTFT checks sets you apart: at least 1 in 10 {{ me.coach_ref or 'Diamond+' }} players has each of them as much as you do.
+  Keep playing the comps you know{% if me.week_plan and me.week_plan.comps %}, and work on <a href="#week-plan">this week's plan</a>{% endif %}.</p>
+  {% if me.strengths %}<ul class="strengths">{% for line in me.strengths %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+  {% if me.coach_held_back %}<p class="muted small">To watch, not sure yet: {{ me.coach_held_back | join('; ') }}.</p>{% endif %}
 </section>
+{% elif me.games %}
+<p class="muted small">The coach starts at 5 games of the set, once the Diamond+ games to compare with are collected.</p>
+{% endif %}
+{% if me.insights %}
+<ul class="insights">{% for line in me.insights %}<li>{{ line }}</li>{% endfor %}</ul>
 {% endif %}
 
 {% if me.by_comp %}
@@ -272,7 +279,7 @@
   <div class="section-title"><h2>By comp</h2><span class="muted">all your games of the set: your average against the meta's on the same comp; green: you do better</span></div>
   <div class="table-wrap">
   <table class="sortable">
-    <thead><tr><th>Comp</th><th>Games</th><th>Your avg</th><th>Meta avg</th><th>Gap</th><th title="LP won or lost on this comp, over the games AutoTFT could tell">LP</th><th title="Learning, solid (as good as the meta) or mastered (better, beyond luck)">Mastery</th></tr></thead>
+    <thead><tr><th>Comp</th><th>Games</th><th>Your avg</th><th>Meta avg</th><th>Gap</th><th title="LP won or lost on this comp, over the games AutoTFT could tell">LP</th><th title="Learning, solid (as good as the meta over 5 games) or mastered (10 games, beyond luck)">Mastery</th></tr></thead>
     <tbody>
     {% for c in me.by_comp %}
       {%- set w = [[c.diff | abs, 3] | min * 15, 2] | max %}
@@ -288,7 +295,7 @@
           </span>
         </td>
         <td data-sort="{{ c.lp if c.lp is not none else 0 }}">{% if c.lp is not none %}<span class="{{ 'good' if c.lp > 0 else ('bad' if c.lp < 0) }}" title="over {{ c.lp_games }} games">{{ '%+d' | format(c.lp) }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
-        <td data-sort="{{ {'mastered': 0, 'solid': 1, 'learning': 2}[c.mastery or 'learning'] }}" title="Your average {{ c.my_avg | placement }} ± {{ c.margin }}{% if c.trend is not none %}; recent games {{ c.trend | delta }} against older ones{% endif %}{% if c.best_build %}; best build {{ c.best_build | join(', ') }}{% if c.best_build_match is not none %}, you held {{ '%.1f' | format(c.best_build_match) }} of it{% endif %}{% endif %}">
+        <td data-sort="{{ {'mastered': 0, 'solid': 1, 'learning': 2}[c.mastery or 'learning'] }}" title="Your average {{ c.my_avg | placement }} ± {{ c.margin }}{% if c.trend is not none %}; recent games {{ c.trend | delta }} against older ones{% endif %}">
           <span class="mastery {{ c.mastery }}">{{ c.mastery or 'learning' }}</span>{% if c.trend is not none and c.trend <= -0.5 %} <small class="good">improving</small>{% endif %}</td>
       </tr>
     {% endfor %}
@@ -302,7 +309,7 @@
   <div class="section-title"><h2>Games</h2><span class="muted">newest first; click a column to sort</span></div>
   <div class="table-wrap">
   <table class="sortable games-table">
-    <thead><tr><th>Place</th><th title="LP won or lost; blank when several games ended between two rank reads">LP</th><th title="Average rank of the 7 other players, read after the game (their rank today)">Lobby</th><th>Date</th><th>Comp</th><th>Level</th><th>Carry and its items</th><th title="Meta top 3 items your carry held">Meta items</th><th title="Completed items on your final board">Items</th><th title="Gold left when the game ended for you">Gold</th><th title="4- and 5-cost units at 2 stars or better">4-5★★</th></tr></thead>
+    <thead><tr><th>Place</th><th title="LP won or lost; blank when several games ended between two rank reads">LP</th><th title="Average rank of the 7 other players, read after the game (their rank today)">Lobby</th><th>Date</th><th>Comp</th><th>Level</th><th>Carry and its items</th><th title="Completed items on your final board">Items</th><th title="Gold left when the game ended for you">Gold</th><th title="4- and 5-cost units at 2 stars or better">4-5★★</th></tr></thead>
     <tbody>
     {% for g in me.games %}
       <tr>
@@ -316,10 +323,9 @@
           {%- if g.carry %}<div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
             {%- set who = champion_icons.get(g.carry) %}
             {%- if who %}{{ champ(who) }}{% else %}<b>{{ g.carry }}</b>{% endif %}
-            <span class="item-names">{% for name in g.carry_items %}{{ item_chip(name, hit=(name in g.meta_items)) }}{% else %}<span class="muted small">no items</span>{% endfor %}</span>
+            <span class="item-names">{% for name in g.carry_items %}{{ item_chip(name) }}{% else %}<span class="muted small">no items</span>{% endfor %}</span>
           </div>{% else %}<span class="muted">–</span>{% endif -%}
         </td>
-        <td data-sort="{{ g.item_match if g.item_match is not none else -1 }}" title="{{ g.meta_items | join(', ') }}">{% if g.item_match is not none %}<span class="match-score m{{ g.item_match }}">{{ g.item_match }}/3</span>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td>{{ g.metrics['items'] if g.metrics else '–' }}</td>
         <td>{{ g.metrics.gold_left if g.metrics else '–' }}</td>
         <td>{{ g.metrics.big_twostars if g.metrics and g.metrics.big_twostars is defined else '–' }}</td>

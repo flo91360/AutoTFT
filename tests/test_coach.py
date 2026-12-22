@@ -27,6 +27,16 @@ def my_game(placement, **kwargs):
 def test_metrics_of_a_board():
     m = participant_metrics(raw_board(5, units=7, level=8, items=3, components=1, stars=1), None)
     assert m["empty_slots"] == 1 and m["items"] == 3 and m["components"] == 1 and m["upgraded"] == 0.0
+    assert m["carry_full"] == 1 and participant_metrics(raw_board(5, items=2, components=1), None)["carry_full"] == 0
+
+
+def test_a_full_tank_is_not_a_full_carry(gamedata):
+    tank = {"character_id": "TFT19_Mordekaiser", "itemNames": ["TFT_Item_WarmogsArmor", "TFT_Item_BrambleVest", "TFT_Item_DragonsClaw"]}
+    carry = {"character_id": "TFT19_Karthus", "itemNames": ["TFT_Item_RabadonsDeathcap", "TFT_Item_BlueBuff", "TFT_Item_BFSword"]}
+    board = {"placement": 4, "level": 8, "units": [tank, carry]}
+    assert participant_metrics(board, gamedata)["carry_full"] == 0  # two finished items and a component
+    carry["itemNames"][2] = "TFT19_Item_PentakillEmblemItem"
+    assert participant_metrics(board, gamedata)["carry_full"] == 1
 
 
 def test_baselines_by_place_and_top4():
@@ -38,13 +48,25 @@ def test_baselines_by_place_and_top4():
 def test_tips_find_the_bad_habits():
     base = base_from(diamond_lobby())
     games = [my_game(p, gold=40, last_round=40 - 2 * p - 4, units=7, items=1, components=2, stars=1) for p in (5, 6, 7, 8, 8, 3)]
-    titles = [t["title"] for t in coach_tips(games, base)]
-    for expected in ("You die with gold in the bank", "You go out early when the game goes wrong",
-                     "Your board has empty slots", "You hold components instead of finishing items",
-                     "Your units are less upgraded"):
-        assert expected in titles
-    assert len(titles) <= 6
-    assert coach_strengths(games, base) == ["You reach the same level as Diamond+ players at the same places."]
+    # The habits most linked with the place first, six at most (the empty slots come seventh).
+    assert [t["title"] for t in coach_tips(games, base)] == [
+        "You die with gold in the bank", "Your carry ends without its three items",
+        "You hold components instead of finishing items", "You finish games with fewer items",
+        "Your units are less upgraded", "You go out early when the game goes wrong",
+    ]
+    assert coach_strengths(games, base) == ["Your late board has its 2-star 4- and 5-costs.", "You reach the level your place needs."]
+
+
+def test_off_meta_boards_are_a_problem_only_when_they_do_worse():
+    base = base_from(diamond_lobby())
+
+    def games(own, meta):
+        clean = [my_game(p, last_round=40 - 2 * p, items=4) for p in (*own, *meta)]
+        return [{**g, "comp": None} if i < len(own) else g for i, g in enumerate(clean)]
+
+    keys = [t["key"] for t in coach_tips(games((6, 7, 8, 5), (1, 2, 3, 4)), base)]
+    assert keys == ["off_meta"]
+    assert coach_tips(games((1, 2, 3, 4), (5, 6, 7, 8)), base) == []  # your own boards do better: nothing to fix
 
 
 def test_no_tips_for_a_clean_player():

@@ -1,9 +1,10 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from autotft.gamedata.cdragon import asset_url, parse_gamedata, parse_planner_codes, pick_set
-from autotft.gamedata.models import GameData, prettify_api_name
+from autotft.gamedata.models import GameData, Item, prettify_api_name
 
 from conftest import cdragon_json, planner_json
 
@@ -50,6 +51,15 @@ def test_item_kinds_and_augments(gamedata):
     assert "TFT19_Augment_PentakillQuest" not in gamedata.items
     assert gamedata.trait_name("TFT19_KDA") == "K/DA"
     assert gamedata.traits["TFT19_Maestro"].is_unique
+
+
+def test_tank_items_from_the_recipes(gamedata):
+    radiant = Item("DA_WarmogsArmorRadiant", "Radiant Warmog's Armor", "radiant")
+    gd = replace(gamedata, items={**gamedata.items, radiant.api_name: radiant})
+    assert gd.tank_items == {
+        "TFT_Item_WarmogsArmor", "TFT_Item_BrambleVest", "TFT_Item_DragonsClaw", "DA_WarmogsArmorRadiant"
+    }
+    assert not gd.is_tank_item("TFT_Item_InfinityEdge") and not gd.is_tank_item("TFT_Item_ChainVest")
 
 
 def test_asset_url():

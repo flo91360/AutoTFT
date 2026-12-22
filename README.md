@@ -257,16 +257,28 @@ static reference for everyone, built from finished games.
 Add your Riot ID to `.env` (`AUTOTFT_RIOT_ID=Name#TAG`, plus `AUTOTFT_MY_PLATFORM=euw1` if you
 play elsewhere) and run `autotft me`. The **My games** page then compares your last 30 ranked games
 of the set with the meta: the comp each board matches, your average on it against the Diamond+
-players, your final level against theirs at the same place, and your carry's items against the
-meta's top 3. The page opens with your key numbers next to the reference they compare to, then
-the coach's tips, worst habit first. `autotft update` refreshes it too. It only reads games that
-are over. The coach compares you with Diamond+ players by default; pick the rank you aim for
-(Master+, say) on the Settings page or with `AUTOTFT_COACH_TIER=MASTER`. Until AutoTFT has 100
-games of that rank, it keeps comparing with Diamond+.
+players, and your final level against theirs at the same place. The page opens with your key
+numbers next to the reference they compare to, then the coach's tips. `autotft update` refreshes
+it too. It only reads games that are over. The coach compares you with Diamond+ players by
+default; pick the rank you aim for (Master+, say) on the Settings page or with
+`AUTOTFT_COACH_TIER=MASTER`. Until AutoTFT has 100 games of that rank, it compares with Diamond+,
+then with every game it has (Double Up, mostly).
 
-Each game sheet has a short journal to fill in after the game (your 3 augments, opener, streak,
-pivot): My games turns the notes into your own stats by augment and opener. The **Revision**
-page puts your trusted comps on one printable page, with the patch review below. To learn from
+The coach's tips are few on purpose. Each habit (gold left when you go out, three finished items
+on your carry, components left over, 2-star 4 and 5-costs, items, level...) is compared at the
+same place, and a tip shows only when **fewer than 1 in 10 of these players** would get it: the
+stats hold many games of the same players, so AutoTFT reads each of them exactly like you and
+sets the bar from them. Any tip that turns out to be common among them is silenced. The tips come
+in the order of how much each habit goes with the place, measured on 190 players: the gold left
+first, then the carry's three items and the components left over. There is no tip about which
+items the carry holds: 1st and 8th places hold as many of the meta's top 3 (1.4 on average).
+"Mastered", on a comp, takes 10 games.
+
+The sheet of a game compares your final board with the comp's usual one, or, when the board matches
+no meta comp, names the closest comp and what was missing. It also has a short journal to fill in
+after the game (your 3 augments, opener, streak, pivot): My games turns the notes into your own
+stats by augment and opener. The **Revision** page puts your trusted comps on one printable page,
+with the patch review below. To learn from
 a few players you choose, list their Riot IDs in Settings (or
 `AUTOTFT_REFERENCE_PLAYERS=Name#TAG,Other#TAG`): the **References** page shows the final boards
 of their last finished games, and `autotft refs` fetches them by hand.
@@ -321,11 +333,12 @@ your finished games in the background, then reloads the page.
    last run (`--force` recomputes anyway); champion traits read from games are kept for the
    patch until the boards grow by a quarter. The newest patch is used alone once it has 300 games;
    before that the previous patch fills in, and the page says so. Each final board is
-   tagged with its main carry (most items) and main trait, frequent pairs become groups,
-   groups with half their champions or more in common become one comp, whatever their carry,
-   and the other boards join the closest comp. Splitting a team by its final carry would make
-   the line of its late 5-cost carry look strong and the line of its early carry look weak,
-   when both are the same plan: only the long games find the 5-cost. 7-cost units never count
+   tagged with its main carry (most damage items) and main trait, frequent pairs become groups,
+   groups with half their champions or more in common become one comp, whatever their carry
+   (a small group joins the team it resembles most), and the other boards join the closest
+   comp. Splitting a team by its final carry would make the line of its late 5-cost carry look
+   strong and the line of its early carry look weak, when both are the same plan: only the long
+   games find the 5-cost. 7-cost units never count
    as a carry or in the matching: they land on the boards of whoever survives, so they show
    the win rather than cause it. Averages are shrunk toward 4.5, the more so with few games,
    and come with a 95% margin of error. The letters are cut on the real spread of a set's
