@@ -20,15 +20,19 @@ from autotft.gamedata.models import GameData
 STREAKS = {"win": "Win streak", "loss": "Loss streak", "none": "No streak"}
 MIN_JOURNAL_GAMES = 3  # an augment or opener gets a line from this many notes
 MAX_TEXT = 80
+MAX_CHAMPIONS, MAX_COMPONENTS = 8, 6  # what a player can have at 2-1
 
 
 def load_journal(path: Path) -> dict[str, dict]:
     return load_own(path) or {}
 
 
-def save_entry(path: Path, match_id: str, form: dict, gamedata: GameData | None) -> dict:
+def save_entry(
+    path: Path, match_id: str, form: dict, gamedata: GameData | None, opening: dict[str, list[str]] | None = None
+) -> dict:
     """Clean a submitted note and store it under ``match_id``. Augment names typed in the game's
-    language or in English are stored by their id when AutoTFT knows them."""
+    language or in English are stored by their id when AutoTFT knows them. ``opening``: the
+    ``champions`` and ``components`` you had at 2-1, by id."""
     augments = []
     for key in ("augment1", "augment2", "augment3"):
         text = (form.get(key) or "").strip()[:MAX_TEXT]
@@ -42,6 +46,11 @@ def save_entry(path: Path, match_id: str, form: dict, gamedata: GameData | None)
         "pivot": form.get("pivot") == "on",
         "note": (form.get("note") or "").strip()[:280] or None,
     }
+    if gamedata and opening and opening.get("champions"):
+        entry["opening"] = {
+            "champions": [c for c in dict.fromkeys(opening["champions"]) if c in gamedata.champions][:MAX_CHAMPIONS],
+            "components": [c for c in opening.get("components") or [] if c in gamedata.items][:MAX_COMPONENTS],
+        }
     journal = load_journal(path)
     journal[match_id] = entry
     save_own(path, journal)

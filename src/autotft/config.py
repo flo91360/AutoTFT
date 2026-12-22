@@ -185,6 +185,11 @@ class Settings:
         return self.data_dir / "quiz.json"
 
     @property
+    def openings_path(self) -> Path:
+        """Your answers to the opening trainer, in this mode: its comps are the mode's."""
+        return self.mode_dir / "openings.json"
+
+    @property
     def favorites_path(self) -> Path:
         """The comps you starred: the tier list shows them first."""
         return self.data_dir / "favorites.json"

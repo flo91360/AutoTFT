@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import unit, comp_link %}
+{% from "_macros.html" import comp_link, item, opening_fit, unit %}
 {% block title %}AutoTFT · Game sheet{% endblock %}
 
 {% block content %}
@@ -95,7 +95,36 @@
     <label>Streak<select name="streak"><option value="">–</option>{% for k, v in streaks.items() %}<option value="{{ k }}"{{ ' selected' if note.streak == k }}>{{ v }}</option>{% endfor %}</select></label>
     <label class="check"><input type="checkbox" name="pivot"{{ ' checked' if note.pivot }}> I pivoted to another comp</label>
     <label class="wide">Note<input name="note" maxlength="280" value="{{ note.note or '' }}" placeholder="optional: what you would do differently"></label>
+    {% set had = note.opening or {} %}
+    <details class="wide opening-form"{{ ' open' if had.champions }}>
+      <summary>Your opening at 2-1 <span class="muted">to see which comps it led to; the augment is your first one</span></summary>
+      {% for cost, group in starters.items() if group %}
+      <div class="pick-tiles">
+        {% for c in group %}
+        <label class="pick c{{ c.cost }}" title="{{ c.name | game_name }} ({{ c.cost }}-cost)">
+          <input type="checkbox" name="champion" value="{{ c.id }}"{{ ' checked' if c.id in (had.champions or []) }}>
+          <span class="face" data-initials="{{ c.name | initials }}">{% if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span>
+          <span class="pick-name">{{ c.name | game_name }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      {% endfor %}
+      <div class="component-ticks">
+        {% for i in components %}{% set n = (had.components or []) | select('equalto', i.id) | list | length %}
+        <span class="component-tick">{{ item(i) }}{% for copy in range(2) %}<input type="checkbox" name="component" value="{{ i.id }}" aria-label="{{ i.name | game_name }} {{ copy + 1 }}"{{ ' checked' if copy < n }}>{% endfor %}</span>
+        {% endfor %}
+      </div>
+      <p class="muted small">Two boxes per component: tick both if you had two.</p>
+    </details>
     <button class="btn small" type="submit">Save notes</button>
   </form>
+  {% if led %}
+  <h3 class="fit-title">Where your opening led <span class="muted">with today's tier list</span></h3>
+  <p class="small">{% if led.place and led.place <= 3 %}You ended on {{ led.played.comp.name | game_text }}, one of the three comps that fit it best.
+    {%- elif led.place %}You ended on {{ led.played.comp.name | game_text }}: it comes {{ led.place }} of {{ led.comps }} for this opening.
+    {%- else %}You ended off the meta comps.{% endif %}</p>
+  <div class="fits">{% for f in led.fits %}{{ opening_fit(f, loop.index, picked=(loop.index == led.place), label="you played it") }}{% endfor %}
+  {%- if led.place and led.place > 3 %}{{ opening_fit(led.played, led.place, picked=True, label="you played it") }}{% endif %}</div>
+  {% endif %}
 </section>
 {% endblock %}

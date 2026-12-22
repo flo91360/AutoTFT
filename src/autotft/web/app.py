@@ -32,7 +32,7 @@ from autotft.meta.boards import parse_participant
 from autotft.meta.builds import find_comp
 from autotft.meta.comps import match_comp
 from autotft.references import load_references
-from autotft import lan, quiz
+from autotft import lan, quiz, trainer
 from autotft.fundamentals import INTEREST, level_plans, levels_by_stage
 from autotft.favorites import STYLES, comp_style, current_ids, load_favorites, toggle_favorite
 from autotft.review import patch_review, trusted_comps
@@ -600,6 +600,7 @@ def create_app(
         augment_names = sorted(
             {a.local_name or a.name for a in gamedata.augments.values()} if gamedata else set()
         )
+        note = load_journal(settings.journal_path).get(match_id) or {}
         return templates.TemplateResponse(
             request,
             "game.html",
@@ -608,7 +609,10 @@ def create_app(
                 "g": sheet,
                 "lobby": lobby_rank((cache.get("lobby_ranks") or {}).get(match_id)),
                 "match_id": match_id,
-                "note": {**(load_journal(settings.journal_path).get(match_id) or {})},
+                "note": note,
+                "led": opening_led_to(request, note, sheet.get("comp")),
+                "starters": pickable(stats.get("comps", []), gamedata),
+                "components": basic_components(gamedata),
                 "augment_names": augment_names,
                 "augment_label": lambda v: augment_label(v, gamedata),
                 "streaks": STREAKS,
@@ -715,6 +719,69 @@ def create_app(
         quiz.record_answer(settings.quiz_path, question, given)
         return RedirectResponse(f"/quiz?{urlencode({'q': question['id'], 'given': given})}", status_code=303)
 
+    def opening_trainer(request: Request) -> tuple[dict | None, trainer.Trainer | None]:
+        stats, gamedata = stats_or_none(request), gamedata_or_none()
+        if not stats or not stats.get("comps") or gamedata is None:
+            return stats, None
+        return stats, trainer.Trainer(stats["comps"], gamedata, load_augment_stats(settings.augment_stats_path))
+
+    def basic_components(gamedata: GameData | None) -> list[dict]:
+        items = gamedata.items.values() if gamedata else ()
+        found = [{"id": i.api_name, "name": i.name, "kind": i.kind, "icon": i.icon} for i in items if i.kind == "component"]
+        return sorted(found, key=lambda i: str(game_name(i["name"])))
+
+    def opening_led_to(request: Request, note: dict, played: dict | None) -> dict | None:
+        """After a finished game: the comps its opening led to, and where the one played stands."""
+        opening = trainer.opening_of({**(note.get("opening") or {}), "augments": (note.get("augments") or [])[:1]})
+        _, coach = opening_trainer(request) if opening.champions else (None, None)
+        if coach is None:
+            return None
+        ranking = coach.ranking(opening)
+        place = next((i for i, fit in enumerate(ranking) if played and fit.comp["id"] == played["id"]), None)
+        return {
+            "fits": [coach.explain(fit) for fit in ranking[:3]],
+            "played": coach.explain(ranking[place]) if place is not None else None,
+            "place": place + 1 if place is not None else None,
+            "comps": len(ranking),
+        }
+
+    @app.get("/openings", response_class=HTMLResponse)
+    def openings_page(request: Request, done: str = "") -> HTMLResponse:
+        """A made-up opening and four comps to choose from; after the answer, the three best fits."""
+        stats, coach = opening_trainer(request)
+        path = mode_settings(request).openings_path
+        context: dict = {"stats": stats, "answers": trainer.load_answers(path), "page": "openings"}
+        last = context["answers"]["last"] if done else None
+        if coach and last and coach.usable(trainer.opening_of(last["opening"]), last["choices"]):
+            opening = trainer.opening_of(last["opening"])
+            ranking = coach.ranking(opening)
+            place = next(i for i, fit in enumerate(ranking) if fit.comp["id"] == last["given"])
+            context.update(
+                last=last,
+                opening=coach.describe(opening),
+                fits=[coach.explain(fit) for fit in ranking[:3]],
+                picked=coach.explain(ranking[place]),
+                picked_rank=place + 1,
+            )
+        elif coach and (question := trainer.current_question(path, coach)):
+            by_id = {c["id"]: c for c in stats["comps"]}
+            context.update(
+                question=question,
+                opening=coach.describe(trainer.opening_of(question["opening"])),
+                choices=[by_id[c] for c in question["choices"]],
+            )
+        return templates.TemplateResponse(request, "openings.html", context)
+
+    @app.post("/openings")
+    async def openings_answer(request: Request):
+        if not _same_origin(request):
+            raise HTTPException(status_code=403, detail="Form posted from another site")
+        form = {k: v[0] for k, v in parse_qs((await request.body()).decode("utf-8")).items()}
+        _, coach = opening_trainer(request)
+        if coach:
+            trainer.answer(mode_settings(request).openings_path, coach, form.get("given", ""))
+        return RedirectResponse("/openings?done=1", status_code=303)
+
     @app.get("/basics", response_class=HTMLResponse)
     def basics(request: Request) -> HTMLResponse:
         """Economy and levels: interest, the level the field reaches by stage, the level plans."""
@@ -808,8 +875,9 @@ def create_app(
         cache = load_cache(settings.my_matches_path)
         if match_id not in (cache.get("matches") or {}):
             raise HTTPException(status_code=404, detail="Game not found in My games")
-        form = {k: v[0] for k, v in parse_qs((await request.body()).decode("utf-8")).items()}
-        save_entry(settings.journal_path, match_id, form, gamedata_or_none())
+        fields = parse_qs((await request.body()).decode("utf-8"))
+        opening = {"champions": fields.pop("champion", []), "components": fields.pop("component", [])}
+        save_entry(settings.journal_path, match_id, {k: v[0] for k, v in fields.items()}, gamedata_or_none(), opening)
         return RedirectResponse(f"/me/games/{match_id}?saved=1#journal", status_code=303)
 
     @app.get("/settings", response_class=HTMLResponse)
