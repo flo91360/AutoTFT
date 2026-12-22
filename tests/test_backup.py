@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta
 
 import pytest
@@ -173,21 +174,25 @@ def test_games_and_lp_read_since_the_backup_stay():
     assert merge_games(old, {}) is old and merge_games(old, {"puuid": "someone else", "matches": {"Z": 1}}) is old
 
 
+def players_read(settings) -> int:
+    with closing(sqlite3.connect(settings.db_path)) as conn:  # an open file cannot be replaced on Windows
+        return conn.execute("SELECT COUNT(*) FROM crawled").fetchone()[0]
+
+
 def test_the_collected_games_come_back_when_asked(mine):
     saved = backup_data(mine, BY_HAND, now=datetime(2026, 12, 20, 9, 0)).folder.name
     with Store(mine.db_path) as store:
         store.mark_crawled(["p3"], at=2)
     restore(mine, saved)
-    count = lambda: sqlite3.connect(mine.db_path).execute("SELECT COUNT(*) FROM crawled").fetchone()[0]  # noqa: E731
-    assert count() == 3  # your files only
+    assert players_read(mine) == 3  # your files only
     restore(mine, saved, database=True)
-    assert count() == 2
+    assert players_read(mine) == 2
     # A database too broken to be read is put aside, and the copy takes its place.
     for suffix in ("", "-wal", "-shm"):
         mine.db_path.with_name(mine.db_path.name + suffix).unlink(missing_ok=True)
     mine.db_path.write_bytes(b"not a database at all" * 100)
     restore(mine, saved, database=True)
-    assert count() == 2 and integrity(mine.db_path) == "ok"
+    assert players_read(mine) == 2 and integrity(mine.db_path) == "ok"
 
 
 @pytest.mark.parametrize("database, kept", [(True, KEEP), (False, KEEP_FILES)])
@@ -204,8 +209,7 @@ def test_the_oldest_backup_can_be_restored(mine, database, kept):
 
     restore(mine, oldest, database=database)
     assert "EUW1_1" in mine.journal_path.read_text(encoding="utf-8") and mine.riot_id == "Me#EUW"
-    with Store(mine.db_path) as store:
-        assert store.conn.execute("SELECT COUNT(*) FROM crawled").fetchone()[0] == (2 if database else 3)
+    assert players_read(mine) == (2 if database else 3)
 
 
 def test_a_broken_backup_changes_nothing(mine):
