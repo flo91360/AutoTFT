@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     installed = selfupdate.Installed(home)
     updater = make_updater(settings, UPDATE_EVERY_HOURS)
     app = create_app(settings, updater=updater, installed=installed)
-    if args.check is not None:
+    if args.check is not None:  # the installed AutoTFT.exe asks this of the next one: 0 has to mean "it runs"
         pages = check_pages(app)
         failed = [f"{page} ({code})" for page, code in pages.items() if code != 200]
         print(f"AutoTFT {__version__} (build {(installed.build or 'source')[:7]}): "
