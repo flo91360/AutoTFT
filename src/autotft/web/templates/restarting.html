@@ -1,0 +1,21 @@
+{% extends "plain.html" %}
+{% block title %}AutoTFT · Starting build {{ before.build }}{% endblock %}
+{% block content %}
+<h1>Starting build {{ before.build }}</h1>
+<p>AutoTFT stops, then starts again with the version you used before, in about 20 seconds. This page then opens the Settings by itself.</p>
+<p class="progress"><span class="spinner" aria-hidden="true"></span></p>
+<p class="muted small">Nothing after a minute? Launch AutoTFT.exe again.</p>
+<script>
+  // The build left still answers for a second or two; wait for the other one.
+  const poll = async () => {
+    try {
+      const status = await (await fetch("/api/status", { cache: "no-store" })).json();
+      if (status.build !== {{ build | tojson }}) { window.location.href = "/settings#about"; return; }
+    } catch {
+      // not started yet
+    }
+    setTimeout(poll, 1000);
+  };
+  setTimeout(poll, 1000);
+</script>
+{% endblock %}

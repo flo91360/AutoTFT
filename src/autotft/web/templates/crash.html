@@ -1,0 +1,11 @@
+{% extends "plain.html" %}
+{% block title %}AutoTFT · This page failed{% endblock %}
+{% block content %}
+<h1>This page failed</h1>
+<p>AutoTFT stopped on an error while making it: <code>{{ error }}</code>. The other pages may well work, and the details are in AutoTFT's window.</p>
+<p><a class="btn primary" href="/">Comps</a> <a class="btn ghost" href="/me">My games</a> <a class="btn ghost" href="/settings">Settings</a></p>
+{% if previous %}{% set before = previous %}
+<h2>Did it start with the last version?</h2>
+{% include "_previous.html" %}
+{% endif %}
+{% endblock %}

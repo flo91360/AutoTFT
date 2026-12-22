@@ -18,6 +18,7 @@ from pathlib import Path
 
 import httpx
 
+from autotft.backup import daily_backup
 from autotft.config import DOUBLE_UP, MODE_LABELS, MODES, SOLO, TIER_ORDER, Settings
 from autotft.files import write_json
 from autotft.gamedata.cdragon import fetch_gamedata
@@ -577,6 +578,7 @@ def refresh_after_upgrade(settings: Settings) -> bool:
 
 
 def run_update(settings: Settings, args: argparse.Namespace) -> int:
+    daily_backup(settings)  # your own files, once a day
     gamedata = _load_or_fetch_gamedata(settings, refresh=True)
     # MetaTFT's augment tier list; a failure never stops the update.
     refresh_augment_tiers(settings.augment_stats_path, language=settings.game_locale)
@@ -920,7 +922,7 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
     watch = make_game_watch(settings, args.watch_every) if args.watch_every > 0 else None
     if watch is not None:
         watch.start()
-    from autotft.lan import bind_host
+    from autotft.lan import SERVER, bind_host
 
     args.host = args.host or bind_host(settings)
     url = f"http://{'127.0.0.1' if args.host == '0.0.0.0' else args.host}:{args.port}/"
@@ -928,7 +930,7 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
     print(f"AutoTFT running at {url} (Ctrl+C to stop)")
     try:
-        uvicorn.run(create_app(settings, updater=updater), host=args.host, port=args.port, log_level="warning")
+        uvicorn.run(create_app(settings, updater=updater), host=args.host, port=args.port, **SERVER)
     finally:
         if updater is not None:
             updater.stop()

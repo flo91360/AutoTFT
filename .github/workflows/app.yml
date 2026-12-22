@@ -1,7 +1,8 @@
 name: Windows app
 
-# Builds AutoTFT.exe. On main, publishes it as the latest GitHub Release, so it can be
-# downloaded from https://github.com/flo91360/AutoTFT/releases/latest/download/AutoTFT.exe
+# Builds AutoTFT.exe. On main, publishes it once the tests pass: as the latest GitHub Release, so it can
+# be downloaded from https://github.com/flo91360/AutoTFT/releases/latest/download/AutoTFT.exe, and under
+# a tag of its own, so the last five builds stay available.
 on:
   push:
     branches: [main]
@@ -13,9 +14,15 @@ permissions:
 
 concurrency:
   group: app-${{ github.ref }}
-  cancel-in-progress: true
+  # On main, the next run waits: a release is never cut in the middle.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  tests:
+    name: tests
+    if: github.event_name != 'pull_request' # the Tests workflow runs there
+    uses: ./.github/workflows/tests.yml
+
   build:
     name: build AutoTFT.exe
     runs-on: windows-latest
@@ -38,6 +45,14 @@ jobs:
           $env:AUTOTFT_HOME = "$env:RUNNER_TEMP\autotft-home"
           .\dist\AutoTFT.exe --check
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          # An update starts the new exe from the running one before it installs it.
+          Copy-Item dist\AutoTFT.exe "$env:RUNNER_TEMP\AutoTFT-new.exe"
+          .\dist\AutoTFT.exe --check "$env:RUNNER_TEMP\AutoTFT-new.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # A program that answers with an error is refused.
+          .\dist\AutoTFT.exe --check "$env:SystemRoot\System32\where.exe"
+          if ($LASTEXITCODE -ne 1) { exit 1 }
+          exit 0
       - uses: actions/upload-artifact@v4
         with:
           name: AutoTFT-exe
@@ -46,23 +61,40 @@ jobs:
 
   release:
     name: publish the release
-    needs: build
+    needs: [tests, build]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: AutoTFT-exe
-      - name: Replace the latest release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+      - name: Publish this build under its own tag
         run: |
-          gh release delete app-latest --cleanup-tag --yes || true
-          gh release create app-latest AutoTFT.exe \
+          gh release create "build-$(date -u +%Y%m%d-%H%M)-${GITHUB_SHA::7}" AutoTFT.exe \
             --target "$GITHUB_SHA" \
-            --title "AutoTFT for Windows" \
-            --latest \
-            --notes "Download AutoTFT.exe and double-click it. The first time, Windows SmartScreen may warn about an unknown publisher: click More info, then Run anyway. Built from ${GITHUB_SHA::7}."
+            --title "Build ${GITHUB_SHA::7} of $(date -u +%Y-%m-%d)" \
+            --latest=false \
+            --notes "One of the last five builds, to go back to it by hand: close AutoTFT, then put this AutoTFT.exe in place of yours. Your settings and data stay."
+      - name: Replace the latest release
+        # AutoTFT.exe reads this one at launch. Its tag has to move, so it is deleted and made again.
+        run: |
+          for attempt in 1 2 3; do
+            gh release delete app-latest --cleanup-tag --yes || true
+            if gh release create app-latest AutoTFT.exe \
+              --target "$GITHUB_SHA" \
+              --title "AutoTFT for Windows" \
+              --latest \
+              --notes "Download AutoTFT.exe and double-click it. The first time, Windows SmartScreen may warn about an unknown publisher: click More info, then Run anyway. Built from ${GITHUB_SHA::7}."
+            then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - name: Keep the last five builds
+        run: |
+          gh release list --limit 100 --json tagName --jq '.[].tagName | select(startswith("build-"))' | sort -r | tail -n +6 |
+            while read -r tag; do gh release delete "$tag" --cleanup-tag --yes; done
