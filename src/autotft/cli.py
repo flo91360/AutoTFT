@@ -52,6 +52,7 @@ from autotft.meta.elo import at_or_above, band_index, band_label, default_band, 
 from autotft.meta.heroes import hero_augments
 from autotft.meta.metatft import REFRESH_AFTER, fetch_planner_codes, refresh_augment_tiers
 from autotft.meta.hotfix import detect_hotfix
+from autotft.meta.livepatch import is_live, load_live_patch, read_live_patches
 from autotft.meta.trends import attach_trends
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
 from autotft.notify import game_message, notify
@@ -69,6 +70,7 @@ log = logging.getLogger("autotft")
 WATCH_EVERY_MINUTES = 3.0
 RAW_PATCHES_KEPT = 2  # the current patch and the previous one keep their raw payloads
 MIN_COACH_GAMES = 100  # games of a rank before the coach compares with them
+NEWS_FOR = timedelta(days=3)  # a patch older than this is not announced as new
 RANK_RECHECKS = 3  # reads of the rank after a game: Riot's league data can lag behind the match
 
 
@@ -192,17 +194,27 @@ def start_augments_refresh(settings: Settings) -> threading.Thread:
     return thread
 
 
-def _record_patch(settings: Settings, gamedata: GameData) -> None:
-    """Remember this version of the game data: a new version starts a new patch."""
+def _record_patch(settings: Settings, gamedata: GameData, client: httpx.Client | None = None) -> None:
+    """Date the games: against the exact patch MetaTFT gives, else against the changes of the game
+    data, where a new version starts a new patch."""
     if not gamedata.fingerprint:
         return
     with Store(settings.db_path) as store:
+        exact = {p.label for p in store.patches(gamedata.set_number) if p.exact}
+        live = read_live_patches(settings.patch_path, gamedata.set_number, exact, client=client)
         patch, is_new = store.record_game_data(
-            gamedata.set_number, gamedata.fingerprint, source=gamedata.source, version_label=gamedata.version_label
+            gamedata.set_number,
+            gamedata.fingerprint,
+            source=gamedata.source,
+            version_label=gamedata.version_label,
+            guess=not live,
         )
-    if is_new and patch.start_ms:
-        log.warning("New game data detected: patch %s starts now; stats will move to it", patch.label)
-        notify("New patch", f"Patch {patch.label} detected: AutoTFT collects its games; the tier list moves to it at 300 games.")
+        if live:
+            patch, is_new = store.follow_patches(gamedata.set_number, [(p.label, p.start_ms) for p in live])
+    if is_new and patch.started_at:
+        log.warning("New patch %s, since %s UTC: stats will move to it", patch.label, patch.started_at.strftime("%Y-%m-%d %H:%M"))
+        if datetime.now(timezone.utc) - patch.started_at < NEWS_FOR:
+            notify("New patch", f"Patch {patch.label} is out: AutoTFT collects its games; the tier list moves to it at 300 games.")
     elif is_new:
         log.info("Patch %s recorded", patch.label)
 
@@ -452,9 +464,11 @@ def mode_stats(settings: Settings, args: argparse.Namespace) -> int:
             )
     counts = dict(patch_counts)
     newest = patch_counts[0][0]
-    # A hotfix leaves no trace but the results: look for a sudden break inside the newest patch.
+    # Without the exact patch, a hotfix leaves no trace but the results: look for a sudden break
+    # inside the newest one.
     start_ms = current.start_ms if current is not None and current.label == newest else 0
-    hotfix_hint = detect_hotfix([b for b in boards if b.patch == newest], gamedata, patch_start_ms=start_ms)
+    exact = current is not None and is_live(load_live_patch(settings.patch_path))
+    hotfix_hint = None if exact else detect_hotfix([b for b in boards if b.patch == newest], gamedata, patch_start_ms=start_ms)
     if hotfix_hint:
         log.warning(
             "Possible hotfix on %s: %d champions changed (%s)",
@@ -547,6 +561,8 @@ def refresh_after_upgrade(settings: Settings) -> bool:
     if saved is None or saved.get("app_version") == _code_version() or not settings.db_path.is_file():
         return False
     log.info("AutoTFT was updated: computing the stats again")
+    if settings.gamedata_path.is_file():
+        _record_patch(settings, GameData.load(settings.gamedata_path))  # games dated as this version does
     if cmd_stats(settings, argparse.Namespace(force=True)) != 0:
         return False
     with MY_GAMES_LOCK:

@@ -92,7 +92,8 @@
       {% if stats %}
       <dl class="facts">
         <dt>Set</dt><dd>{{ stats.set_name or 'TFT' }}{% if stats.set_number and stats.set_name != 'Set ' ~ stats.set_number %} (Set {{ stats.set_number }}){% endif %}</dd>
-        <dt>Patch</dt><dd>{{ stats.patches | join(', ') or '?' }}</dd>
+        {% set live = live_patch() %}{% set hand = patch_by_hand(stats) %}
+        <dt>Patch</dt><dd>{{ stats.patches | join(', ') or '?' }}{% if stats.patch_info and stats.patch_info.started_at %} <span class="muted">since {{ stats.patch_info.started_at | when }}</span>{% endif %}</dd>
         <dt>Games</dt><dd>{{ stats.matches | number }} games · {{ stats.boards | number }} final boards · {{ stats.comps | length }} comps</dd>
         {% if stats.sources.min_tier %}<dt>From</dt><dd>{{ stats.sources.min_tier | title }} and above{% if stats.sources.regions %} · {{ stats.sources.regions | map('title') | join(', ') }}{% elif stats.sources.platforms %} · {{ stats.sources.platforms | join(', ') | upper }}{% endif %}</dd>{% endif %}
         <dt>Updated</dt><dd><time datetime="{{ stats.generated_at }}" data-ago>{{ stats.generated_at | ago }}</time> <span class="muted">({{ stats.generated_at | when }})</span></dd>
@@ -104,8 +105,13 @@
       {% endif %}
       {% if upd.state == 'error' and upd.error %}<p class="notice bad" style="margin: 12px 0 0">Last update failed: {{ upd.error }}</p>{% endif %}
       {% if upd.auto and upd.state != 'running' %}<p style="margin: 14px 0 0"><button class="btn ghost small" type="button" data-update-now><span>Update now</span></button></p>{% endif %}
-      {% if stats %}<p class="muted small" style="margin: 14px 0 0">A hotfix changes numbers on Riot's servers without a new version, so AutoTFT may not see it.
-        If one came out, start a new patch now: the stats move to it once it has {{ stats.patch_info.min_matches if stats.patch_info else 300 }} games.</p>
+      {% if stats and hand %}<p class="muted small" style="margin: 14px 0 0">You started a new patch by hand: {{ hand.label }}, since {{ hand.started_at | when }}.
+        If it was a mistake, its games go back to {{ hand.previous }}.</p>
+      <p style="margin: 8px 0 0"><button class="btn ghost small" type="button" data-hotfix-undo><span>Undo, back to {{ hand.previous }}</span></button></p>
+      {% elif stats and live %}<p class="muted small" style="margin: 14px 0 0">The live patch is {{ live.label }}, since {{ live.started_at | when }}. AutoTFT reads it on MetaTFT's site at each update,
+        small patches included: nothing to do on a patch day.</p>
+      {% elif stats %}<p class="muted small" style="margin: 14px 0 0">MetaTFT's site does not say which patch is live at the moment, so AutoTFT goes by the game files. A hotfix does not change them:
+        if one came out, start a new patch now. The stats move to it once it has {{ stats.patch_info.min_matches if stats.patch_info else 300 }} games, and it can be undone here.</p>
       <p style="margin: 8px 0 0"><button class="btn ghost small" type="button" data-hotfix><span>A hotfix came out: start a new patch now</span></button></p>{% endif %}
     </section>
 

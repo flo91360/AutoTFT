@@ -7,8 +7,10 @@ request, so a fresh ``autotft update`` shows up on the next refresh.
 from __future__ import annotations
 
 import re
+import sqlite3
 
 from collections.abc import Awaitable, Callable
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -51,6 +53,7 @@ from autotft.meta.augment_tiers import augment_tier_list, load_augment_stats, me
 from autotft.meta.augments import METATFT_URL, augment_guide, comp_augments, guide_entries, language_name
 from autotft.meta.elo import band_label
 from autotft.meta.items import item_guide
+from autotft.meta.livepatch import is_live, load_live_patch
 from autotft.meta.openers import comps_for_picks, pickable
 from autotft.meta.stats import TIER_MEANING, TIER_ORDER, load_stats
 from autotft.riot.routing import PLATFORM_TO_REGION
@@ -290,6 +293,35 @@ def create_app(
                     report = rebuild_me(cache, stats, gamedata, chosen.me_path, settings.my_matches_path, chosen.mode)
         return report
 
+    def live_patch() -> dict | None:
+        """The patch being played, with its exact start, when MetaTFT's file can be read."""
+        saved = load_live_patch(settings.patch_path)
+        if not is_live(saved):
+            return None
+        started = datetime.fromtimestamp(saved["start_ms"] / 1000, timezone.utc)
+        return {**saved, "started_at": started.isoformat(timespec="seconds")}
+
+    def patch_by_hand(stats: dict | None) -> dict | None:
+        """The patch the hotfix button started last, if it is still the newest one, and what undoing
+        it goes back to."""
+        if not stats or not settings.db_path.is_file():
+            return None
+        try:
+            with Store(settings.db_path) as store:
+                patches = store.patches(stats.get("set_number") or 0)
+        except sqlite3.Error:
+            return None
+        if len(patches) < 2 or not patches[-1].by_hand:
+            return None
+        started = patches[-1].started_at
+        return {
+            "label": patches[-1].label,
+            "started_at": started.isoformat(timespec="seconds") if started else None,
+            "previous": patches[-2].label,
+        }
+
+    templates.env.globals["live_patch"] = live_patch
+    templates.env.globals["patch_by_hand"] = patch_by_hand
     templates.env.globals["mode_of"] = mode_choice
     templates.env.globals["modes"] = MODE_LABELS
 
@@ -897,6 +929,22 @@ def create_app(
         if updater is not None:
             updater.trigger()  # the stats move to the new patch once it has enough games
         return JSONResponse({"patch": patch.label, "started_at": patch.started_at.isoformat(timespec="seconds")})
+
+    @app.post("/api/hotfix/undo")
+    async def api_undo_hotfix(request: Request) -> JSONResponse:
+        """Take back a new patch started by mistake: its games go back to the patch before."""
+        if not _same_origin(request):
+            raise HTTPException(status_code=403, detail="Posted from another site")
+        gamedata = gamedata_or_none()
+        patch = None
+        if gamedata is not None and settings.db_path.is_file():
+            with Store(settings.db_path) as store:
+                patch = store.undo_hotfix(gamedata.set_number)
+        if patch is None:
+            raise HTTPException(status_code=409, detail="No patch started by hand to undo")
+        if updater is not None:
+            updater.trigger()
+        return JSONResponse({"patch": patch.label})
 
     @app.get("/api/stats")
     def api_stats(request: Request) -> JSONResponse:

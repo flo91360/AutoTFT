@@ -305,14 +305,15 @@ your finished games in the background, then reloads the page.
    MetaTFT answer in the format AutoTFT reads (`data/sources.json`): a source that broke
    shows in a banner and on the Data page, while the last good data stays in use.
 2. **Patches**: since Set 19 matches carry no patch number, so AutoTFT dates them itself.
-   Each update hashes the Data Dragon content (augment texts included); when it changes,
-   a new patch starts at that moment, games are dated against it, and later updates only
-   collect games of that patch. The more often AutoTFT updates, the closer the patch start.
-   If Riot puts the TFT patch number back in its data, AutoTFT uses it as the label.
-   A new number in Riot's version list starts a patch too. Hotfixes change numbers on
-   Riot's servers only, so AutoTFT looks for them in the results: when several champions
-   do far better or worse from one day of the patch on, a banner offers to start a new
-   patch from that day. Settings also has a button to start one now.
+   Each update reads the live patch and its exact start in the small file MetaTFT's own pages
+   use, small patches between two big ones included ("19.2b"): games are dated against it,
+   even those played while this computer was off, and later updates only collect games of that
+   patch. When the file cannot be read, or when its count of games stands still for two days,
+   AutoTFT guesses: a change of the Data Dragon content or a new number in Riot's version list
+   starts a patch at that moment, and when several champions do far better or worse from one
+   day on, a banner offers to start a new patch from that day (Settings has a button to start
+   one now). A patch started by hand can be undone in one click, and the exact patch replaces
+   the guesses as soon as MetaTFT answers again.
 3. **Matches** (`autotft crawl`): players from TFT-LEAGUE-V1, from Challenger down to
    `--min-tier` (Gold by default), and their recent ranked games from TFT-MATCH-V1, stored
    in `data/autotft.sqlite`. Master and above count as one group (best LP first), each tier

@@ -17,6 +17,7 @@ import httpx
 
 from autotft.gamedata.cdragon import team_planner_url, tft_data_url
 from autotft.gamedata.ddragon import DDRAGON_BASE, data_url
+from autotft.meta.livepatch import fetch_live_patch
 from autotft.meta.metatft import HEADERS, LOOKUP_URL, TIER_LIST_URL, MetaTFTError, parse_planner_codes, parse_tier_list
 
 log = logging.getLogger(__name__)
@@ -60,11 +61,12 @@ def check_cdragon(client: httpx.Client, set_mutator: str | None) -> str:
 
 
 def check_metatft(client: httpx.Client, set_mutator: str | None) -> str:
+    patch = fetch_live_patch(client)
     response = client.get(TIER_LIST_URL, headers=HEADERS)
     response.raise_for_status()
     set_key, _, pairs = parse_tier_list(response.json())
     key = set_mutator or set_key
-    detail = f"{len(pairs)} augments in the tier list"
+    detail = f"patch {patch.label}, {len(pairs)} augments in the tier list"
     if key:
         response = client.get(LOOKUP_URL.format(set_key=key, language="en_us"), headers=HEADERS)
         response.raise_for_status()
