@@ -11,6 +11,7 @@
 </header>
 
 <form class="toolbar compare-pick" method="get" action="/compare">
+  <input type="hidden" name="mode" value="{{ mode_of(request) }}">
   {% for side, chosen in (('a', left), ('b', right)) %}
   <label><span class="sr-only">Comp {{ loop.index }}</span>
     <select name="{{ side }}">

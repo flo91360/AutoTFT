@@ -1,5 +1,3 @@
-import html
-
 from fastapi.testclient import TestClient
 
 from autotft.config import Settings
@@ -9,7 +7,7 @@ from autotft.meta.heroes import carries_hero, damage_share, hero_augments
 from autotft.meta.stats import build_stats, save_stats
 from autotft.web.app import create_app
 
-from conftest import synthetic_boards
+from conftest import synthetic_boards, text
 
 OLAF_TEXT = (
     "Gain an Olaf. Your strongest Olaf becomes a ranged Attack Marksman with a single target Ability "
@@ -103,13 +101,13 @@ def test_hero_augments_page_and_comp_sheet(tmp_path, gamedata):
     save_stats(stats, settings.stats_path)
     client = TestClient(create_app(settings))
 
-    page = " ".join(html.unescape(client.get("/augments").text).split())
+    page = " ".join(text(client.get("/augments")).split())
     assert ">Augments</a>" in page and "Hero augments" in page
     assert "Axe Crescendo" in page and "becomes a <b>Ranged Attack Marksman</b>" in page and OLAF_TEXT in page
     assert "Items on Olaf" in page and "Infinity Edge" in page and f'href="/comp/{comp["id"]}"' in page
     assert "No augment data" not in page
 
-    sheet = " ".join(html.unescape(client.get(f"/comp/{comp['id']}").text).split())
+    sheet = " ".join(text(client.get(f"/comp/{comp['id']}")).split())
     assert "Hero augment: Axe Crescendo." in sheet and "carries this comp in 6 of its 12 games" in sheet
     assert 'href="/augments#TFT19_Olaf_HeroAugment"' in sheet
     other = stats["comps"][1]["id"]

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import html
 import random
+import re
 from collections import Counter
 
 import httpx
@@ -13,6 +15,11 @@ from autotft.meta.boards import Board, parse_participant, patch_from_version
 from autotft.riot.client import RiotClient
 from autotft.riot.ratelimit import RateLimiter
 
+
+def text(response) -> str:
+    """A page as the tests read it: without the mode every link carries (test_pages checks that)."""
+    assert response.status_code == 200, response.text
+    return re.sub(r'[?&]mode=(?:solo|doubleup)(?=["#])', "", html.unescape(response.text))
 
 
 @pytest.fixture(autouse=True)

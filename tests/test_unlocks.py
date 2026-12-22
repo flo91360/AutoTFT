@@ -1,6 +1,5 @@
 """Locked champions: the quest table, the early boards that do without them, the reminders."""
 
-import html
 from dataclasses import replace
 
 import pytest
@@ -12,7 +11,7 @@ from autotft.meta.early import SIZES, early_guide
 from autotft.meta.stats import build_stats, save_stats
 from autotft.web.app import create_app
 
-from conftest import synthetic_boards
+from conftest import synthetic_boards, text
 
 # The test set reuses Set 19's number with its own champion ids: lock three of them.
 LOCKED = {
@@ -64,7 +63,7 @@ def test_reminders_on_the_pages(tmp_path, gamedata, locked):
     gamedata.save(settings.gamedata_path)
     client = TestClient(create_app(settings))
 
-    sheet = html.unescape(client.get("/comp/pentakill-karthus").text)
+    sheet = text(client.get("/comp/pentakill-karthus"))
     assert "ATTENTION" in sheet and "Don't forget to unlock them" in sheet
     warning = sheet[sheet.index("unlock-warning") : sheet.index("</section>", sheet.index("unlock-warning"))]
     # The carry first, then the rest of the board by cost.
@@ -75,15 +74,15 @@ def test_reminders_on_the_pages(tmp_path, gamedata, locked):
     assert "holds the items early" not in warning
     assert 'class="unit lg c4 carry locked' in sheet  # the padlock on the board
 
-    tiers = html.unescape(client.get("/").text)
+    tiers = text(client.get("/"))
     assert tiers.count('class="unlock-chip"') == 3
     assert "Unlock Karthus, Olaf, Evelynn" in tiers
     assert 'href="/comp/pentakill-karthus#unlocks"' in tiers  # the chip opens the sheet's reminder
 
-    early = html.unescape(client.get("/early").text)
+    early = text(client.get("/early"))
     assert "Unlock <b>Evelynn</b> first. Field 3 different K/DA champions." in early
 
-    picks = html.unescape(client.get("/picks?u=TFT19_Olaf").text)
+    picks = text(client.get("/picks?u=TFT19_Olaf"))
     assert 'class="pick c2 locked"' in picks and "starts locked: Reroll 4 times" in picks
     assert 'class="unlock-chip"' in picks
 

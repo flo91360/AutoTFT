@@ -9,8 +9,8 @@
   <div>
     <h1>Augments</h1>
     {% if listed %}
-    <p class="sub">How good each augment is, whatever your comp, in {{ source.source }}'s augment tier list. Offered three
-    augments? Type them in the search, with commas between them, to see them side by side.</p>
+    <p class="sub">How good each augment is, whatever your comp, in {{ source.source }}'s augment tier list: a table to learn before your
+    games. The search takes several names, with commas between them, to compare them.</p>
     <p class="aug-source">
       Tier list kept by <b>{{ source.by or source.source }}</b>
       {%- if source.updated_at %}, edited <time datetime="{{ source.updated_at }}" data-ago>{{ source.updated_at | ago }}</time>{% endif %}
@@ -18,7 +18,7 @@
     </p>
     {% elif measured %}
     <p class="sub">How good each augment is, whatever your comp: its average place when players take it, against the
-    average augment's. Offered three augments? Type them in the search, with commas between them, to see them side by side.</p>
+    average augment's. Learn it before your games: the search takes several names, with commas between them, to compare them.</p>
     {% if source %}
     <p class="aug-source">
       Numbers from <b>{{ source.source }}</b>

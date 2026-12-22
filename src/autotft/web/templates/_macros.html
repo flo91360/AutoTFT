@@ -327,7 +327,7 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
 <div class="opening">
   <div><h3>Champions</h3><div class="units">{% for c in o.champions %}{{ unit(c, size="md", stars_n=0) }}{% endfor %}</div></div>
   {% if o.components %}<div><h3>Components</h3><div class="opening-items">{% for i in o.components %}{{ item(i, size="md") }}{% endfor %}</div></div>{% endif %}
-  {% if o.augments %}<div><h3>Augment{{ 's to pick from' if o.augments | length > 1 }}{% if o.augments[0].rarity %} <span class="muted">{{ o.augments[0].rarity }}</span>{% endif %}</h3>
+  {% if o.augments %}<div><h3>Augment{{ 's to pick from' if o.augments | length > 1 }}{% if o.augments[0].rarity %} <span class="muted">· {{ o.augments[0].rarity }}</span>{% endif %}</h3>
     <ul class="opening-augments">{% for a in o.augments %}<li title="{{ a.local_description or a.description or '' }}"><b>{{ a.local_name or a.name }}</b><span class="muted small">{{ (a.local_description or a.description or '') | truncate(110) }}</span></li>{% endfor %}</ul></div>{% endif %}
 </div>
 {%- endmacro %}
