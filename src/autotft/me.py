@@ -582,13 +582,16 @@ def week_of(moment: datetime) -> str:
 
 def follow_plan(plan: dict | None, comps: Sequence[dict]) -> dict | None:
     """The saved plan with its comps as the tier list knows them now: a comp renamed or put together
-    with another one since Monday stays in the plan, once. One gone from the tier list keeps its line."""
+    with another one since Monday stays in the plan, once. One gone from the tier list keeps its line;
+    one whose tier moved says what it was (``was``)."""
     if not plan or not comps:
         return plan
     kept: dict[str, dict] = {}
     for pick in plan.get("comps") or []:
         comp = find_comp(comps, pick.get("id"))
-        pick = {**pick, "id": comp["id"], "name": comp["name"], "tier": comp["tier"]} if comp else pick
+        if comp:
+            was = {"was": pick["tier"]} if pick.get("tier") not in (None, comp["tier"]) else {}
+            pick = {**pick, "id": comp["id"], "name": comp["name"], "tier": comp["tier"], **was}
         kept.setdefault(pick["id"], pick)
     return {**plan, "comps": list(kept.values())}
 

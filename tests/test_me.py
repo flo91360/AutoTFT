@@ -194,7 +194,11 @@ def test_my_games_page(tmp_path, stats, gamedata):
     }
     save_me(report, settings.me_path)
     page = html.unescape(client.get("/me").text)
-    assert "Focus for your next game" in page and "Reached in 1 of your last 2 games" in page
+    top, _, folded = page.partition('<div class="folds">')
+    assert "For your next game" in top and 'href="/me/games/EUW1_90?' in top  # the results and one tip on top
+    for section in ("week-plan", "games", "by-comp", "more"):  # the rest: one line each, opened on a click
+        assert f'<details class="fold" id="{section}" data-fold>' in folded
+    assert "For your next game" in page and "Reached in 1 of your last 2 games" in page
     save_me(analyze_my_games(my_matches(), stats, gamedata), settings.me_path)
     gamedata.save(settings.gamedata_path)
     page = html.unescape(client.get("/me").text)

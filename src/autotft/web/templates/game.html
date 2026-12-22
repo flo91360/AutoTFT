@@ -17,7 +17,7 @@
 {% if g.gaps %}
 <section class="panel">
   <h2>What to remember from this game</h2>
-  <ol class="tips">{% for line in g.gaps %}<li class="tip"><div><p class="advice">{{ line }}</p></div></li>{% endfor %}</ol>
+  <ol class="tips">{% for line in g.gaps %}<li class="tip"><div><p class="advice">{{ line | game_text }}</p></div></li>{% endfor %}</ol>
 </section>
 {% else %}
 <section class="panel"><h2>Nothing stands out</h2><p class="muted">Your board, items and level match the comp's usual game.</p></section>
@@ -59,9 +59,9 @@
       {{ unit(c, size="md", stars_n=u.stars, items=its, carry=(u.name == g.carry), extra_class=('' if u.in_comp or not (g.comp or g.closest) else 'faded')) }}
     {% endfor %}
   </div>
-  {% if g.missing %}<p><b>Usually there, missing:</b> {{ g.missing | join(', ') }}</p>{% endif %}
-  {% if g.low_stars %}<p><b>Less upgraded than usual:</b> {{ g.low_stars | join(', ') }}</p>{% endif %}
-  {% if g.carry %}<p><b>Carry, {{ g.carry }}:</b> {% if g.carry_items %}{{ g.carry_items | join(', ') }}{% else %}no completed items{% endif %}
+  {% if g.missing %}<p><b>Usually there, missing:</b> {{ g.missing | map('game_name') | join(', ') }}</p>{% endif %}
+  {% if g.low_stars %}<p><b>Less upgraded than usual:</b> {{ g.low_stars | map('game_text') | join(', ') }}</p>{% endif %}
+  {% if g.carry %}<p><b>Carry, {{ g.carry | game_name }}:</b> {% if g.carry_items %}{{ g.carry_items | map('item_name') | join(', ') }}{% else %}no completed items{% endif %}
   </p>{% endif %}
   {% if g.comp %}<p>{{ comp_link(g.comp) }}: open its sheet for the usual board, items and level plan.</p>
   {% elif g.closest %}<p>Closest comp: {{ comp_link(g.closest) }}. Open its sheet for the usual board, items and level plan.</p>{% endif %}
@@ -111,7 +111,7 @@
       {% endfor %}
       <div class="component-ticks">
         {% for i in components %}{% set n = (had.components or []) | select('equalto', i.id) | list | length %}
-        <span class="component-tick">{{ item(i) }}{% for copy in range(2) %}<input type="checkbox" name="component" value="{{ i.id }}" aria-label="{{ i.name | game_name }} {{ copy + 1 }}"{{ ' checked' if copy < n }}>{% endfor %}</span>
+        <span class="component-tick">{{ item(i) }}{% for copy in range(2) %}<input type="checkbox" name="component" value="{{ i.id }}" aria-label="{{ i.name | item_name }} {{ copy + 1 }}"{{ ' checked' if copy < n }}>{% endfor %}</span>
         {% endfor %}
       </div>
       <p class="muted small">Two boxes per component: tick both if you had two.</p>

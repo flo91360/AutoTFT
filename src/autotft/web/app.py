@@ -53,6 +53,7 @@ from autotft.meta.augment_tiers import TIER_MEANING as AUGMENT_TIER_MEANING
 from autotft.meta.augment_tiers import augment_tier_list, load_augment_stats, measured_source
 from autotft.meta.augments import METATFT_URL, augment_guide, comp_augments, guide_entries, language_name
 from autotft.meta.elo import band_label
+from autotft.meta.fallbacks import fallbacks
 from autotft.meta.items import item_guide
 from autotft.meta.livepatch import is_live, load_live_patch
 from autotft.meta.openers import comps_for_picks, pickable
@@ -171,6 +172,13 @@ def heroes_of(stats: dict | None, comp_id: str) -> list[dict]:
     return found
 
 
+def named_heroes(heroes: list[dict], guide: dict | None) -> list[dict]:
+    """The hero augments with the names and texts seen in the game client, when the game data has them."""
+    listed = {h["id"]: h for h in (guide or {}).get("heroes", [])}
+    keys = ("local_name", "local_description", "search")
+    return [{**h, **{k: listed[h["id"]][k] for k in keys}} if h["id"] in listed else h for h in heroes]
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -211,44 +219,48 @@ def create_app(
     def gamedata_or_none() -> GameData | None:
         return GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
 
-    names_cache: dict = {"mtime": None, "names": {}}
+    names_cache: dict = {"mtime": None, "names": {}, "items": {}, "patterns": {}}
 
-    def local_names() -> dict[str, str]:
-        """English name -> the game client's name, read again when the game data file changes."""
+    def local_names(kind: str = "names") -> dict[str, str]:
+        """English name -> the game client's name, read again when the game data file changes.
+        ``kind="items"`` for a text about items: a name shared with a trait is the item's there."""
         try:
             mtime = settings.gamedata_path.stat().st_mtime_ns
         except OSError:
             return {}
         if names_cache["mtime"] != mtime:
             try:
-                names_cache["names"] = GameData.load(settings.gamedata_path).local_names()
+                gamedata = GameData.load(settings.gamedata_path)
+                found = {"names": gamedata.local_names(), "items": gamedata.local_names(items_first=True)}
             except (OSError, ValueError, KeyError, TypeError):
-                names_cache["names"] = {}
-            names_cache["mtime"] = mtime
-        return names_cache["names"]
+                found = {"names": {}, "items": {}}
+            names_cache.update(found, mtime=mtime, patterns={})
+        return names_cache[kind]
 
     def game_name(name: object) -> object:
         """A champion, trait or item name as the game client shows it (French by default)."""
         return local_names().get(name, name) if isinstance(name, str) else name
 
-    text_cache: dict = {"names": None, "pattern": None}
+    def item_name(name: object) -> object:
+        """An item's name as the game client shows it."""
+        return local_names("items").get(name, name) if isinstance(name, str) else name
 
-    def game_text(text: object) -> object:
+    def game_text(text: object, kind: str = "names") -> object:
         """Every champion, trait and item name in a text (a comp name such as "Pentakill Karthus",
         a search string) as the game client shows it."""
-        names = local_names()
+        names = local_names(kind)
         if not isinstance(text, str) or not names:
             return text
-        if text_cache["names"] is not names:
+        if kind not in names_cache["patterns"]:
             words = sorted(names, key=len, reverse=True)
-            text_cache["pattern"] = re.compile(rf"(?<![\w'])({'|'.join(map(re.escape, words))})(?![\w'])")
-            text_cache["names"] = names
-        return text_cache["pattern"].sub(lambda m: names[m.group(1)], text)
+            names_cache["patterns"][kind] = re.compile(rf"(?<![\w'])({'|'.join(map(re.escape, words))})(?![\w'])")
+        return names_cache["patterns"][kind].sub(lambda m: names[m.group(1)], text)
 
-    templates.env.filters["game_name"] = game_name
-    templates.env.filters["game_text"] = game_text
-    # Search strings hold both names, so the English name and the client's name both find a row.
-    templates.env.filters["both_names"] = lambda text: f"{text} {game_text(text)}" if game_text(text) != text else text
+    def both_names(text: str) -> str:
+        """A search string with the English names and the client's, so either finds the row."""
+        return " ".join(dict.fromkeys([text, game_text(text), game_text(text, "items")]))
+
+    templates.env.filters.update(game_name=game_name, item_name=item_name, game_text=game_text, both_names=both_names)
 
     # The Augments page lists every augment of the game data, even when Riot's games list none.
     templates.env.globals["has_gamedata"] = lambda: settings.gamedata_path.is_file()
@@ -462,9 +474,9 @@ def create_app(
             context = {"stats": stats, "elsewhere": comp_elsewhere(request, comp_id), "page": "comps"}
             return page(request, "problem.html", context, status_code=404)
         gamedata = gamedata_or_none()
+        guide = augment_guide(gamedata) if gamedata and gamedata.augments else None
         fits, fits_rated = None, False
-        if gamedata and gamedata.augments:
-            guide = augment_guide(gamedata)
+        if guide:
             fits = comp_augments(guide, comp)
             source = augment_source(stats, gamedata)
             if source:  # each augment's tier, from the Augments page's tier list
@@ -479,10 +491,12 @@ def create_app(
             {
                 "stats": stats,
                 "comp": comp,
-                "heroes": heroes_of(stats, comp_id),
+                "heroes": named_heroes(heroes_of(stats, comp_id), guide),
                 "fits": fits,
                 "fits_rated": fits_rated,
+                "client_names": {a.api_name: {"name": a.local_name} for a in gamedata.augments.values() if a.local_name} if gamedata else {},
                 "starred": comp_id in current_ids(load_favorites(settings.favorites_path), comps),
+                "fallbacks": fallbacks(comp, comps),
                 "language": language_name(settings.game_locale),
                 "metatft_url": METATFT_URL,
                 "page": "comps",
@@ -496,11 +510,7 @@ def create_app(
         guide = augment_guide(gamedata) if gamedata and gamedata.augments else None
         source = augment_source(stats, gamedata)
         table = augment_tier_list(source, guide_entries(guide), stage) if source or guide else None
-        heroes = (stats or {}).get("heroes", [])
-        if guide:  # the hero cards get the names seen in game, for the search
-            listed = {h["id"]: h for h in guide["heroes"]}
-            keys = ("local_name", "local_description", "search")
-            heroes = [{**h, **{k: listed[h["id"]][k] for k in keys}} if h["id"] in listed else h for h in heroes]
+        heroes = named_heroes((stats or {}).get("heroes", []), guide)
         return page(
             request,
             "augments.html",
@@ -717,7 +727,7 @@ def create_app(
 
     def quiz_questions(request: Request) -> tuple[dict | None, list[dict]]:
         stats = stats_or_none(request)
-        return stats, quiz.questions(stats, name=game_text)
+        return stats, quiz.questions(stats, name=game_text, item=item_name)
 
     @app.get("/quiz", response_class=HTMLResponse)
     def quiz_page(request: Request, q: str = "", given: str = "") -> HTMLResponse:
@@ -763,7 +773,7 @@ def create_app(
     def basic_components(gamedata: GameData | None) -> list[dict]:
         items = gamedata.items.values() if gamedata else ()
         found = [{"id": i.api_name, "name": i.name, "kind": i.kind, "icon": i.icon} for i in items if i.kind == "component"]
-        return sorted(found, key=lambda i: str(game_name(i["name"])))
+        return sorted(found, key=lambda i: str(item_name(i["name"])))
 
     def opening_led_to(request: Request, note: dict, played: dict | None) -> dict | None:
         """After a finished game: the comps its opening led to, and where the one played stands."""
@@ -851,17 +861,25 @@ def create_app(
 
     @app.get("/focus", response_class=HTMLResponse)
     def focus(request: Request, comp: str = "") -> HTMLResponse:
-        """One comp on one compact screen (a second screen or a phone): board, items, early holder,
-        level plan. A static reference read between rounds; the comp picked is kept in a cookie."""
+        """One comp on one screen (a second screen or a phone): its boards from level 4 to the last,
+        its items, its planner code and two comps to move to. A static reference, the same in every
+        game; each mode remembers the comp picked in a cookie."""
         stats = stats_or_none(request)
         comps = (stats or {}).get("comps", [])
-        wanted = comp or request.cookies.get("focus_comp", "")
-        chosen = find_comp(comps, wanted)
-        response = page(
-            request, "focus.html", {"stats": stats, "comps": comps, "comp": chosen, "page": "focus"}
-        )
+        mode = mode_choice(request)
+        cookie = "focus_comp" if mode == SOLO else f"focus_comp_{mode}"
+        chosen = find_comp(comps, comp or request.cookies.get(cookie, ""))
+        context = {
+            "stats": stats,
+            "comps": comps,
+            "comp": chosen,
+            "fallbacks": fallbacks(chosen, comps) if chosen else [],
+            "favorites": current_ids(load_favorites(settings.favorites_path), comps),
+            "page": "focus",
+        }
+        response = page(request, "focus.html", context)
         if chosen and comp:
-            response.set_cookie("focus_comp", chosen["id"], max_age=60 * 60 * 24 * 365, samesite="lax")
+            response.set_cookie(cookie, chosen["id"], max_age=COOKIE_AGE, samesite="lax")
         return response
 
     @app.get("/refs", response_class=HTMLResponse)

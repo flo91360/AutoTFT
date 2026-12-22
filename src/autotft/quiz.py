@@ -25,17 +25,19 @@ def _shuffled(question_id: str, right: str, wrong: list[str]) -> list[str]:
     return choices
 
 
-def questions(stats: dict | None, name=lambda text: text) -> list[dict]:
-    """Every question the stats can ask; ``name`` turns English names into the client's."""
+def questions(stats: dict | None, name=lambda text: text, item=None) -> list[dict]:
+    """Every question the stats can ask; ``name`` turns English names into the client's, ``item``
+    does it for an item's (``name`` without it)."""
+    item = item or name
     comps = (stats or {}).get("comps", [])
     comps = [c for c in comps if not c.get("low_sample")] or comps
     out: list[dict] = []
-    item_pool = sorted({name(i["name"]) for c in comps for k in c.get("key_units", []) for i in k.get("items", [])})
+    item_pool = sorted({item(i["name"]) for c in comps for k in c.get("key_units", []) for i in k.get("items", [])})
     cheap_pool = sorted({name(u["name"]) for c in comps for u in c.get("units", []) if (u.get("cost") or 9) <= 2})
     for comp in comps:
         title = name(comp["name"])
         carry = comp.get("carry") or {}
-        items = [name(i["name"]) for i in (carry.get("items") or [])[:3]]
+        items = [item(i["name"]) for i in (carry.get("items") or [])[:3]]
         if len(items) == 3:
             right = ", ".join(sorted(items))
             rng = random.Random(f"items:{comp['id']}")
@@ -63,7 +65,7 @@ def questions(stats: dict | None, name=lambda text: text) -> list[dict]:
                     "id": qid, "comp": comp["id"], "kind": "Early game",
                     "prompt": f"{title}: who holds {name(holder.get('carry') or 'the carry')}'s items before it shows up?",
                     "choices": _shuffled(qid, right, wrong), "answer": right,
-                    "explain": f"{right}: " + "; ".join(holder.get("reasons") or ["the closest fit among the cheap champions"]) + ".",
+                    "explain": f"{right}: " + "; ".join(map(name, holder.get("reasons") or ["the closest fit among the cheap champions"])) + ".",
                 })
         if comp.get("tier") in TIERS:
             qid = f"tier:{comp['id']}"

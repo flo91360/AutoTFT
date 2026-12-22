@@ -15,7 +15,7 @@
 {% macro unit(c, size="md", stars_n=None, items=None, carry=False, name=True, note=None, extra_class="", key=False) -%}
 {%- set n = stars_n if stars_n is not none else c.stars -%}
 <span class="unit {{ size }} c{{ c.cost or 0 }}{{ ' carry' if carry }}{{ ' locked' if c.unlock }}{{ ' ' ~ extra_class if extra_class }}"
-      title="{{ c.name | game_name }}{% if (c.name | game_name) != c.name %} ({{ c.name }}){% endif %} · {{ c.cost or '?' }}-cost{% if n %} · usually {{ n }}-star{% endif %}{% if carry %} · carry{% endif %}{% if c.unlock %} · locked: {{ c.unlock.text }}{% endif %}"
+      title="{{ c.name | game_name }}{% if (c.name | game_name) != c.name %} ({{ c.name }}){% endif %} · {{ c.cost or '?' }}-cost{% if n %} · usually {{ n }}-star{% endif %}{% if carry %} · carry{% endif %}{% if c.unlock %} · locked: {{ c.unlock.text | game_text }}{% endif %}"
       {%- if key %} data-key-unit{% endif %}>
   {%- if n %}{{ stars(n) }}{% endif -%}
   <span class="face" data-initials="{{ c.name | initials }}">
@@ -30,7 +30,7 @@
 
 {#- A champion inside a sentence: small portrait and name. -#}
 {% macro champ(c, extra="") -%}
-<span class="champ c{{ c.cost or 0 }}{{ ' locked' if c.unlock }}" title="{{ c.name | game_name }}{% if (c.name | game_name) != c.name %} · {{ c.name }}{% endif %} ({{ c.cost or '?' }}-cost){% if c.unlock %} · locked: {{ c.unlock.text }}{% endif %}">
+<span class="champ c{{ c.cost or 0 }}{{ ' locked' if c.unlock }}" title="{{ c.name | game_name }}{% if (c.name | game_name) != c.name %} · {{ c.name }}{% endif %} ({{ c.cost or '?' }}-cost){% if c.unlock %} · locked: {{ c.unlock.text | game_text }}{% endif %}">
   <span class="face" data-initials="{{ c.name | initials }}">
     {%- if c.icon %}<img src="{{ c.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
   </span>
@@ -41,11 +41,11 @@
 {%- endmacro %}
 
 {% macro item(i, show_name=True, size="sm") -%}
-<span class="item {{ size }} kind-{{ i.kind or 'other' }}" title="{{ i.name | game_name }}{% if (i.name | game_name) != i.name %} · {{ i.name }}{% endif %}">
+<span class="item {{ size }} kind-{{ i.kind or 'other' }}" title="{{ i.name | item_name }}{% if (i.name | item_name) != i.name %} · {{ i.name }}{% endif %}">
   <span class="item-icon" data-initials="{{ i.name | initials }}">
     {%- if i.icon %}<img src="{{ i.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
   </span>
-  {%- if show_name %}<span class="item-name">{{ i.name | game_name }}</span>{% endif -%}
+  {%- if show_name %}<span class="item-name">{{ i.name | item_name }}</span>{% endif -%}
 </span>
 {%- endmacro %}
 
@@ -112,11 +112,11 @@
   <span class="eh-label">Early items:</span> <span>straight on {{ h.carry | game_name }}, cheap enough to have from the start.</span>
   {%- else %}
   <span class="eh-label">Until {{ h.carry | game_name }}:</span> {{ champ(h) }} <span>holds the{% if h.kind %} {{ h.kind }}{% endif %} carry items</span>
-  {%- if h.alternatives %}<span class="muted"> · or {% for a in h.alternatives %}<span{% if a.unlock %} class="locked-name" title="Locked: {{ a.unlock.text }}"{% endif %}>{{ a.name | game_name }}{% if a.unlock %}{{ lock_icon() }}{% endif %}</span>{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
+  {%- if h.alternatives %}<span class="muted"> · or {% for a in h.alternatives %}<span{% if a.unlock %} class="locked-name" title="Locked: {{ a.unlock.text | game_text }}"{% endif %}>{{ a.name | game_name }}{% if a.unlock %}{{ lock_icon() }}{% endif %}</span>{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
   {%- endif %}
 </p>
 {%- if detailed and not h.self %}
-<p class="muted small eh-why">Why {{ h.name | game_name }}: {{ h.reasons | join('; ') or 'the closest fit among the cheap champions' }}.
+<p class="muted small eh-why">Why {{ h.name | game_name }}: {{ h.reasons | map('game_text') | join('; ') or 'the closest fit among the cheap champions' }}.
 Put the carry items on it from stage 2 to win the early rounds, then move them to {{ h.carry | game_name }} once you find it.</p>
 {%- endif %}
 {%- endif %}
@@ -142,7 +142,7 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
     {%- if h.icon %}<img src="{{ h.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
   </span>
   <div>
-    <p><b>Hero augment: {{ h.name }}.</b> {{ champ(h.champion) }}{% if h.role %} {{ hero_role(h.role) }}{% endif %}
+    <p><b>Hero augment: {{ h.local_name or h.name }}.</b> {{ champ(h.champion) }}{% if h.role %} {{ hero_role(h.role) }}{% endif %}
     and carries this comp in {{ (h.here * h.games) | round | int }} of its {{ h.games }} games
     {%- if h['items'] %}, with {% for i in h['items'][:3] %}{{ item(i, size='xs') }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}.
     Over all its games: {{ h.avg_placement | placement }} average place, {{ h.tier }} tier.</p>
@@ -158,14 +158,14 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
   <span class="aug-icon{{ ' rar-' ~ (a.rarity | lower) if a.rarity }}" data-initials="{{ a.name | initials }}">
     {%- if a.icon %}<img src="{{ a.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
   </span>
-  <span class="aug-tile-name"><b>{{ a.local_name or a.name }}</b>{% if a.local_name %}<small>{{ a.name }}</small>{% endif %}</span>
+  <span class="aug-tile-name"><b>{{ a.local_name or a.name }}</b>{% if a.local_name %}<small lang="en">{{ a.name }}</small>{% endif %}</span>
   {%- if a.avg_placement %}<span class="aug-tile-place">{{ a.avg_placement | placement }}</span>{% endif %}
   {%- if a.description or a.local_description or a.avg_placement or a.rarity or a.tags %}
   <span class="aug-pop" role="tooltip">
     {%- if a.description or a.local_description %}
     <span class="aug-pop-text" data-lang-group>
-      {%- if a.description %}<span data-lang="en">{{ a.description }}</span>{% endif %}
-      {%- if a.local_description %}<span data-lang="local" hidden>{{ a.local_description }}</span>{% endif %}
+      {%- if a.description %}<span data-lang="en">{{ a.description | game_text }}</span>{% endif %}
+      {%- if a.local_description %}<span data-lang="local" hidden>{{ a.local_description | game_text }}</span>{% endif %}
     </span>
     {%- endif %}
     {%- if a.rarity or a.rounds or a.tags %}
@@ -196,8 +196,17 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
   <span class="aug-icon small" data-initials="{{ a.name | initials }}">
     {%- if a.icon %}<img src="{{ a.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif -%}
   </span>
-  <span>{{ a.name }}{% if a.local_name %} <small>{{ a.local_name }}</small>{% endif %}</span>
+  <span>{{ a.local_name or a.name }}</span>
 </a>
+{%- endmacro %}
+
+{#- A section folded to one line: its title and what it says in short. The browser keeps the ones left
+    open; a link to it opens it. -#}
+{% macro fold(id, title, gist="", alert=None) -%}
+<details class="fold" id="{{ id }}" data-fold>
+  <summary><h2>{{ title }}</h2><span class="muted">{{ gist }}</span>{% if alert %}<span class="fold-alert" title="{{ alert }}">to watch</span>{% endif %}</summary>
+  <div class="fold-body">{{ caller() }}</div>
+</details>
 {%- endmacro %}
 
 {% macro explain(summary) -%}
@@ -212,8 +221,8 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
 {% macro unlock_warning(unlocks, compact=False, what="this comp", href=None) -%}
 {%- if unlocks %}
 {%- if compact %}
-<a class="unlock-chip"{% if href %} href="{{ href }}"{% endif %} title="{% for u in unlocks %}{{ u.name | game_name }}: {{ u.unlock.local or u.unlock.text }}{{ '\n' if not loop.last }}{% endfor %}">
-  {{- lock_icon() }}<span>Unlock {% for u in unlocks %}{{ u.name }}{{ ', ' if not loop.last }}{% endfor %}</span></a>
+<a class="unlock-chip"{% if href %} href="{{ href }}"{% endif %} title="{% for u in unlocks %}{{ u.name | game_name }}: {{ u.unlock.local or (u.unlock.text | game_text) }}{{ '\n' if not loop.last }}{% endfor %}">
+  {{- lock_icon() }}<span>Unlock {{ unlocks | map(attribute='name') | map('game_name') | join(', ') }}</span></a>
 {%- else %}
 <section class="unlock-warning" id="unlocks" role="note">
   <p class="uw-title">{{ lock_icon() }}<strong>ATTENTION</strong>
@@ -222,8 +231,8 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
     {%- for u in unlocks %}
     <li>{{ champ(u) }}
       {%- if u.role == 'carry' %} <span class="uw-role">the carry</span>{% elif u.role == 'early' %} <span class="uw-role">holds the items early</span>{% endif %}
-      <span class="uw-how">{{ u.unlock.text }}</span>{% if u.unlock.local %} <span class="muted small" lang="fr" title="As the game client says it">({{ u.unlock.local }})</span>{% endif %}
-      {%- if u.unlock.note %} <span class="muted small">{{ u.unlock.note }}</span>{% endif %}</li>
+      <span class="uw-how">{{ u.unlock.text | game_text }}</span>{% if u.unlock.local %} <span class="muted small" lang="fr" title="As the game client says it">({{ u.unlock.local }})</span>{% endif %}
+      {%- if u.unlock.note %} <span class="muted small">{{ u.unlock.note | game_text }}</span>{% endif %}</li>
     {%- endfor %}
   </ul>
   <p class="muted small uw-source">Once a quest is done the champion shows up in your next shop. Quests as of the set's launch: the champion's tooltip in the game has the exact numbers.</p>
@@ -260,17 +269,17 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
   </div>
   {%- if eb['items'] %}
   <ul class="early-items">
-    {%- for g in eb['items'] %}
+    {%- for g in eb['items'] %}{% set who = g.unit.name | game_name %}
     <li>
       <span class="items">{% for i in g['items'] %}{{ item(i, show_name=False, size="xs") }}{% endfor %}</span>
-      <span><b>{{ g.unit.name }}</b>'s items:</span>
+      <span><b>{{ who }}</b>'s items:</span>
       {%- if not g.early %}
-      <span class="muted">no cheap champion uses them well, so hold the components until {{ g.unit.name }} comes.</span>
+      <span class="muted">no cheap champion uses them well, so hold the components until {{ who }} comes.</span>
       {%- elif g.self %}
-      <span>straight on {{ g.unit.name }}, who stays in the comp{% if g.early | length > 1 %}, or early on {{ g.early[1:] | map(attribute='name') | join(' or ') }}{% endif %}.</span>
+      <span>straight on {{ who }}, who stays in the comp{% if g.early | length > 1 %}, or early on {{ g.early[1:] | map(attribute='name') | map('game_name') | join(' or ') }}{% endif %}.</span>
       {%- else %}
       <span>early on</span> {% for e in g.early %}{{ champ(e) }}{{ ' or ' if not loop.last }}{% endfor %}<span>,
-        {%- if g.early[0].keep %} who stays in the comp: keep them or move them when {{ g.unit.name }} comes.{% else %} then sell it to give them to {{ g.unit.name }}.{% endif %}</span>
+        {%- if g.early[0].keep %} who stays in the comp: keep them or move them when {{ who }} comes.{% else %} then sell it to give them to {{ who }}.{% endif %}</span>
       {%- endif %}
     </li>
     {%- endfor %}
@@ -337,11 +346,29 @@ Put the carry items on it from stage 2 to win the early rounds, then move them t
 <article class="fit{{ ' mine' if picked }}">
   <header>{% if rank %}<span class="fit-rank">{{ rank }}</span>{% endif %}{{ comp_link(f.comp) }} {{ plan(f.comp.plan) }} <span class="muted">average {{ f.comp.avg_placement | placement }}</span>{% if picked %} <span class="chip">{{ label }}</span>{% endif %}</header>
   <ul>
-    {% for i in f['items'] %}<li>{{ item(i.item) }} <span class="muted">for</span> {{ champ(i.unit) }} <span class="muted small">{% for p in i.parts %}{{ p.name | game_name }}{{ ' + ' if not loop.last }}{% endfor %}</span></li>
+    {% for i in f['items'] %}<li>{{ item(i.item) }} <span class="muted">for</span> {{ champ(i.unit) }} <span class="muted small">{% for p in i.parts %}{{ p.name | item_name }}{{ ' + ' if not loop.last }}{% endfor %}</span></li>
     {% else %}<li class="muted">None of its usual items with these components.</li>{% endfor %}
     {% for c in f.champions %}<li>{{ champ(c) }} <span>{{ c.label }}</span></li>
     {% else %}<li class="muted">None of these champions is part of it.</li>{% endfor %}
     {% if f.augment %}<li><b>{{ f.augment.local_name or f.augment.name }}</b> <span class="muted">{% if f.augment.for_trait %}for its trait {{ f.augment.why | game_name }}{% else %}{{ f.augment.why }}{% endif %}</span></li>{% endif %}
   </ul>
 </article>
+{%- endmacro %}
+
+{#- A comp to move to when another one does not come together: what it keeps of it, and where the items go. -#}
+{% macro fallback_card(f, href) -%}
+<a class="fallback tier-{{ f.comp.tier }}" href="{{ href }}">
+  <span class="fb-why">{{ 'Keeps your items' if f.keeps == 'items' else 'Keeps your champions' }}</span>
+  <span class="fb-name">{{ tier(f.comp.tier) }} <b>{{ f.comp.name | game_text }}</b> {{ plan(f.comp.plan) }} <span class="muted">average {{ f.comp.avg_placement | placement }}</span></span>
+  {%- if f.holders %}
+  <span class="fb-items">
+    {%- for h in f.holders %}
+    <span class="fb-item">{% for i in h['items'] %}{{ item(i, show_name=False) }}{% endfor %}<span class="muted">on</span> {{ h.unit.name | game_name }}</span>
+    {%- endfor %}
+  </span>
+  {%- endif %}
+  {%- if f.champions %}
+  <span class="fb-champions">{% for u in f.champions %}{{ champ(u) }}{% endfor %}</span>
+  {%- endif %}
+</a>
 {%- endmacro %}

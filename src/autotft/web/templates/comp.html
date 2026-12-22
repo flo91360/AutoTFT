@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import augment_chip, champ, star_button, trend_chip, early_boards_panel, early_holder, gap, hero_callout, item, lock_icon, place, plan, planner, stars, tier, trait, unit, unlock_warning %}
+{% from "_macros.html" import augment_chip, champ, fallback_card, star_button, trend_chip, early_boards_panel, early_holder, gap, hero_callout, item, lock_icon, place, plan, planner, stars, tier, trait, unit, unlock_warning %}
 {% block title %}AutoTFT · {{ comp.name | game_text }}{% endblock %}
 {% block content %}
 <a class="back" href="/">&larr; All comps</a>
@@ -139,7 +139,7 @@
           <div class="who c{{ k.cost or 0 }}">
             <span class="face" data-initials="{{ k.name | initials }}">{% if k.icon %}<img src="{{ k.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span>
             <div>
-              <b>{{ k.name | game_name }}</b> {{ stars(k.stars) }}{% if k.unlock %} <span class="lock-tag" title="Locked: {{ k.unlock.text }}">{{ lock_icon() }}locked</span>{% endif %}
+              <b>{{ k.name | game_name }}</b> {{ stars(k.stars) }}{% if k.unlock %} <span class="lock-tag" title="Locked: {{ k.unlock.text | game_text }}">{{ lock_icon() }}locked</span>{% endif %}
               <div class="muted">{{ k.cost }}-cost{% if k.id == carry_id %} · main carry{% endif %}{% if k.three_star_rate >= 0.25 and k.stars < 3 %} · 3★ in {{ '%d%%' | format(k.three_star_rate * 100) }}{% endif %}</div>
             </div>
           </div>
@@ -167,7 +167,7 @@
 
     {% if comp.carry %}
     <section class="panel">
-      <h2>Carry items: {{ comp.carry.name }} <span class="muted">3-star in {{ comp.carry.three_star_rate | percent }} of games</span></h2>
+      <h2>Carry items: {{ comp.carry.name | game_name }} <span class="muted">3-star in {{ comp.carry.three_star_rate | percent }} of games</span></h2>
       {% if comp.carry['items'] %}
       <table class="carry-table">
         <thead><tr><th>Item</th><th>Built in</th><th>Avg place</th><th title="Average place with the item minus the comp's average: negative is better. A ? means the 95% margin still reaches 0.">Impact</th></tr></thead>
@@ -183,7 +183,7 @@
         </tbody>
       </table>
       {% else %}
-      <p class="muted">No item is built on {{ comp.carry.name }} often enough yet.</p>
+      <p class="muted">No item is built on {{ comp.carry.name | game_name }} often enough yet.</p>
       {% endif %}
       {% if comp.carry.builds %}
       <h3 style="margin-top: 14px">Full builds <span class="muted small">3 items together, best place first</span></h3>
@@ -192,8 +192,8 @@
         <tbody>
         {% for b in comp.carry.builds %}
           <tr>
-            <td><span class="items">{% for i in b['items'] %}{{ item(i, show_name=False) }}{% endfor %}</span> <span class="small">{{ b['items'] | map(attribute='name') | join(', ') }}</span></td>
-            <td title="{{ b.frequency | percent }} of the games where {{ comp.carry.name }} held 3 items">{{ b.games }}</td>
+            <td><span class="items">{% for i in b['items'] %}{{ item(i, show_name=False) }}{% endfor %}</span> <span class="small">{{ b['items'] | map(attribute='name') | map('item_name') | join(', ') }}</span></td>
+            <td title="{{ b.frequency | percent }} of the games where {{ comp.carry.name | game_name }} held 3 items">{{ b.games }}</td>
             <td>{{ place(b.avg_placement, b.margin) }}</td>
           </tr>
         {% endfor %}
@@ -239,6 +239,14 @@
       </ol>
     </section>
 
+    {% if fallbacks %}
+    <section class="panel" id="plan-b">
+      <h2>If it does not come together <span class="muted">two comps that reuse what this one builds</span></h2>
+      <div class="fallbacks">{% for f in fallbacks %}{{ fallback_card(f, '/comp/' ~ f.comp.id) }}{% endfor %}</div>
+      <p class="muted small">Items cannot be taken back, so the first one uses the same ones, the carry's above all. The second one ends on the champions of this comp's boards.</p>
+    </section>
+    {% endif %}
+
     {% if comp.special_items %}
     <section class="panel">
       <h2>Special items <span class="muted">artifacts, radiant items and emblems seen on its boards, best place first</span></h2>
@@ -255,7 +263,7 @@
       <table class="table small">
         <thead><tr><th>Build</th><th>Games</th><th>Share</th><th>Avg place</th></tr></thead>
         <tbody>{% for b in comp.builds %}<tr>
-          <td>{% for u in b.units %}{{ champ(u) }}{% endfor %}{% for t in b.emblems %} <span class="chip">{{ t.name }} emblem</span>{% endfor %}</td>
+          <td>{% for u in b.units %}{{ champ(u) }}{% endfor %}{% for t in b.emblems %} <span class="chip">{{ t.name | game_name }} emblem</span>{% endfor %}</td>
           <td>{{ b.games }}</td><td>{{ b.share | percent }}</td><td>{{ '%.2f' | format(b.avg_placement) }} {{ gap(b) }}</td></tr>{% endfor %}</tbody>
       </table>
       <p class="muted small">Gaps are against the comp's average, with margins from resampling its games. Negative is better; a ? means not sure yet.</p>
@@ -271,7 +279,7 @@
       <table class="tier-split small">
         <thead><tr><th>Trait</th><th>By tier <span class="muted">share of games · gap to the comp's average</span></th><th>With an emblem</th><th title="Counted above the champions that carry it, with no emblem: an augment such as a Heart">Augment boost</th></tr></thead>
         <tbody>{% for t in comp.traits if t.tiers or t.emblem or t.boost %}
-          <tr><td>{{ t.name }}</td>
+          <tr><td>{{ t.name | game_name }}</td>
             <td>{% for r in t.tiers %}<span class="tier-cell">{{ r.units }} <span class="muted">{{ r.share | percent }}</span> {{ gap(r) }}</span>{% else %}<span class="muted">one tier only</span>{% endfor %}</td>
             <td>{% if t.emblem %}<span class="muted">{{ t.emblem.share | percent }}</span> {{ gap(t.emblem) }}{% else %}<span class="muted">–</span>{% endif %}</td>
             <td>{% if t.boost %}<span class="muted">{{ t.boost.share | percent }}</span> {{ gap(t.boost) }}{% else %}<span class="muted">–</span>{% endif %}</td></tr>
@@ -323,7 +331,7 @@
         <thead><tr><th>Augment</th><th>Games</th><th>Avg place</th><th>vs comp</th></tr></thead>
         <tbody>
         {% for a in comp.augments %}
-          <tr><td>{{ a.name }}</td><td>{{ a.games }}</td><td>{{ a.avg_placement | placement }}</td>
+          <tr><td>{{ (client_names.get(a.id) or a).name }}</td><td>{{ a.games }}</td><td>{{ a.avg_placement | placement }}</td>
               <td class="{{ 'good' if a.delta <= -0.05 else ('bad' if a.delta >= 0.05 else '') }}">{{ a.delta | delta }}</td></tr>
         {% endfor %}
         </tbody>

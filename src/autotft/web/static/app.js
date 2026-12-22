@@ -144,11 +144,26 @@ document.querySelectorAll("[data-tabs]").forEach((bar) => {
   if (panels.some((p) => p.id === saved)) first = saved;
   if (first) show(first, false);
 });
-// A link to something inside a hidden tab (an item's row, a component's card) opens that tab first.
+// Folded sections (My games): the ones left open stay open.
+document.querySelectorAll("details[data-fold]").forEach((fold) => {
+  const key = `autotft-fold:${location.pathname}:${fold.id}`;
+  try { if (localStorage.getItem(key)) fold.open = true; } catch { /* private mode */ }
+  fold.addEventListener("toggle", () => {
+    try {
+      if (fold.open) localStorage.setItem(key, "1");
+      else localStorage.removeItem(key);
+    } catch { /* private mode */ }
+  });
+});
+
+// A link to something inside a hidden tab (an item's row, a component's card) or a folded section
+// opens it first.
 const revealAnchor = (id) => {
   const target = id && document.getElementById(id);
   const panel = target && target.closest(".tab-panel");
   if (panel && panel.hidden && tabSwitchers.has(panel.id)) tabSwitchers.get(panel.id)();
+  const fold = target && target.closest("details[data-fold]");
+  if (fold) fold.open = true;
   return target;
 };
 document.addEventListener("click", (event) => {
