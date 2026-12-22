@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-import threading
 from dataclasses import asdict, dataclass, field
 from functools import cached_property
 from pathlib import Path
+
+from autotft.files import write_json
 
 ITEM_KINDS = ("component", "completed", "emblem", "radiant", "artifact", "other")
 # The defensive components, by the end of their api names (the same in every set).
@@ -201,11 +201,7 @@ class GameData:
         )
 
     def save(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # One temporary file per writer: the updater and the start-up step may save at the same time.
-        tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
-        tmp.write_text(json.dumps(self.to_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(path)
+        write_json(path, self.to_dict())
 
     @classmethod
     def load(cls, path: Path) -> "GameData":

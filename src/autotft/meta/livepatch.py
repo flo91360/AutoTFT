@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 from collections.abc import Collection
 from dataclasses import dataclass
@@ -23,6 +22,7 @@ from pathlib import Path
 
 import httpx
 
+from autotft.files import write_json
 from autotft.meta.metatft import HEADERS, MetaTFTError
 
 log = logging.getLogger(__name__)
@@ -102,13 +102,6 @@ def is_live(saved: dict | None, *, now: datetime | None = None) -> bool:
     return all(now - datetime.fromisoformat(saved[key]) < STALE_AFTER for key in ("read_at", "moved_at"))
 
 
-def _save(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    tmp.replace(path)
-
-
 def read_live_patches(
     path: Path,
     set_number: int,
@@ -147,7 +140,7 @@ def read_live_patches(
         "read_at": stamp,
         "moved_at": before["moved_at"] if still else stamp,
     }
-    _save(path, saved)
+    write_json(path, saved)
     if not is_live(saved, now=now):
         log.warning("MetaTFT's patch file has not moved since %s: AutoTFT goes by the game files", saved["moved_at"][:10])
         return []

@@ -17,3 +17,7 @@ dist/
 
 # Written by the Windows app build
 src/autotft/_build.py
+
+# Files being written, and their previous version
+*.tmp
+*.bak

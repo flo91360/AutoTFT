@@ -5,7 +5,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from autotft.config import Settings, parse_reference_players
-from autotft.me import save_json
+from autotft.files import write_json
 from autotft.meta.stats import build_stats, save_stats
 from autotft.references import fetch_references, load_references
 from autotft.web.app import create_app
@@ -55,7 +55,7 @@ def test_fetch_references_and_page(tmp_path, gamedata):
     settings = Settings(data_dir=tmp_path, reference_players=("Pro#EUW",))
     save_stats(build_stats(synthetic_boards(60), gamedata), settings.stats_path)
     gamedata.save(settings.gamedata_path)
-    save_json(refs, settings.references_path)
+    write_json(settings.references_path, refs)
     assert load_references(settings.references_path)["players"]["Pro#EUW"]
     client = TestClient(create_app(settings))
     page = client.get("/refs").text

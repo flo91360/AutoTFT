@@ -24,12 +24,11 @@ tier or an average place.
 from __future__ import annotations
 
 import json
-import os
 import re
-import threading
 from collections.abc import Iterable
 from pathlib import Path
 
+from autotft.files import write_json
 from autotft.meta.augments import fold, name_key
 from autotft.meta.stats import AVERAGE_PLACEMENT, TIER_ORDER, shrunk_mean
 
@@ -63,10 +62,7 @@ def load_augment_stats(path: Path) -> dict | None:
 
 def save_augment_stats(path: Path, data: dict) -> None:
     """Write the stats in one move, so the page never reads half a file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
-    temp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(temp, path)
+    write_json(path, data)
 
 
 def measured_source(stats: dict | None) -> dict | None:
