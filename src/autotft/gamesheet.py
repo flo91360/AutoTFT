@@ -1,6 +1,6 @@
 """The sheet of one of your finished games: your board against the comp's usual board, and
 against the players who went out at the same time in that lobby, with the three gaps that
-mattered most.
+mattered most. In Double Up, your partner's board stands next to yours.
 
 Post-game analysis only: the game is over and comes from TFT-MATCH-V1.
 """
@@ -11,9 +11,12 @@ import math
 from collections.abc import Sequence
 
 from autotft.coach import participant_metrics
+from autotft.config import DOUBLE_UP_QUEUE_ID
 from autotft.gamedata.models import GameData
 from autotft.meta.boards import Board, parse_participant
 from autotft.meta.comps import carry_ids, closest_comp, find_carry, match_comp
+from autotft.partner import SHORT, partner_of, shared_champions
+from autotft.places import PLAYERS, TEAMS, Places
 
 CORE_FREQUENCY = 0.6  # a comp unit on at least this share of its boards is one you are expected to field
 STAR_VALUE = {1: 1, 2: 3, 3: 9}  # copies of a unit behind each star level
@@ -76,24 +79,52 @@ def _peers(me: dict, others: Sequence[dict], gamedata: GameData | None) -> dict 
     }
 
 
-def lobby(participants: Sequence[dict], puuid: str, comps: Sequence[dict], gamedata: GameData | None) -> list[dict]:
+def lobby(
+    participants: Sequence[dict],
+    puuid: str,
+    comps: Sequence[dict],
+    gamedata: GameData | None,
+    places: Places = PLAYERS,
+    mate: dict | None = None,
+) -> list[dict]:
     """The 8 final boards of the game, best place first, without any player's identity: place,
-    level, the comp each board matches and its units. ``me`` marks your own board."""
+    level, the comp each board matches and its units. ``me`` marks your own board, ``partner``
+    your partner's."""
     rows = []
     for raw in sorted(participants, key=lambda p: int(p.get("placement") or 8)):
         board = parse_participant(raw, match_id="", patch="")
         comp = match_comp(board, comps, gamedata)
         rows.append(
             {
-                "placement": board.placement,
+                "place": places.of(board.placement),
                 "level": board.level,
                 "me": raw.get("puuid") == puuid,
+                "partner": raw is mate,
                 "comp": {k: comp[k] for k in ("id", "name", "tier")} if comp else None,
                 "units": _units(board, None, gamedata),
                 "unit_ids": [u.character_id for u in board.units],
             }
         )
     return rows
+
+
+def partner_board(raw: dict, mate: dict, comps: Sequence[dict], gamedata: GameData | None) -> dict:
+    """Your partner's final board, to read next to yours, and the champions you both had."""
+    mine, board = (parse_participant(p, match_id="", patch="") for p in (raw, mate))
+    comp = match_comp(board, comps, gamedata)
+    metrics = participant_metrics(mate, gamedata)
+    carry_id = find_carry(board, gamedata)
+    return {
+        "name": mate.get("riotIdGameName") or None,
+        "comp": {k: comp[k] for k in ("id", "name", "tier")} if comp else None,
+        "units": _units(board, comp, gamedata),
+        "carry": _name(gamedata, carry_id) if carry_id else None,
+        "level": board.level,
+        "value": board_value(board, gamedata),
+        "items_count": metrics["items"],
+        "metrics": metrics,
+        "shared": shared_champions(mine, board, gamedata),
+    }
 
 
 def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, *, level_baseline: dict | None = None) -> dict | None:
@@ -103,6 +134,8 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
     raw = next((p for p in participants if p.get("puuid") == puuid), None)
     if raw is None:
         return None
+    places = TEAMS if info.get("queue_id", info.get("queueId")) == DOUBLE_UP_QUEUE_ID else PLAYERS
+    mate = partner_of(participants, raw)
     match_id = (match.get("metadata") or {}).get("match_id") or str(info.get("gameId") or "")
     board = parse_participant(raw, match_id=match_id, patch="")
     comps = stats.get("comps", [])
@@ -130,13 +163,15 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
     ]
     fielded = any(c in mine for c in carry_ids(comp)) if comp and comp.get("carry") else True
 
-    others = [p for p in participants if p.get("puuid") != puuid]
-    table = lobby(participants, puuid, comps, gamedata)
-    contested = sum(1 for row in table if not row["me"] and carry_id in row["unit_ids"]) if carry_id else None
-    same_comp = sum(1 for row in table if not row["me"] and comp and row["comp"] and row["comp"]["id"] == comp["id"])
+    table = lobby(participants, puuid, comps, gamedata, places, mate)
+    against = [row for row in table if not row["me"] and not row["partner"]]
+    contested = sum(1 for row in against if carry_id in row["unit_ids"]) if carry_id else None
+    same_comp = sum(1 for row in against if comp and row["comp"] and row["comp"]["id"] == comp["id"])
     for row in table:
         row.pop("unit_ids")
-    peers = _peers(raw, others, gamedata)
+    peers = _peers(raw, [p for p in participants if p is not raw and p is not mate], gamedata)
+    partner = partner_board(raw, mate, comps, gamedata) if mate else None
+    place = places.of(board.placement)
     value = board_value(board, gamedata)
     baseline = level_baseline or {}
     level_gap = board.level - baseline[board.placement] if board.placement in baseline and board.level else None
@@ -165,15 +200,22 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
         gaps.append((2.5, f"{who} finished item{'s' if not carry_id or len(carry_items) != 1 else ''}: "
                           "a carry with three wins far more fights, whichever they are."))
     if level_gap is not None and level_gap <= -0.5:
-        gaps.append((-level_gap * 2, f"Level {board.level}: {-level_gap:.1f} below the reference players who finish {board.placement}."))
+        gaps.append((-level_gap * 2, f"Level {board.level}: {-level_gap:.1f} below the reference players at the same place."))
     # The reference players out at the same round say more than one or two players of this lobby.
     if same_round and same_round.get("value"):
-        if value < same_round["value"] * 0.85:
+        usual = same_round["value"]
+        if value < usual * SHORT:
             gaps.append(
-                ((same_round["value"] - value) / same_round["value"] * 6,
-                 f"Board worth {value} gold; the reference players out at the same round had {same_round['value']:.0f}.")
+                ((usual - value) / usual * 6,
+                 f"Board worth {value} gold; the reference players out at the same round had {usual:.0f}.")
             )
-    elif peers and peers["players"] >= 2 and value < peers["value"] * 0.85:
+        if partner and partner["value"] < usual * SHORT:
+            gaps.append(
+                ((usual - partner["value"]) / usual * 6,
+                 f"Your partner's board was worth {partner['value']} gold (yours: {value}); the reference players out at "
+                 f"the same round had {usual:.0f}. Both boards count the same for your team's place.")
+            )
+    elif peers and peers["players"] >= 2 and value < peers["value"] * SHORT:
         gaps.append(
             ((peers["value"] - value) / max(peers["value"], 1) * 6,
              f"Board worth {value} gold, against {peers['value']} for the players who went out at the same time.")
@@ -185,7 +227,8 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
     if metrics["empty_slots"]:
         gaps.append((metrics["empty_slots"] * 1.5, f"{metrics['empty_slots']} empty slot{'s' if metrics['empty_slots'] > 1 else ''} at level {board.level}."))
     if contested and contested >= 2 and board.placement > 4:
-        gaps.append((contested * 0.9, f"{contested} other players ended with {_name(gamedata, carry_id)}: a contested carry. "
+        rivals = "players of the other teams" if places is TEAMS else "other players"
+        gaps.append((contested * 0.9, f"{contested} {rivals} ended with {_name(gamedata, carry_id)}: a contested carry. "
                                       "Look at the other boards by stage 3 and pivot when two players share yours."))
     gaps.sort(key=lambda g: -g[0])
 
@@ -193,8 +236,9 @@ def game_sheet(match: dict, puuid: str, stats: dict, gamedata: GameData | None, 
         "match_id": match_id,
         "played_at": info.get("game_datetime"),
         "placement": board.placement,
-        # Double Up: the team's place, 1 to 4 (each player of a team holds one of two places in a row)
-        "team_place": (board.placement + 1) // 2 if isinstance(raw.get("partner_group_id"), int) else None,
+        "place": place,
+        "places": places,
+        "partner": partner,
         "level": board.level,
         "last_round": raw.get("last_round"),
         "comp": {k: comp[k] for k in ("id", "name", "tier", "avg_placement")} if comp else None,

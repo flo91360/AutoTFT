@@ -189,7 +189,7 @@ def test_my_games_page(tmp_path, stats, gamedata):
     report = analyze_my_games(my_matches(), stats, gamedata)
     report["focus"] = {
         "title": "Your board has empty slots", "advice": "Fill them.", "label": "Empty slots", "goal": "Empty slots: at most 0",
-        "games": [{"placement": 3, "value": 0, "hit": True}, {"placement": 5, "value": 2, "hit": False}],
+        "games": [{"place": 3, "value": 0, "hit": True}, {"place": 5, "value": 2, "hit": False}],
         "hits": 1, "checked": 2,
     }
     save_me(report, settings.me_path)
@@ -331,9 +331,9 @@ def test_mastery_and_week_plan(stats, gamedata):
 
     now = datetime.now(timezone.utc).isoformat(timespec="minutes")
     games = [
-        {"played_at": now, "placement": 2, "comp": {"id": plan["comps"][0]["id"]}, "lp_delta": 30},
-        {"played_at": now, "placement": 7, "comp": None, "lp_delta": -20},
-        {"played_at": "2020-01-01T10:00+00:00", "placement": 1, "comp": None},
+        {"played_at": now, "place": 2, "comp": {"id": plan["comps"][0]["id"]}, "lp_delta": 30},
+        {"played_at": now, "place": 7, "comp": None, "lp_delta": -20},
+        {"played_at": "2020-01-01T10:00+00:00", "place": 1, "comp": None},
     ]
     review = week_review(plan, games)
     assert review["games"] == 2 and review["on_plan"] == 1 and review["lp"] == 10 and review["top4_rate"] == 0.5
@@ -378,7 +378,7 @@ def test_loss_profile_lobby_and_new_metrics(stats, gamedata):
 
     match = my_matches()["matches"]["EUW1_91"]
     sheet = game_sheet(match, ME, stats, gamedata)
-    assert [row["placement"] for row in sheet["lobby"]] == list(range(1, 9))
+    assert [row["place"] for row in sheet["lobby"]] == list(range(1, 9)) and sheet["partner"] is None
     assert sum(row["me"] for row in sheet["lobby"]) == 1
     assert "puuid" not in str(sheet["lobby"]) and "other-" not in str(sheet["lobby"])  # nobody is named
     assert sheet["contested"] is not None
@@ -397,7 +397,7 @@ def test_game_journal(tmp_path, stats, gamedata):
     save_entry(path, "M3", {"augment1": augment.name}, gamedata)
     journal = load_journal(path)
     assert journal["M2"]["streak"] is None
-    games = [{"match_id": "M1", "placement": 1}, {"match_id": "M2", "placement": 3}, {"match_id": "M3", "placement": 8}]
+    games = [{"match_id": "M1", "place": 1}, {"match_id": "M2", "place": 3}, {"match_id": "M3", "place": 8}]
     report = journal_stats(journal, games, gamedata)
     assert report["games"] == 3 and report["augments"][0]["label"] == augment.name and report["augments"][0]["games"] == 3
     assert report["openers"] == []  # one note: under the 3 needed
@@ -479,7 +479,7 @@ def test_lobby_rank_read_after_the_game():
     assert lobby_rank({"points": [2400, None, None, None]}) is None  # too few ranked players
     assert points_label(2950) == "Master+ 150 LP" and points_label(0) == "Iron IV"
 
-    games = [{"placement": p, "lobby_rank": {"points": pts}} for p, pts in
+    games = [{"place": p, "lobby_rank": {"points": pts}} for p, pts in
              [(1, 2000), (2, 2100), (3, 2050), (2, 2000), (6, 2600), (7, 2700), (5, 2650), (8, 2600)]]
     split = lobby_split(games)
     assert split["weaker"]["avg_placement"] == 2.0 and split["stronger"]["avg_placement"] == 6.5

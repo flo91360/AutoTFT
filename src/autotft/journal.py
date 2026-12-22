@@ -80,7 +80,6 @@ def _rows(groups: dict[str, list[int]], overall: float) -> list[dict]:
             "label": label,
             "games": len(p),
             "avg_placement": round(statistics.fmean(p), 2),
-            "top4_rate": round(sum(x <= 4 for x in p) / len(p), 3),
             "delta": round(statistics.fmean(p) - overall, 2),
         }
         for label, p in groups.items()
@@ -92,8 +91,8 @@ def _rows(groups: dict[str, list[int]], overall: float) -> list[dict]:
 
 def journal_stats(journal: dict[str, dict], games: Sequence[dict], gamedata: GameData | None) -> dict | None:
     """Average place by augment, opener, streak and pivot over the games you noted."""
-    placement = {g["match_id"]: g["placement"] for g in games}
-    noted = [(placement[m], e) for m, e in journal.items() if m in placement]
+    ended = {g["match_id"]: g["place"] for g in games}
+    noted = [(ended[m], e) for m, e in journal.items() if m in ended]
     if not noted:
         return None
     overall = statistics.fmean(p for p, _ in noted)

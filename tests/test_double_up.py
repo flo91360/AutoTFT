@@ -12,8 +12,10 @@ from fastapi.testclient import TestClient
 
 from autotft.cli import main, newest_game_mode
 from autotft.config import DOUBLE_UP, SOLO, Settings
+from autotft.gamesheet import game_sheet
 from autotft.me import analyze_my_games, record_rank, save_me
-from autotft.meta.stats import build_stats, save_stats
+from autotft.meta.stats import StatsOptions, build_stats, save_stats
+from autotft.places import PLAYERS, TEAMS
 from autotft.riot.crawler import CrawlOptions, crawl
 from autotft.store.db import Store
 from autotft.web.app import create_app
@@ -180,8 +182,8 @@ def test_my_games_report_per_mode(gamedata):
     assert analyze_my_games(games, stats, gamedata)["summary"]["games"] == 3
     report = analyze_my_games(games, stats, gamedata, DOUBLE_UP)
     assert report["mode"] == DOUBLE_UP and [g["match_id"] for g in report["games"]] == ["EUW1_3"]
-    assert report["games"][0]["team_place"] == 1 and report["summary"]["team_avg"] == 1
-    assert "team_avg" not in analyze_my_games(games, stats, gamedata)["summary"]
+    assert report["games"][0]["place"] == 1 and report["summary"]["avg_placement"] == 1
+    assert report["games"][0]["partner"] is None and report["together"] is None  # no team in this match data
     assert newest_game_mode(games) == DOUBLE_UP
     history: list[dict] = []
     entries = [{"queueType": "RANKED_TFT", "tier": "GOLD"}, {"queueType": "RANKED_TFT_DOUBLE_UP", "tier": "PLATINUM"}]
@@ -215,3 +217,125 @@ def test_mode_switch_on_every_page(tmp_path, gamedata):
     assert "Your last 1 Double Up games" in page and "Team place" in page
     assert json.loads(pairs.me_path.read_text())["mode"] == DOUBLE_UP
     assert "Your last 3 ranked games" in html.unescape(client.get("/me?mode=solo").text)
+
+
+MATE = "puuid-mate"
+
+
+def team_games(places=(3, 5, 1, 8)) -> dict:
+    """Four Double Up games with the same partner, who plays the sniper comp next to your pentakill;
+    ``places``: Riot's place of your board in each, your partner on the other place of the team."""
+    rng = random.Random(9)
+    matches = {}
+    for m, mine in enumerate(places):
+        me, mate = make_participant(rng, "pentakill", ME), make_participant(rng, "sniper", MATE)
+        mate["riotIdGameName"] = "Duo <3"
+        shared = {"character_id": me["units"][0]["character_id"], "tier": 1, "itemNames": []}
+        mate["units"] = [u for u in mate["units"] if u["character_id"] != shared["character_id"]] + [shared]
+        theirs = mine + 1 if mine % 2 else mine - 1
+        lobby = {mine: me, theirs: mate}
+        for place in range(1, 9):
+            lobby.setdefault(place, make_participant(rng, "sniper", f"o-{m}-{place}"))
+        for place, participant in lobby.items():
+            participant["placement"], participant["partner_group_id"] = place, (place + 1) // 2
+            participant["last_round"] = 38 - 2 * ((place + 1) // 2)
+        match = make_match(f"EUW1_T{m}", [lobby[p] for p in sorted(lobby)], queue_id=DOUBLE_UP_QUEUE)
+        match["info"]["game_datetime"] += m * 3_600_000
+        matches[f"EUW1_T{m}"] = match
+    return {"riot_id": "Tester#EUW", "puuid": ME, "matches": matches}
+
+
+@pytest.fixture
+def pair_stats(gamedata):
+    stats = build_stats(synthetic_boards(60), gamedata, patches=["16.24"])
+    usual = {"boards": 40, "level": 8.0, "value": 400.0, "items": 9.0}
+    stats["round_baseline"] = {"36": {**usual, "value": 10.0}, "34": usual, "32": usual, "30": usual}
+    return stats
+
+
+def test_places_of_a_team():
+    assert [TEAMS.of(p) for p in range(1, 9)] == [1, 1, 2, 2, 3, 3, 4, 4]
+    assert [PLAYERS.of(p) for p in range(1, 9)] == list(range(1, 9))
+    # A player's average of 4.5 is a team's 2.5, a gap of half a place a quarter of one.
+    assert TEAMS.average_of(4.5) == TEAMS.average == 2.5 and PLAYERS.average_of(4.1) == 4.1
+    assert TEAMS.gap(0.5) == 0.25 and PLAYERS.gap(0.5) == 0.5
+    assert [TEAMS.shade(p) for p in (1, 2, 3, 4)] == [1, 3, 6, 8] and [PLAYERS.shade(p) for p in (1, 8)] == [1, 8]
+
+
+def test_the_team_wins_not_one_player_of_it(gamedata):
+    boards = synthetic_boards(60)
+    solo = build_stats(boards, gamedata, patches=["16.24"])["comps"]
+    pairs = build_stats(boards, gamedata, patches=["16.24"], options=StatsOptions(places=TEAMS))["comps"]
+    for alone, team in zip(solo, pairs):
+        assert alone["id"] == team["id"] and alone["avg_placement"] == team["avg_placement"]
+        assert team["win_rate"] >= alone["win_rate"] and team["top4_rate"] == alone["top4_rate"]
+    assert sum(c["win_rate"] for c in pairs) > sum(c["win_rate"] for c in solo)
+
+
+def test_my_games_with_a_partner(gamedata, pair_stats):
+    report = analyze_my_games(team_games(), pair_stats, gamedata, DOUBLE_UP)
+    assert [g["place"] for g in report["games"]] == [4, 1, 3, 2]  # newest first, the team's places
+    s = report["summary"]
+    assert (s["avg_placement"], s["top4_rate"], s["win_rate"]) == (2.5, 0.5, 0.25)
+    # Against the meta on the same scale: a comp's average place of a player becomes a team's.
+    (row,) = report["by_comp"]
+    comp = next(c for c in pair_stats["comps"] if c["id"] == row["id"])
+    assert row["meta_avg"] == round(TEAMS.average_of(comp["avg_placement"]), 2) and row["my_avg"] == 2.5
+    assert f"({row['meta_avg']:.2f})" in " ".join(p["why"] for p in report["week_plan"]["comps"]) or report["week_plan"]["places"] == 4
+
+    duo = report["together"]
+    assert duo["name"] == "Duo <3" and duo["games"] == 4 and duo["avg_placement"] == 2.5 and duo["others"] == []
+    value = duo["lines"][0]
+    mine, theirs = ([g[k] if k == "value" else g["partner"]["value"] for g in report["games"]] for k in ("value", "partner"))
+    assert value["mine"] == round(sum(mine) / 4, 2) and value["theirs"] == round(sum(theirs) / 4, 2)
+    assert value["usual"] == round((400 * 3 + 10) / 4, 2)
+    assert duo["smaller"]["mine"] + duo["smaller"]["theirs"] <= 4 and duo["shared_games"] == 4
+    assert duo["comps"][0]["games"] == 4 and duo["pairs"][0]["games"] == 4 and duo["shared"][0][1] == 4
+    # Two games together say nothing yet.
+    few = team_games()
+    few["matches"] = dict(list(few["matches"].items())[:2])
+    assert analyze_my_games(few, pair_stats, gamedata, DOUBLE_UP)["together"] is None
+
+
+def test_a_partner_met_once_is_not_the_usual_one(gamedata, pair_stats):
+    games = team_games((1, 1, 1, 1))
+    other = games["matches"]["EUW1_T3"]["info"]["participants"][1]
+    other["puuid"], other["riotIdGameName"] = "puuid-other", "Random"
+    duo = analyze_my_games(games, pair_stats, gamedata, DOUBLE_UP)["together"]
+    assert duo["games"] == 3 and duo["name"] == "Duo <3" and duo["others"] == []
+
+
+def test_double_up_game_sheet_shows_both_boards(tmp_path, gamedata, pair_stats):
+    settings = Settings(data_dir=tmp_path, riot_id="Tester#EUW")
+    gamedata.save(settings.gamedata_path)
+    save_stats(pair_stats, settings.stats_path)
+    save_stats(pair_stats, settings.for_mode(DOUBLE_UP).stats_path)
+    (tmp_path / "my_matches.json").write_text(json.dumps(team_games()))
+
+    match = team_games()["matches"]["EUW1_T1"]  # Riot's places 5 and 6: the third team
+    sheet = game_sheet(match, ME, pair_stats, gamedata)
+    mate = sheet["partner"]
+    assert sheet["place"] == 3 and mate["name"] == "Duo <3" and mate["comp"] and mate["comp"] != sheet["comp"]
+    mine = next(p for p in match["info"]["participants"] if p["puuid"] == ME)["units"][0]
+    assert (mine["tier"], 1) in [(c["mine"], c["theirs"]) for c in mate["shared"] if c["id"] == mine["character_id"]]
+    assert [row["place"] for row in sheet["lobby"]] == [1, 1, 2, 2, 3, 3, 4, 4]
+    assert [row["me"] or row["partner"] for row in sheet["lobby"]] == [False] * 4 + [True] * 2 + [False] * 2
+    assert "Duo" not in str(sheet["lobby"]) and MATE not in str(sheet)
+    # Your partner is no opponent: neither for the carry you fight over, nor in "out at the same time".
+    assert sheet["same_comp"] == 0 and (sheet["peers"] is None or sheet["peers"]["players"] <= 4)
+    # Both boards are far below the usual one at that round: both are told.
+    assert any(line.startswith("Your partner's board was worth") for line in sheet["gaps"])
+    assert any(line.startswith("Board worth") for line in sheet["gaps"])
+
+    client = TestClient(create_app(settings))
+    page = html.unescape(client.get("/me/games/EUW1_T1?mode=doubleup").text)
+    assert "Duo <3's board" in page and "You both ended with:" in page and "the other teams are not named" in page
+    assert "<script" not in page.split("Duo <3")[1][:20]
+    raw = client.get("/me/games/EUW1_T1?mode=doubleup").text
+    assert "Duo &lt;3" in raw and "Duo <3" not in raw  # a name is text, never markup
+    page = html.unescape(client.get("/me?mode=doubleup").text)
+    assert "With Duo <3" in page and "What your partner ends on" in page and "Pairs you played twice or more" in page
+    assert "Here a place is your team's, 1 to 4" in page and "Team top 2" in page and "Partner's comp" in page
+    # Ranked games keep their eight places.
+    ranked = html.unescape(client.get("/me?mode=solo").text)
+    assert "Partner's comp" not in ranked and "Team place" not in ranked

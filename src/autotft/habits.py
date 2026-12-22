@@ -15,25 +15,27 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from datetime import datetime
 
+from autotft.places import PLAYERS, Places
+
 SESSION_GAP_MIN = 75  # minutes between two game starts that still count as one session
 MIN_ROW_GAMES = 5
 HOURS = (("Morning", 6, 12), ("Afternoon", 12, 18), ("Evening", 18, 23), ("Night", 23, 6))
 
 
-def _margin(places: Sequence[float]) -> float:
-    if len(places) < 2:
+def _margin(values: Sequence[float]) -> float:
+    if len(values) < 2:
         return 3.5
-    return 1.96 * statistics.pstdev(places) / math.sqrt(len(places))
+    return 1.96 * statistics.pstdev(values) / math.sqrt(len(values))
 
 
-def _row(label: str, places: Sequence[int], overall: float) -> dict:
-    avg = statistics.fmean(places)
-    margin = _margin(places)
+def _row(label: str, ended: Sequence[int], overall: float, places: Places) -> dict:
+    avg = statistics.fmean(ended)
+    margin = _margin(ended)
     return {
         "label": label,
-        "games": len(places),
+        "games": len(ended),
         "avg_placement": round(avg, 2),
-        "top4_rate": round(sum(p <= 4 for p in places) / len(places), 3),
+        "top4_rate": round(sum(p <= places.top for p in ended) / len(ended), 3),
         "delta": round(avg - overall, 2),
         "margin": round(margin, 2),
         "sure": abs(avg - overall) > margin,
@@ -57,30 +59,31 @@ def sessions(games: Sequence[dict]) -> list[list[dict]]:
     return out
 
 
-def session_report(games: Sequence[dict]) -> dict | None:
+def session_report(games: Sequence[dict], places: Places = PLAYERS) -> dict | None:
     if len(games) < 2 * MIN_ROW_GAMES:
         return None
-    overall = statistics.fmean(g["placement"] for g in games)
+    overall = statistics.fmean(g["place"] for g in games)
     runs = sessions(games)
     by_rank: dict[str, list[int]] = defaultdict(list)
     after_two: list[int] = []
     for run in runs:
         for i, game in enumerate(run):
-            by_rank["1st game" if i == 0 else "2nd game" if i == 1 else "3rd game" if i == 2 else "4th game and later"].append(game["placement"])
+            by_rank["1st game" if i == 0 else "2nd game" if i == 1 else "3rd game" if i == 2 else "4th game and later"].append(game["place"])
             if i >= 2 and run[i - 1]["placement"] > 4 and run[i - 2]["placement"] > 4:
-                after_two.append(game["placement"])
+                after_two.append(game["place"])
     by_hour: dict[str, list[int]] = defaultdict(list)
     for game in games:
         hour = _local(game["played_at"]).hour
         label = next(name for name, a, b in HOURS if (a <= hour < b if a < b else hour >= a or hour < b))
-        by_hour[label].append(game["placement"])
+        by_hour[label].append(game["place"])
     order = ["1st game", "2nd game", "3rd game", "4th game and later"]
-    rank_rows = [_row(k, by_rank[k], overall) for k in order if len(by_rank[k]) >= MIN_ROW_GAMES]
-    hour_rows = [_row(name, by_hour[name], overall) for name, _, _ in HOURS if len(by_hour[name]) >= MIN_ROW_GAMES]
-    tilt = _row("After two bottom 4s in a row", after_two, overall) if len(after_two) >= MIN_ROW_GAMES else None
+    rank_rows = [_row(k, by_rank[k], overall, places) for k in order if len(by_rank[k]) >= MIN_ROW_GAMES]
+    hour_rows = [_row(name, by_hour[name], overall, places) for name, _, _ in HOURS if len(by_hour[name]) >= MIN_ROW_GAMES]
+    two_losses = f"After two games in a row outside the top {places.top}"
+    tilt = _row(two_losses, after_two, overall, places) if len(after_two) >= MIN_ROW_GAMES else None
     advice = None
     if tilt and tilt["sure"] and tilt["delta"] > 0:
-        advice = "After two bottom 4s in a row your next game goes worse: take a break before queueing again."
+        advice = f"{two_losses} your next one goes worse: take a break before queueing again."
     else:
         late = next((r for r in rank_rows if r["label"] == "4th game and later"), None)
         if late and late["sure"] and late["delta"] > 0:

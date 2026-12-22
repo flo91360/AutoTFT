@@ -20,6 +20,7 @@ from autotft.meta.boosts import boost_split, mechanic_traits, trait_boosts
 from autotft.meta.comps import ClusterOptions, Comp, cluster_boards, find_carry, is_capstone, item_count, playable_units
 from autotft.meta.early_boards import attach_early_boards
 from autotft.meta.holders import early_holder, item_profiles
+from autotft.places import PLAYERS, Places
 from autotft.planner import PlannerCodeError, encode_team
 
 AVERAGE_PLACEMENT = 4.5
@@ -58,6 +59,7 @@ class StatsOptions:
     half_life_days: float = 2.5  # a game this many days older than the newest one counts half (0: all equal)
     cluster: ClusterOptions = ClusterOptions()
     trait_mechanics: frozenset[str] = frozenset()  # traits that count above their units by set rule
+    places: Places = PLAYERS  # Double Up: both players of the first team win the game
 
 
 def shrunk_mean(total: float, n: int, prior_mean: float, prior_n: float) -> float:
@@ -119,10 +121,13 @@ def risk_profile(placements: Sequence[int]) -> dict:
     return {"placements": shares, "bottom2_rate": bottom2, "style": style}
 
 
-def placement_summary(boards: Sequence[Board], total_boards: int, prior_n: float, weigh: Weigh | None = None) -> dict:
+def placement_summary(
+    boards: Sequence[Board], total_boards: int, prior_n: float, weigh: Weigh | None = None, places: Places = PLAYERS
+) -> dict:
     """Games, average place (pulled toward 4.5 on small samples), its 95% margin, top 4 and win
     rates. With ``weigh``, recent games count more in the average and the rates, and the games
-    count for the number of equal games they are worth.
+    count for the number of equal games they are worth. In Double Up (``places``) a win is the
+    team's: Riot's places 1 and 2.
 
     The pull stands for ``prior_n`` average games, with the usual spread of places: the margin is
     the one of the pulled average, which knows that comps are rarely far from 4.5."""
@@ -148,7 +153,7 @@ def placement_summary(boards: Sequence[Board], total_boards: int, prior_n: float
         "avg_placement_raw": round(sum(placements) / n, 3) if n else None,
         "margin": round(margin, 3),
         "top4_rate": rate(lambda p: p <= 4),
-        "win_rate": rate(lambda p: p == 1),
+        "win_rate": rate(lambda p: places.of(p) == 1),
         "risk": risk_profile(placements),
     }
 
@@ -639,7 +644,7 @@ def describe_comp(
     all_played_at: Sequence[int] = (),
 ) -> dict:
     boards = comp.boards
-    summary = placement_summary(boards, total_boards, options.prior_boards, weigh)
+    summary = placement_summary(boards, total_boards, options.prior_boards, weigh, options.places)
     comp_avg = comp_average([b.placement for b in boards])  # the raw average, with bootstrap replicates
 
     star_totals: dict[str, list[int]] = defaultdict(list)

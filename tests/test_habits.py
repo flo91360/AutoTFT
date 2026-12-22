@@ -9,6 +9,7 @@ def game(minutes, placement, **metrics):
     return {
         "played_at": (T0 + timedelta(minutes=minutes)).isoformat(timespec="minutes"),
         "placement": placement,
+        "place": placement,
         "metrics": {"level": 8, "upgraded": 0.5, "big_twostars": 1, "items": 4, "components": 0, **metrics},
         "comp": {"name": "Jazz Jinx"} if placement <= 2 else None,
         "carry": "Jinx",
@@ -24,7 +25,7 @@ def test_sessions_and_tilt():
     report = session_report(games)
     assert report["sessions"] == 6 and report["games_per_session"] == 4.0
     assert report["tilt"]["games"] == 6 and report["tilt"]["avg_placement"] == 8.0 and report["tilt"]["sure"]
-    assert report["advice"].startswith("After two bottom 4s")
+    assert report["advice"].startswith("After two games in a row outside the top 4")
     assert [r["label"] for r in report["by_rank"]] == ["1st game", "2nd game", "3rd game", "4th game and later"]
     assert session_report(games[:6]) is None
 

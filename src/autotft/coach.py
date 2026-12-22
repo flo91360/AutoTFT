@@ -22,6 +22,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from dataclasses import dataclass
 
 from autotft.gamedata.models import GameData
+from autotft.places import PLAYERS, Places
 
 METRICS = (
     "gold_left", "last_round", "empty_slots", "items", "components", "upgraded", "level", "big_twostars",
@@ -92,15 +93,17 @@ def _mean(values: Iterable[float]) -> float | None:
     return round(statistics.fmean(values), 3) if values else None
 
 
-def baselines(participants: Iterable[dict]) -> dict:
-    """Average of each metric by placement, plus over all top-4 boards, from high-elo games."""
+def baselines(participants: Iterable[dict], places: Places = PLAYERS) -> dict:
+    """Average of each metric by Riot's place (1 to 8), plus over all top-4 boards, from high-elo
+    games. In Double Up the two places of a team share the average of both."""
     by_place: dict[int, list[dict]] = defaultdict(list)
     for metrics in participants:
-        by_place[metrics["placement"]].append(metrics)
+        by_place[places.of(metrics["placement"])].append(metrics)
     out: dict[str, dict] = {}
-    for place, rows in sorted(by_place.items()):
-        out[str(place)] = {m: _mean(r[m] for r in rows) for m in METRICS} | {"boards": len(rows)}
-    top4 = [r for p, rows in by_place.items() if p <= 4 for r in rows]
+    for placement in range(1, 9):
+        if rows := by_place.get(places.of(placement)):
+            out[str(placement)] = {m: _mean(r[m] for r in rows) for m in METRICS} | {"boards": len(rows)}
+    top4 = [r for place, rows in by_place.items() if place <= places.top for r in rows]
     out["top4"] = {m: _mean(r[m] for r in top4) for m in METRICS} | {"boards": len(top4)}
     return out
 
@@ -196,7 +199,7 @@ def _focus(metric: str, op: str, target: float, label: str, *, scope: str = "all
 
 def game_value(game: dict, metric: str) -> float | None:
     """A game's value for a focus metric: from its row on My games, or its end-of-game metrics."""
-    if metric in ("level_delta", "placement"):
+    if metric in ("level_delta", "place"):
         return game.get(metric)
     if metric == "meta_comp":
         return 1 if game.get("comp") else 0
@@ -209,15 +212,17 @@ BINARY_METRICS = {
 }
 
 
-def _goal(focus: dict) -> str:
+def _goal(focus: dict, places: Places) -> str:
     if focus["metric"] in BINARY_METRICS:
         return BINARY_METRICS[focus["metric"]]
     bound = "at most" if focus["op"] == "<=" else "at least"
-    scope = " (games outside the top 4)" if focus["scope"] == "bottom" else ""
+    scope = f" (games outside the top {places.top})" if focus["scope"] == "bottom" else ""
     return f"{focus['label']}: {bound} {focus['target']:g}{scope}"
 
 
-def next_game_focus(tips: Sequence[dict], games: Sequence[dict], *, track: int = FOCUS_GAMES) -> dict | None:
+def next_game_focus(
+    tips: Sequence[dict], games: Sequence[dict], places: Places = PLAYERS, *, track: int = FOCUS_GAMES
+) -> dict | None:
     """The one habit to work on next game (the costliest tip that has a number), and how the last
     ``track`` games did on it, oldest first. Built from finished games only, before the next one."""
     tip = next((t for t in tips if t.get("focus")), None)
@@ -231,13 +236,13 @@ def next_game_focus(tips: Sequence[dict], games: Sequence[dict], *, track: int =
         hit = None
         if counts:
             hit = value <= focus["target"] if focus["op"] == "<=" else value >= focus["target"]
-        rows.append({"match_id": game.get("match_id"), "placement": game["placement"], "value": value, "hit": hit})
+        rows.append({"match_id": game.get("match_id"), "place": game["place"], "value": value, "hit": hit})
     checked = [r for r in rows if r["hit"] is not None]
     return {
         "title": tip["title"],
         "advice": tip["advice"],
         **focus,
-        "goal": _goal(focus),
+        "goal": _goal(focus, places),
         "games": rows,
         "hits": sum(bool(r["hit"]) for r in checked),
         "checked": len(checked),
@@ -291,6 +296,7 @@ class Reading:
     mine: float
     games: int
     margin: float
+    top: int = PLAYERS.top  # the last place of the top half, for the habits read outside it
 
     @property
     def theirs(self) -> float:
@@ -308,7 +314,9 @@ def _margin(values: Sequence[float]) -> float:
     return 1.96 * statistics.pstdev(values) / math.sqrt(len(values))
 
 
-def read_habit(games: Sequence[dict], base: Mapping[str, dict], habit: Habit) -> Reading | None:
+def read_habit(
+    games: Sequence[dict], base: Mapping[str, dict], habit: Habit, places: Places = PLAYERS
+) -> Reading | None:
     mine, gaps = [], []
     for game in games:
         theirs = (base.get(str(game["placement"])) or {}).get(habit.key)
@@ -319,7 +327,7 @@ def read_habit(games: Sequence[dict], base: Mapping[str, dict], habit: Habit) ->
         gaps.append(value - theirs)
     if not gaps:
         return None
-    return Reading(statistics.fmean(gaps), statistics.fmean(mine), len(gaps), _margin(gaps))
+    return Reading(statistics.fmean(gaps), statistics.fmean(mine), len(gaps), _margin(gaps), places.top)
 
 
 def _beyond(value: float, cut: float, worse: int) -> bool:
@@ -356,7 +364,7 @@ def _top4(base: Mapping[str, dict], metric: str) -> float:
 def _gold_left(r: Reading, base: Mapping[str, dict], ref: str) -> Advice:
     return (
         "You die with gold in the bank",
-        f"In your {r.games} bottom-4 games you were knocked out with {r.mine:.0f} gold on average; "
+        f"In your {r.games} games outside the top {r.top} you were knocked out with {r.mine:.0f} gold on average; "
         f"{ref} players at the same places keep {r.theirs:.0f}.",
         "Gold is worth nothing once you are out. Below 40 HP, stop saving: level or roll until the board "
         "is strong enough to win fights, and roll down fully when one more loss can kill you.",
@@ -429,7 +437,7 @@ def _upgraded(r: Reading, base: Mapping[str, dict], ref: str) -> Advice:
 def _last_round(r: Reading, base: Mapping[str, dict], ref: str) -> Advice:
     return (
         "You go out early when the game goes wrong",
-        f"In your bottom-4 games you are out around round {_round_label(r.mine)}, {-r.gap:.0f} rounds before "
+        f"In your games outside the top {r.top} you are out around round {_round_label(r.mine)}, {-r.gap:.0f} rounds before "
         f"{ref} players at the same places.",
         "Stabilize sooner: from stage 3 put your strongest units on the board, even if they are not your "
         "final comp, and slam items instead of holding components. Lose streaks are fine before 3-2, "
@@ -465,6 +473,7 @@ def coach_tips(
     games: Sequence[dict],
     base: dict | None,
     comps_report: Sequence[dict] = (),
+    places: Places = PLAYERS,
     *,
     ref: str = "Diamond+",
     held_back: list[str] | None = None,
@@ -498,15 +507,15 @@ def coach_tips(
 
     # 1. Habits of the final board, each one worse than 9 in 10 reference players.
     for habit in HABITS:
-        reading = read_habit(games, base, habit)
+        reading = read_habit(games, base, habit, places)
         if reading is None or not _beyond(reading.gap, cuts[habit.key], habit.worse):
             continue
         title, evidence, advice, focus = ADVICE[habit.key](reading, base, ref)
         add(habit.key, title, evidence, advice, focus, games=reading.games, sure=reading.sure, margin=reading.margin)
 
     # 2. The comps you play. Boards of your own that do as well as the meta's need no advice.
-    on_meta = [g["placement"] for g in games if g.get("comp")]
-    own = [g["placement"] for g in games if not g.get("comp")]
+    on_meta = [g["place"] for g in games if g.get("comp")]
+    own = [g["place"] for g in games if not g.get("comp")]
     if own and _beyond(len(own) / n, cuts["off_meta"], 1) and (
         not on_meta or statistics.fmean(own) > statistics.fmean(on_meta)
     ):
@@ -523,7 +532,7 @@ def coach_tips(
             sure=_rate_sure(len(own), n, max(usual["off_meta"], 0.05)),
         )
     for comp in comps_report:
-        if comp["games"] >= 3 and comp["diff"] >= 0.75:
+        if comp["games"] >= 3 and comp["diff"] >= places.gap(0.75):
             add(
                 "comp",
                 f"{comp['name']} goes worse for you than for the meta",
@@ -537,13 +546,15 @@ def coach_tips(
     # 3. The result itself, when nothing above explains it.
     last = sum(g["placement"] >= 7 for g in games)
     if last / n >= 0.3:
+        teams = places.last < 8
         add(
             "last_places",
-            "Too many 7th and 8th places",
-            f"{last} of your {n} games ended 7th or 8th (expected: 25%).",
-            "When the start goes badly, play for 4th instead of 1st: stop forcing your comp, take the strongest "
-            "board you can find, and keep HP. A 4th place keeps LP; an 8th costs the most.",
-            _focus("placement", "<=", 6, "Place"),
+            "Your team ends last too often" if teams else "Too many 7th and 8th places",
+            f"{last} of your {n} games ended {'4th' if teams else '7th or 8th'} (expected: 25%).",
+            f"When the start goes badly, play for {places.top}{'nd' if teams else 'th'} instead of 1st: stop forcing your "
+            f"comp, take the strongest board you can find, and keep HP. That place keeps LP; {'the last' if teams else 'an 8th'} "
+            "costs the most.",
+            _focus("place", "<=", places.last * 3 // 4, "Your team's place" if teams else "Place"),
             games=n,
             sure=_rate_sure(last, n, 0.25),
         )
