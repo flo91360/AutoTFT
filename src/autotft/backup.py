@@ -20,6 +20,7 @@ import re
 import shutil
 import sqlite3
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -260,7 +261,8 @@ def restore(settings: Settings, name: str, *, database: bool = False) -> list[st
             save_dotenv(settings.env_file, {key: values.get(key) for key in KEPT_SETTINGS})
             settings.reread()
         for mode in MODES:  # computed again from the games
-            settings.for_mode(mode).me_path.unlink(missing_ok=True)
+            with suppress(OSError):  # a page is reading it: the next game check replaces it
+                settings.for_mode(mode).me_path.unlink()
     except (OSError, sqlite3.Error) as exc:
         raise BackupError(f"Could not bring the backup back ({exc})") from exc
     finally:
