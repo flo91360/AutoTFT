@@ -8,8 +8,8 @@ import sqlite3
 import time
 import zlib
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import astuple, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -93,7 +93,8 @@ CREATE TABLE IF NOT EXISTS crawled (
 
 @dataclass(frozen=True)
 class Patch:
-    """A version of the game data, from the moment AutoTFT first saw it."""
+    """A patch of the game and its first moment: the exact one, a guess from the game files (the
+    moment AutoTFT saw them change), or one started by hand."""
 
     set_number: int
     label: str
@@ -106,7 +107,21 @@ class Patch:
     def started_at(self) -> datetime | None:
         return datetime.fromtimestamp(self.start_ms / 1000, timezone.utc) if self.start_ms else None
 
+    @property
+    def exact(self) -> bool:
+        """Named and dated by MetaTFT (see ``autotft.meta.livepatch``)."""
+        return (self.source or "").startswith(EXACT)
 
+    @property
+    def by_hand(self) -> bool:
+        """Started with the hotfix button."""
+        return (self.source or "").startswith(BY_HAND)
+
+
+EXACT, BY_HAND = "metatft", "hotfix:"
+# A guess this close before an exact patch was that patch: the game files change up to a day early,
+# and the results only point to a day.
+GUESS_MARGIN_MS = 2 * 24 * 3600 * 1000
 _PUBLISHED = re.compile(r"ddragon:(\d+(?:\.\d+)+)")
 
 
@@ -114,6 +129,16 @@ def published_version(source: str | None) -> str | None:
     """The version Riot published in its version list (``16.24.1``), read from a game data source."""
     match = _PUBLISHED.search(source or "")
     return match.group(1) if match else None
+
+
+def _with_version(source: str | None, version: str | None) -> str | None:
+    """A patch's source with the version Riot published last, so the next check of the game files
+    sees nothing new."""
+    if not version:
+        return source
+    if published_version(source):
+        return _PUBLISHED.sub(f"ddragon:{version}", source, count=1)
+    return f"{source} ddragon:{version}" if source else f"ddragon:{version}"
 
 
 def _now_ms() -> int:
@@ -458,25 +483,24 @@ class Store:
         source: str | None = None,
         version_label: str | None = None,
         now_ms: int | None = None,
+        guess: bool = True,
     ) -> tuple[Patch, bool]:
         """Note the game data seen now. Returns the current patch and whether it is new.
 
         The first version of a set covers every earlier game. A later change of the
         content starts a new patch at the moment it is first seen: matches have no
-        patch number since Set 19, so this is how AutoTFT tells patches apart.
+        patch number since Set 19, so this is how AutoTFT tells patches apart without
+        MetaTFT. With ``guess`` off (:meth:`follow_patches` has the exact one), the
+        change only belongs to the current patch.
         """
         now_ms = now_ms or _now_ms()
         current = self.current_patch(set_number)
         # A new number in Riot's version list is a new patch, even when the content we hash is the same.
         before, now = published_version(current.source if current else None), published_version(source)
         republished = bool(before and now and before != now)
-        if current is not None and current.fingerprint == fingerprint and not republished:
-            with self.conn:
-                self.conn.execute(
-                    "UPDATE patches SET last_seen_ms = ? WHERE set_number = ? AND label = ?",
-                    (now_ms, set_number, current.label),
-                )
-            return Patch(current.set_number, current.label, current.start_ms, fingerprint, current.source, now_ms), False
+        if current is not None and (not guess or (current.fingerprint == fingerprint and not republished)):
+            source = _with_version(current.source, now)
+            return self._put_patch(replace(current, fingerprint=fingerprint, source=source, last_seen_ms=now_ms)), False
         if current is None:
             label, start_ms = version_label or f"Set {set_number}", 0
         else:
@@ -487,14 +511,55 @@ class Store:
         while label in taken:
             label = f"{base} ({suffix})"
             suffix += 1
-        patch = Patch(set_number, label, start_ms, fingerprint, source, now_ms)
-        with self.conn:
-            self.conn.execute(
-                "INSERT INTO patches VALUES (?, ?, ?, ?, ?, ?)",
-                (set_number, label, start_ms, fingerprint, source, now_ms),
-            )
+        patch = self._put_patch(Patch(set_number, label, start_ms, fingerprint, source, now_ms))
         self.relabel_matches(set_number)
         return patch, True
+
+    def _put_patch(self, patch: Patch) -> Patch:
+        with self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO patches VALUES (?, ?, ?, ?, ?, ?)", astuple(patch))
+        return patch
+
+    def follow_patches(
+        self, set_number: int, live: Sequence[tuple[str, int]], *, now_ms: int | None = None
+    ) -> tuple[Patch, bool] | None:
+        """Take the exact patches, ``(label, start_ms)`` oldest first, the last one being played now.
+        The ones AutoTFT guessed around them go, and every game is dated again. Returns the current
+        patch and whether it is new; ``None`` before any game data."""
+        rows = self._patch_rows(set_number)
+        if not rows or not live:
+            return None
+        now_ms = now_ms or _now_ms()
+        # The first patch of a set covers all of it, like the first version of its game data.
+        dates = {label: 0 if label == f"{set_number}.1" else start_ms for label, start_ms in live}
+        newest = live[-1][0]
+        known = {p.label: p.start_ms for p in rows if p.exact}
+        is_new = newest not in known
+        if all(known.get(label) == start_ms for label, start_ms in dates.items()) and (
+            rows[-1].label == newest or (rows[-1].by_hand and not is_new)
+        ):
+            return rows[-1], False
+        first, last = min(dates.values()), dates[newest]
+
+        def replaced(patch: Patch) -> bool:
+            if patch.start_ms <= 0:
+                return first == 0
+            if patch.exact:
+                return patch.start_ms > last  # MetaTFT took it back
+            if patch.by_hand and not is_new and patch.start_ms > last:
+                return False  # started since: MetaTFT has not named it yet, or it was a mistake
+            return patch.start_ms >= first - GUESS_MARGIN_MS
+
+        source = _with_version(EXACT, published_version(rows[-1].source))
+        with self.conn:
+            self.conn.executemany(
+                "DELETE FROM patches WHERE set_number = ? AND label = ?",
+                [(set_number, p.label) for p in rows if replaced(p)],
+            )
+        for label, start_ms in dates.items():
+            self._put_patch(Patch(set_number, label, start_ms, rows[-1].fingerprint, source, now_ms))
+        self.relabel_matches(set_number)
+        return self.current_patch(set_number), is_new
 
     def start_hotfix(self, set_number: int, *, at_ms: int | None = None, detected: bool = False) -> Patch | None:
         """Start a new patch at ``at_ms`` (default now) with the same game data: a hotfix changes
@@ -511,18 +576,24 @@ class Store:
         while label in taken:
             label = f"{base} ({suffix})"
             suffix += 1
-        source = "hotfix:detected" if detected else "hotfix:manual"
-        # The version keeps the published number, so the next game data check sees nothing new.
-        if version := published_version(current.source):
-            source += f" ddragon:{version}"
-        patch = Patch(set_number, label, at_ms, current.fingerprint, source, _now_ms())
-        with self.conn:
-            self.conn.execute(
-                "INSERT INTO patches VALUES (?, ?, ?, ?, ?, ?)",
-                (set_number, label, at_ms, current.fingerprint, source, patch.last_seen_ms),
-            )
+        source = _with_version(BY_HAND + ("detected" if detected else "manual"), published_version(current.source))
+        patch = self._put_patch(Patch(set_number, label, at_ms, current.fingerprint, source, _now_ms()))
         self.relabel_matches(set_number)
         return patch
+
+    def undo_hotfix(self, set_number: int) -> Patch | None:
+        """Take back the newest patch if the hotfix button started it: its games go back to the patch
+        before. Returns that one, ``None`` when there is nothing to undo."""
+        rows = self._patch_rows(set_number)
+        if len(rows) < 2 or not rows[-1].by_hand:
+            return None
+        before, last = rows[-2:]
+        with self.conn:
+            self.conn.execute("DELETE FROM patches WHERE set_number = ? AND label = ?", (set_number, last.label))
+        source = _with_version(before.source, published_version(last.source))
+        before = self._put_patch(replace(before, fingerprint=last.fingerprint, source=source, last_seen_ms=last.last_seen_ms))
+        self.relabel_matches(set_number)
+        return before
 
     def relabel_matches(self, set_number: int) -> int:
         """Re-date matches without a readable version against the known patches."""

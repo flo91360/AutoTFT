@@ -337,3 +337,26 @@ document.querySelectorAll("[data-hotfix]").forEach((button) => {
     setTimeout(() => { label.textContent = before; button.disabled = false; }, 4000);
   });
 });
+
+// A new patch started by mistake: its games go back to the patch before.
+document.querySelectorAll("[data-hotfix-undo]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    const label = button.querySelector("span") || button;
+    const before = label.textContent;
+    let response = null;
+    try {
+      response = await fetch("/api/hotfix/undo", { method: "POST" });
+    } catch {
+      // AutoTFT is not answering.
+    }
+    if (response) {
+      const data = response.ok ? await response.json() : null;
+      label.textContent = data ? `Undone: back to ${data.patch}` : "Nothing to undo any more";
+      setTimeout(() => window.location.reload(), 1500);
+      return;
+    }
+    label.textContent = "AutoTFT is not answering";
+    setTimeout(() => { label.textContent = before; button.disabled = false; }, 4000);
+  });
+});

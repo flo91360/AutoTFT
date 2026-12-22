@@ -175,6 +175,11 @@ class Settings:
         return self.data_dir / "sources.json"
 
     @property
+    def patch_path(self) -> Path:
+        """The patch being played and its start, as MetaTFT last gave them."""
+        return self.data_dir / "patch.json"
+
+    @property
     def quiz_path(self) -> Path:
         """Your answers to the meta quiz, for spaced repetition."""
         return self.data_dir / "quiz.json"
