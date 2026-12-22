@@ -201,6 +201,25 @@ def test_updater_reports_a_rejected_key(tmp_path):
     assert status["state"] == "error" and ".env" in status["error"] and "403" in status["error"]
 
 
+def test_updater_runs_its_start_up_job_once_and_survives_it(tmp_path):
+    runs = []
+
+    def broken():
+        runs.append("start")
+        raise ValueError("stats of an older version")
+
+    path = tmp_path / "status.json"
+    write_status(path, {"last_success": datetime.now(timezone.utc).isoformat()})
+    updater = AutoUpdater(lambda: runs.append("update"), path, interval=timedelta(hours=3), at_start=broken)
+    updater.start()
+    try:
+        updater.trigger()
+        assert wait_until(lambda: "update" in runs, timeout=5)
+    finally:
+        updater.stop()
+    assert runs == ["start", "update"]
+
+
 def test_updater_thread_runs_on_trigger(tmp_path):
     runs = []
     path = tmp_path / "status.json"

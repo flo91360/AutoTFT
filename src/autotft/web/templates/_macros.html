@@ -68,9 +68,9 @@
   <span class="place-value {{ avg | place_class }}">{{ avg | placement }}</span>
   {%- if margin is not none %} <span class="margin">{{ margin | margin }}</span>{% endif %}
   {%- if bar %}
-  <span class="place-bar" aria-hidden="true" title="Average place {{ avg | placement }} {{ margin | margin }} on a 1 to 8 scale">
+  <span class="place-bar" aria-hidden="true" title="Average place {{ avg | placement }} {{ margin | margin }}, on a 3 to 6 scale">
     <span class="place-mark avg" style="left: {{ 4.5 | place_position }}%"></span>
-    {%- if margin %}<span class="place-range" style="left: {{ ((avg or 4.5) - margin) | place_position }}%; width: {{ margin | place_span }}%"></span>{% endif %}
+    {%- if margin %}<span class="place-range" style="left: {{ ((avg or 4.5) - margin) | place_position }}%; width: {{ ((((avg or 4.5) + margin) | place_position) - (((avg or 4.5) - margin) | place_position)) | round(1) }}%"></span>{% endif %}
     <span class="place-dot" style="left: {{ avg | place_position }}%"></span>
   </span>
   {%- endif %}

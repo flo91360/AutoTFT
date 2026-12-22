@@ -27,11 +27,12 @@ from autotft.gamedata.models import GameData
 from autotft.gamesheet import game_sheet
 from autotft.journal import STREAKS, augment_label, journal_stats, load_journal, save_entry
 from autotft.meta.boards import parse_participant
+from autotft.meta.builds import find_comp
 from autotft.meta.comps import match_comp
 from autotft.references import load_references
 from autotft import lan, quiz
 from autotft.fundamentals import INTEREST, level_plans, levels_by_stage
-from autotft.favorites import STYLES, comp_style, load_favorites, toggle_favorite
+from autotft.favorites import STYLES, comp_style, current_ids, load_favorites, toggle_favorite
 from autotft.review import patch_review, trusted_comps
 from autotft.me import (
     MY_GAMES_LOCK,
@@ -330,8 +331,8 @@ def create_app(
         return request.cookies.get(HIDE_FIVE_COOKIE) == "1"
 
     def filter_context(stats: dict | None, hide_five: bool, path: str) -> dict:
-        lead_five = [c for c in (stats or {}).get("comps", []) if five_cost_carry(c) and not c.get("variant_of")]
-        return {"hide_five": hide_five, "five_count": len(lead_five), "filter_path": path}
+        five = [c for c in (stats or {}).get("comps", []) if five_cost_carry(c)]
+        return {"hide_five": hide_five, "five_count": len(five), "filter_path": path}
 
     def remember(response, hide_five: bool):
         response.set_cookie(HIDE_FIVE_COOKIE, "1" if hide_five else "0", max_age=COOKIE_AGE, samesite="lax")
@@ -343,12 +344,12 @@ def create_app(
         hide_five = hide_five_choice(request, hide_5cost)
         comps = visible_comps(stats, hide_five)
         style = style if style in STYLES else ""
-        style_counts = {s: sum(1 for c in comps if not c.get("variant_of") and comp_style(c) == s) for s in STYLES}
-        favorites = load_favorites(settings.favorites_path)
+        style_counts = {s: sum(1 for c in comps if comp_style(c) == s) for s in STYLES}
+        favorites = current_ids(load_favorites(settings.favorites_path), (stats or {}).get("comps", []))
         tiers: dict[str, list[dict]] = {t: [] for t in TIER_ORDER}
         for comp in comps:
-            if comp.get("variant_of") or (style and comp_style(comp) != style):
-                continue  # variants are listed on their lead comp's card
+            if style and comp_style(comp) != style:
+                continue
             tiers.setdefault(comp["tier"], []).append(comp)
         shown = {c["id"]: c for group in tiers.values() for c in group}
         starred = [shown[c] for c in favorites if c in shown]
@@ -356,7 +357,7 @@ def create_app(
         wanted = (stats or {}).get("learn_first", [])
         if hide_five:
             # Refill the list with the next best comps, in the stats' ranking order.
-            learn_first = [c for c in comps if not c.get("variant_of")][: len(wanted)]
+            learn_first = comps[: len(wanted)]
         else:
             learn_first = [by_id[i] for i in wanted if i in by_id]
         if style:
@@ -383,11 +384,11 @@ def create_app(
     @app.get("/comp/{comp_id}", response_class=HTMLResponse)
     def comp_sheet(request: Request, comp_id: str) -> HTMLResponse:
         stats = stats_or_none(request)
-        comp = next((c for c in (stats or {}).get("comps", []) if c["id"] == comp_id), None)
+        comps = (stats or {}).get("comps", [])
+        comp = find_comp(comps, comp_id)
+        if comp is not None and comp["id"] != comp_id:  # an old id: the comp that took it over
+            return RedirectResponse(f"/comp/{comp['id']}", status_code=303)
         if comp is None:
-            renamed = next((c for c in (stats or {}).get("comps", []) if comp_id in c.get("also_known_as", ())), None)
-            if renamed is not None:  # the same comp under the id it kept from the last stats
-                return RedirectResponse(f"/comp/{renamed['id']}", status_code=303)
             if request.query_params.get("elo"):  # not played in the elo just picked: show that elo's comps
                 return RedirectResponse("/", status_code=303)
             raise HTTPException(status_code=404, detail="Unknown comp")
@@ -412,7 +413,7 @@ def create_app(
                 "heroes": heroes_of(stats, comp_id),
                 "fits": fits,
                 "fits_rated": fits_rated,
-                "starred": comp_id in load_favorites(settings.favorites_path),
+                "starred": comp_id in current_ids(load_favorites(settings.favorites_path), comps),
                 "language": language_name(settings.game_locale),
                 "metatft_url": METATFT_URL,
                 "page": "comps",
@@ -473,7 +474,7 @@ def create_app(
         openers = [
             c
             for c in visible_comps(stats, hide_five)
-            if not c.get("variant_of") and c.get("tier") in ("S", "A", "B") and (c.get("early_boards") or {}).get("levels")
+            if c.get("tier") in ("S", "A", "B") and (c.get("early_boards") or {}).get("levels")
         ][:OPENERS_SHOWN]
         response = templates.TemplateResponse(
             request,
@@ -613,7 +614,7 @@ def create_app(
         """Star or unstar a comp, then go back to the page the star was on."""
         if not _same_origin(request):
             raise HTTPException(status_code=403, detail="Form posted from another site")
-        toggle_favorite(settings.favorites_path, comp_id)
+        toggle_favorite(settings.favorites_path, comp_id, (stats_or_none(request) or {}).get("comps", []))
         form = {k: v[0] for k, v in parse_qs((await request.body()).decode("utf-8")).items()}
         back = form.get("next") or "/"
         if not back.startswith("/") or back.startswith("//"):
@@ -702,9 +703,8 @@ def create_app(
     def compare(request: Request, a: str = "", b: str = "") -> HTMLResponse:
         """Two comps side by side: place, risk, levels, board, builds and the units they share."""
         stats = stats_or_none(request)
-        comps = [c for c in (stats or {}).get("comps", []) if not c.get("variant_of")] or (stats or {}).get("comps", [])
-        by_id = {c["id"]: c for c in (stats or {}).get("comps", [])}
-        left, right = by_id.get(a), by_id.get(b)
+        comps = (stats or {}).get("comps", [])
+        left, right = find_comp(comps, a), find_comp(comps, b)
         shared: list[dict] = []
         if left and right:
             right_units = {u["id"] for u in right.get("units", []) if u["id"] in right.get("final_board", [])}
@@ -722,7 +722,7 @@ def create_app(
         stats = stats_or_none(request)
         comps = (stats or {}).get("comps", [])
         wanted = comp or request.cookies.get("focus_comp", "")
-        chosen = next((c for c in comps if c["id"] == wanted), None)
+        chosen = find_comp(comps, wanted)
         response = templates.TemplateResponse(
             request, "focus.html", {"stats": stats, "comps": comps, "comp": chosen, "page": "focus"}
         )

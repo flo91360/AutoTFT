@@ -16,21 +16,26 @@ from autotft.gamedata.models import GameData
 from autotft.meta.boards import Board
 from autotft.meta.builds import comp_builds, keep_ids
 from autotft.meta.boosts import boost_split, mechanic_traits, trait_boosts
-from autotft.meta.comps import ClusterOptions, Comp, cluster_boards, is_capstone, item_count, playable_units
+from autotft.meta.comps import ClusterOptions, Comp, cluster_boards, find_carry, is_capstone, item_count, playable_units
 from autotft.meta.early_boards import attach_early_boards
 from autotft.meta.holders import early_holder, item_profiles
 from autotft.planner import PlannerCodeError, encode_team
 
 AVERAGE_PLACEMENT = 4.5
-# Tiers come from the 95% margin of error, so a comp only reaches S or A when the
-# data is sure of it, and a lucky small sample stays in B.
+PLACE_SD = 2.29  # standard deviation of a place from 1 to 8
+# With every game of a team counted, good and bad, real comps sit close together: in public
+# averages of millions of games, 28 of the 30 most played ones are between 4.17 and 5. The
+# letters cut that range. S, A and D also need proof (9 chances in 10) of being better or worse
+# than average; without it a comp stays in B or C.
+TIER_CUTS = {"S": 4.25, "A": 4.4, "B": 4.6, "C": 4.8}  # the worst average each letter takes
+PROOF = 1.28 / 1.96  # share of the 95% margin that leaves 1 chance in 10 of being wrong
 TIER_ORDER = ("S", "A", "B", "C", "D")
 TIER_MEANING = {
-    "S": "surely better than 4.0",
-    "A": "surely better than average",
-    "B": "probably better than average",
-    "C": "probably worse than average",
-    "D": "surely worse than average",
+    "S": f"{TIER_CUTS['S']:g} or better, proven better than average",
+    "A": f"{TIER_CUTS['A']:g} or better, proven better than average",
+    "B": f"close to {AVERAGE_PLACEMENT:g}, or not proven yet",
+    "C": f"worse than {TIER_CUTS['B']:g}",
+    "D": f"worse than {TIER_CUTS['C']:g}, proven worse than average",
 }
 # A comp whose boards end this many levels above (or below) the other boards at the
 # same placement levels faster (or slower) than the lobby.
@@ -39,7 +44,7 @@ LEVEL_SIGNAL = 0.25
 
 @dataclass(frozen=True)
 class StatsOptions:
-    prior_boards: float = 20.0
+    prior_boards: float = 80.0  # how far apart comps really are, until the data tells (see fitted_prior)
     min_patch_matches: int = 300
     min_augment_games: int = 8
     core_threshold: float = 0.6
@@ -67,15 +72,12 @@ def margin95(placements: Sequence[int]) -> float:
 
 
 def tier_for(avg_placement: float, margin: float = 0.0) -> str:
-    """S and A need the whole margin of error on the good side; B and C are the unsure middle."""
-    high, low = avg_placement + margin, avg_placement - margin
-    if high <= 4.0:
-        return "S"
-    if high <= AVERAGE_PLACEMENT:
-        return "A"
-    if avg_placement <= AVERAGE_PLACEMENT:
+    """The letter of an average place; S and A must be proven better than average, D worse."""
+    if avg_placement <= TIER_CUTS["A"] and avg_placement + PROOF * margin <= AVERAGE_PLACEMENT:
+        return "S" if avg_placement <= TIER_CUTS["S"] else "A"
+    if avg_placement <= TIER_CUTS["B"]:
         return "B"
-    if low <= AVERAGE_PLACEMENT:
+    if avg_placement <= TIER_CUTS["C"] or avg_placement - PROOF * margin < AVERAGE_PLACEMENT:
         return "C"
     return "D"
 
@@ -118,19 +120,22 @@ def risk_profile(placements: Sequence[int]) -> dict:
 
 def placement_summary(boards: Sequence[Board], total_boards: int, prior_n: float, weigh: Weigh | None = None) -> dict:
     """Games, average place (pulled toward 4.5 on small samples), its 95% margin, top 4 and win
-    rates. With ``weigh``, recent games count more in the average and the rates; the margin
-    uses the effective number of games."""
+    rates. With ``weigh``, recent games count more in the average and the rates, and the games
+    count for the number of equal games they are worth.
+
+    The pull stands for ``prior_n`` average games, with the usual spread of places: the margin is
+    the one of the pulled average, which knows that comps are rarely far from 4.5."""
     n = len(boards)
     placements = [b.placement for b in boards]
     weights = [weigh(b) for b in boards] if weigh else [1.0] * n
     w_total = sum(weights)
     n_eff = w_total**2 / sum(w * w for w in weights) if weights and w_total else 0.0
-    # The prior keeps its strength against the weighted games: scale it like them.
-    scale = w_total / n if n else 1.0
-    weighted = sum(w * p for w, p in zip(weights, placements))
-    margin = margin95(placements)
-    if weigh and n >= 2 and n_eff > 0:
-        margin = margin * math.sqrt(n / n_eff)
+    mean = sum(w * p for w, p in zip(weights, placements)) / w_total if w_total else AVERAGE_PLACEMENT
+    margin = margin95([])
+    if n >= 2 and n_eff:
+        worth = n_eff + prior_n
+        variance = (n_eff * statistics.pvariance(placements) + prior_n * PLACE_SD**2) / worth
+        margin = 1.96 * math.sqrt(variance / worth)
 
     def rate(test) -> float:
         return round(sum(w for w, p in zip(weights, placements) if test(p)) / w_total, 4) if w_total else 0.0
@@ -138,7 +143,7 @@ def placement_summary(boards: Sequence[Board], total_boards: int, prior_n: float
     return {
         "games": n,
         "play_rate": round(n / total_boards, 4) if total_boards else 0.0,
-        "avg_placement": round(shrunk_mean(weighted, w_total, AVERAGE_PLACEMENT, prior_n * scale), 3),
+        "avg_placement": round(shrunk_mean(mean * n_eff, n_eff, AVERAGE_PLACEMENT, prior_n), 3),
         "avg_placement_raw": round(sum(placements) / n, 3) if n else None,
         "margin": round(margin, 3),
         "top4_rate": rate(lambda p: p <= 4),
@@ -371,6 +376,42 @@ def place_versus(placements: Sequence[int], comp_avg: float, prior_n: float) -> 
 
 
 MIN_SPLIT_GAMES = 8  # games at a star level or a trait tier before it gets a line
+MIN_CARRY_SHARE = 0.05  # a final carry of fewer of the comp's games than this gets no line
+
+
+def final_carries(
+    boards: Sequence[Board], gamedata: GameData | None, comp_avg: float, prior_n: float, names: _Names
+) -> list[dict]:
+    """How the comp's games end: who holds the most items on the final board, most common first.
+
+    ``share`` is the part of the comp's games, ``top4_share`` the part of its top 4s. A carry
+    found late has a better place mostly because the game lasted long enough to find it, so its
+    ``level`` comes with it: this describes the good games, it does not rate the champion."""
+    ends: dict[str, list[Board]] = defaultdict(list)
+    for board in boards:
+        carry = find_carry(board, gamedata)
+        if carry:
+            ends[carry].append(board)
+    top4 = sum(b.placement <= 4 for b in boards)
+    rows = []
+    for api_name, ended in ends.items():
+        if len(ended) < max(MIN_SPLIT_GAMES, MIN_CARRY_SHARE * len(boards)):
+            continue
+        levels = [b.level for b in ended if b.level]
+        rows.append(
+            {
+                **names.champion(api_name),
+                "games": len(ended),
+                "share": round(len(ended) / len(boards), 4),
+                "top4_share": round(sum(b.placement <= 4 for b in ended) / top4, 4) if top4 else 0.0,
+                "level": round(statistics.fmean(levels), 1) if levels else None,
+                **place_versus([b.placement for b in ended], comp_avg, prior_n),
+            }
+        )
+    rows.sort(key=lambda r: (-r["games"], r["id"]))
+    return rows
+
+
 HIGH_ELO = ("CHALLENGER", "GRANDMASTER", "MASTER")
 
 
@@ -748,6 +789,7 @@ def describe_comp(
         **summary,
         "low_sample": summary["games"] < options.low_sample_games,
         "carry": carry_info,
+        "final_carries": final_carries(boards, gamedata, comp_avg, options.prior_boards, names),
         "main_trait": names.trait(comp.trait) if comp.trait else None,
         "units": units,
         "final_board": [u["id"] for u in final_board],
@@ -772,21 +814,6 @@ def describe_comp(
 def safe_placement(comp: dict) -> float:
     """The worst average placement the margin of error allows: what the ranking trusts."""
     return comp["avg_placement"] + comp.get("margin", 0.0)
-
-
-def group_variants(comps: Sequence[dict]) -> None:
-    """Comps sharing a carry are variants of one another: the best one (first in ``comps``)
-    leads and lists the others, which point back to it."""
-    families: dict[str, list[dict]] = defaultdict(list)
-    for comp in comps:
-        if comp.get("carry"):
-            families[comp["carry"]["id"]].append(comp)
-    for lead, *others in families.values():
-        lead["variants"] = [
-            {key: other[key] for key in ("id", "name", "tier", "avg_placement", "margin", "games")} for other in others
-        ]
-        for other in others:
-            other["variant_of"] = {"id": lead["id"], "name": lead["name"]}
 
 
 def augment_overview(boards: Sequence[Board], options: StatsOptions, names: _Names) -> list[dict]:
@@ -875,7 +902,7 @@ def build_stats(
     weigh = recency_weigh(boards, options.half_life_days)
     played_at = [b.played_at for b in boards]
     described = [describe_comp(c, len(boards), gamedata, options, names, baseline, weigh, played_at) for c in comps]
-    keep_ids(described, previous_comps)  # a comp renamed since the last stats keeps its id
+    keep_ids(described, previous_comps)  # a comp renamed or put together since the last stats keeps its links
     if lobby_of:
         for comp, row in zip(comps, described):
             split = elo_split(comp.boards, lobby_of, row["avg_placement"], options.prior_boards)
@@ -884,10 +911,9 @@ def build_stats(
     profiles = item_profiles(boards, gamedata)
     for comp in described:
         comp["early_holder"] = early_holder(comp, profiles, gamedata)
-    described.sort(key=lambda c: (safe_placement(c), -c["games"]))
-    group_variants(described)
+    described.sort(key=lambda c: (TIER_ORDER.index(c["tier"]), safe_placement(c), -c["games"]))
     attach_early_boards(described, gamedata, profiles)
-    learn_first = [c["id"] for c in described if not c.get("variant_of")][: options.learn_first]
+    learn_first = [c["id"] for c in described[: options.learn_first]]
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "set_number": gamedata.set_number if gamedata else None,

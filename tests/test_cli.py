@@ -1,6 +1,10 @@
+import json
+
 import pytest
 
-from autotft.cli import main
+from autotft.cli import main, refresh_after_upgrade
+from autotft.config import Settings
+from autotft.meta.stats import load_stats
 from autotft.store.db import Store
 
 from conftest import synthetic_matches
@@ -66,6 +70,29 @@ def test_stats_are_kept_without_new_games(data_dir, caplog):
     with caplog.at_level("INFO", logger="autotft"):
         assert run(data_dir, "stats") == 0
     assert "kept as they are" not in caplog.text and "Stats," in caplog.text
+
+
+def test_a_new_version_reads_the_same_games_again_at_start(data_dir):
+    settings = Settings(data_dir=data_dir, my_platform="euw1")
+    assert not refresh_after_upgrade(settings)  # nothing computed yet: the first update will do it
+    games = synthetic_matches(60)
+    with Store(data_dir / "autotft.sqlite") as store:
+        for match in games:
+            store.add_match(match, "europe", set_number=19)
+    assert run(data_dir, "stats") == 0
+    assert not refresh_after_upgrade(settings)  # same version
+
+    old = load_stats(settings.stats_path)
+    old.update(app_version="an older AutoTFT", comps=[])
+    settings.stats_path.write_text(json.dumps(old), encoding="utf-8")
+    mine = {"puuid": games[0]["info"]["participants"][0]["puuid"], "riot_id": "Me#EUW", "matches": {
+        m["metadata"]["match_id"]: m for m in games[:3]
+    }}
+    settings.my_matches_path.write_text(json.dumps(mine), encoding="utf-8")
+    assert refresh_after_upgrade(settings)
+    assert load_stats(settings.stats_path)["comps"]
+    assert json.loads(settings.me_path.read_text(encoding="utf-8"))["games"]
+    assert not refresh_after_upgrade(settings)
 
 
 def test_traits_read_from_games_are_kept_for_the_patch(data_dir, gamedata, caplog):

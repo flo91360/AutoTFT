@@ -1,6 +1,6 @@
 from autotft.gamedata.models import Champion, GameData, Item, Trait
 from autotft.meta.boards import Board, TraitState, Unit
-from autotft.meta.builds import comp_builds, keep_ids
+from autotft.meta.builds import comp_builds, find_comp, keep_ids
 from autotft.meta.stats import _Names, comp_average, place_versus
 
 
@@ -55,3 +55,18 @@ def test_a_renamed_comp_keeps_its_id():
     comps = [{"id": "slayer-carry", "carry": {"id": "Carry"}, "units": units}, {"id": "x", "carry": {"id": "Carry"}, "units": units}]
     keep_ids(comps, previous)
     assert [c["id"] for c in comps] == ["slayer-carry", "x"]
+
+
+def test_comps_put_together_keep_their_links():
+    units = [{"id": "Carry", "frequency": 1.0}, {"id": "Tank", "frequency": 0.9}, {"id": "Late", "frequency": 0.5}]
+    apart = [{"id": "Late", "frequency": 1.0}, {"id": "Tank", "frequency": 1.0}, {"id": "Carry", "frequency": 0.8}]
+    previous = [
+        {"id": "slayer-carry", "carry": {"id": "Carry"}, "units": units, "also_known_as": ["older"]},
+        {"id": "slayer-late", "carry": {"id": "Late"}, "units": apart},
+        {"id": "gone", "carry": {"id": "X"}, "units": [{"id": "X", "frequency": 1.0}]},
+    ]
+    comps = [{"id": "slayer-carry", "carry": {"id": "Carry"}, "units": units}]
+    keep_ids(comps, previous)
+    assert comps[0]["also_known_as"] == ["older", "slayer-late"]
+    assert find_comp(comps, "slayer-late") is comps[0] and find_comp(comps, "slayer-carry") is comps[0]
+    assert find_comp(comps, "gone") is None and find_comp(comps, None) is None

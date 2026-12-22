@@ -489,6 +489,7 @@ def mode_stats(settings: Settings, args: argparse.Namespace) -> int:
         )
         stats["patch_info"] = patch_info
         stats["input_signature"] = signature
+        stats["app_version"] = _code_version()
         stats["mode"] = settings.mode
         stats["coach_baseline"] = coach_baseline
         stats["round_baseline"] = round_baseline
@@ -517,6 +518,24 @@ def mode_stats(settings: Settings, args: argparse.Namespace) -> int:
         if old not in written:
             old.unlink(missing_ok=True)
     return 0
+
+
+def refresh_after_upgrade(settings: Settings) -> bool:
+    """A new version of AutoTFT may read the same games better: compute the stats and the My games
+    reports again at start, from the games already on this computer, instead of showing the old
+    version's numbers until the next update. Returns whether it did."""
+    saved = load_stats(settings.stats_path)
+    if saved is None or saved.get("app_version") == _code_version() or not settings.db_path.is_file():
+        return False
+    log.info("AutoTFT was updated: computing the stats again")
+    if cmd_stats(settings, argparse.Namespace(force=True)) != 0:
+        return False
+    with MY_GAMES_LOCK:
+        my_games = load_cache(settings.my_matches_path)
+        if my_games.get("matches"):
+            gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
+            rebuild_reports(settings, my_games, gamedata)
+    return True
 
 
 def run_update(settings: Settings, args: argparse.Namespace) -> int:
@@ -841,7 +860,12 @@ def make_updater(settings: Settings, hours: float) -> AutoUpdater:
         elif before and after and len(after) == 1 and after != before:  # the new patch is read alone now
             notify("Tier list ready", f"The tier list now reads patch {after[0]} alone.")
 
-    return AutoUpdater(update, settings.status_path, interval=timedelta(hours=hours))
+    return AutoUpdater(
+        update,
+        settings.status_path,
+        interval=timedelta(hours=hours),
+        at_start=lambda: refresh_after_upgrade(settings),
+    )
 
 
 def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:

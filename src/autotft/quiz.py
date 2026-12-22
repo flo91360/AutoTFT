@@ -28,8 +28,8 @@ def _shuffled(question_id: str, right: str, wrong: list[str]) -> list[str]:
 
 def questions(stats: dict | None, name=lambda text: text) -> list[dict]:
     """Every question the stats can ask; ``name`` turns English names into the client's."""
-    comps = [c for c in (stats or {}).get("comps", []) if not c.get("variant_of") and not c.get("low_sample")]
-    comps = comps or [c for c in (stats or {}).get("comps", []) if not c.get("variant_of")]
+    comps = (stats or {}).get("comps", [])
+    comps = [c for c in comps if not c.get("low_sample")] or comps
     out: list[dict] = []
     item_pool = sorted({name(i["name"]) for c in comps for k in c.get("key_units", []) for i in k.get("items", [])})
     cheap_pool = sorted({name(u["name"]) for c in comps for u in c.get("units", []) if (u.get("cost") or 9) <= 2})

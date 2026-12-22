@@ -1,13 +1,14 @@
 """Finer comps: the builds inside a comp, and comp ids that last from one patch to the next.
 
-A comp groups boards around a carry and a main trait. Inside it, players reach different
-end boards: a 5-cost in place of another, or an emblem that opens a trait. ``comp_builds``
-splits a comp's games by those key choices (the flex 4- and 5-cost units and the emblems
-held) and measures each against the comp's average.
+A comp groups the boards of one team of champions. Inside it, players reach different end
+boards: a 5-cost in place of another, or an emblem that opens a trait. ``comp_builds`` splits
+a comp's games by those key choices (the flex 4- and 5-cost units and the emblems held) and
+measures each against the comp's average.
 
-``keep_ids`` gives a comp the id it had in the previous stats when it is the same comp under
-another name (its main trait changed, for instance), so favourites, the focus page and the
-trends keep following it.
+``keep_ids`` gives a comp the id it had in the previous stats when it is the same team under
+another name (its usual carry or main trait changed), and sends the other old ids to the comp
+that now holds their games, so favourites, the focus page and the trends keep following it.
+``find_comp`` reads those links.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ MIN_BUILD_GAMES = 8
 MIN_BUILD_SHARE = 0.05
 MAX_BUILDS = 6
 SAME_COMP = 0.6  # profile similarity to count as the same comp as last time
+CLOSE_COMP = 0.4  # and to follow an old id to the comp that now holds its games
 
 
 def build_key(
@@ -79,27 +81,45 @@ def comp_builds(
     return rows[:MAX_BUILDS] if len(rows) > 1 or (rows and rows[0]["share"] < 0.9) else []
 
 
+def _profile(comp: dict) -> dict[str, float]:
+    return {u["id"]: u["frequency"] for u in comp.get("units", [])}
+
+
 def keep_ids(comps: list[dict], previous: Sequence[dict] | None) -> None:
-    """Give a comp whose id is new the id of the previous comp it matches: same carry and much
-    the same units. Each old id goes to one comp at most; the old id is kept in ``former_ids``
-    of nobody, the new one in ``also_known_as`` so links to it still resolve."""
+    """Give a comp whose id is new the id of the previous comp that fields much the same team.
+    Each old id goes to one comp at most. Every other old id, and the new one it replaced, goes
+    in ``also_known_as`` of the comp closest to it, so links and favourites still resolve."""
     if not previous:
         return
     taken = {c["id"] for c in comps}
+    known = {p["id"] for p in previous if p.get("id")}
     old = [p for p in previous if p.get("id") and p["id"] not in taken]
-    for comp in comps:
-        if not old or comp["id"] in {p["id"] for p in previous}:
+    aliases: dict[int, list[str]] = defaultdict(list)
+    for index, comp in enumerate(comps):
+        if not old or comp["id"] in known:
             continue
-        carry = (comp.get("carry") or {}).get("id")
-        profile = {u["id"]: u["frequency"] for u in comp.get("units", [])}
-        best, best_score = None, SAME_COMP
-        for prev in old:
-            if (prev.get("carry") or {}).get("id") != carry:
-                continue
-            score = profile_similarity(profile, {u["id"]: u["frequency"] for u in prev.get("units", [])})
-            if score >= best_score:
-                best, best_score = prev, score
-        if best is not None:
-            comp["also_known_as"] = [comp["id"]]
-            comp["id"] = best["id"]
-            old.remove(best)
+        profile = _profile(comp)
+        score, best = max(((profile_similarity(profile, _profile(p)), i) for i, p in enumerate(old)), key=lambda s: s[0])
+        if score >= SAME_COMP:
+            aliases[index].append(comp["id"])
+            comp["id"] = old.pop(best)["id"]
+    # The ids left over: comps put together since, and the names earlier stats already gave up.
+    ids = {c["id"] for c in comps}
+    profiles = [_profile(c) for c in comps]
+    for prev in previous:
+        names = [i for i in (prev.get("id"), *prev.get("also_known_as", ())) if i and i not in ids]
+        if not names or not comps:
+            continue
+        profile = _profile(prev)
+        score, index = max((profile_similarity(profile, p), i) for i, p in enumerate(profiles))
+        if score >= CLOSE_COMP:
+            aliases[index].extend(names)
+    for index, names in aliases.items():
+        comps[index]["also_known_as"] = sorted(set(names) - ids)
+
+
+def find_comp(comps: Sequence[dict], comp_id: str | None) -> dict | None:
+    """The comp with this id, or the one that took over this old id; ``None`` for neither."""
+    return next((c for c in comps if c["id"] == comp_id), None) or next(
+        (c for c in comps if comp_id in c.get("also_known_as", ())), None
+    )

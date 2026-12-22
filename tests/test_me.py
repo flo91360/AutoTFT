@@ -298,6 +298,24 @@ def test_mastery_and_week_plan(stats, gamedata):
     assert make_week_plan([], {"comps": [], "learn_first": []}, {}, datetime.now(timezone.utc))["comps"] == []
 
 
+def test_the_week_plan_follows_comps_put_together_since_monday():
+    from autotft.me import follow_plan
+
+    comps = [
+        {"id": "karthus", "name": "Pentakill Karthus", "tier": "A", "also_known_as": ["viego"]},
+        {"id": "ahri", "name": "K/DA Ahri", "tier": "S"},
+    ]
+    plan = {"week": "2026-W52", "goal_top4": 0.6, "comps": [
+        {"id": "viego", "name": "Pentakill Viego", "tier": "S", "reason": "works for you"},
+        {"id": "karthus", "name": "Pentakill Karthus", "tier": "S", "reason": "strong"},
+        {"id": "gone", "name": "Left the tier list", "tier": "B", "reason": "strong"},
+    ]}
+    kept = follow_plan(plan, comps)
+    assert [(c["id"], c["tier"]) for c in kept["comps"]] == [("karthus", "A"), ("gone", "B")]
+    assert kept["comps"][0]["reason"] == "works for you" and kept["goal_top4"] == 0.6
+    assert follow_plan(None, comps) is None and follow_plan(plan, []) == plan
+
+
 def test_loss_profile_lobby_and_new_metrics(stats, gamedata):
     from autotft.gamesheet import game_sheet
     from autotft.me import loss_kind, loss_profile

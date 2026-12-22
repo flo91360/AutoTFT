@@ -21,6 +21,7 @@ from autotft.config import APEX_TIERS, DIVISION_TIERS, DOUBLE_UP, LEAGUE_QUEUES,
 from autotft.gamedata.models import GameData
 from autotft.coach import coach_strengths, coach_tips, next_game_focus, participant_metrics
 from autotft.meta.boards import Board, parse_participant
+from autotft.meta.builds import find_comp
 from autotft.meta.comps import find_carry, item_count, match_comp
 from autotft.meta.stats import margin95
 from autotft.gamesheet import board_value
@@ -401,6 +402,7 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None, mod
     now = datetime.now(timezone.utc)
     plan = my_games.get("week_plan")
     # A new plan each Monday, kept all week; an empty one (the meta was not known yet) is redone.
+    plan = follow_plan(plan, comps)
     if not plan or plan.get("week") != week_of(now) or not plan.get("comps"):
         plan = make_week_plan(comps_report, stats, summary, now)
     return {
@@ -597,10 +599,23 @@ def week_of(moment: datetime) -> str:
     return f"{year}-W{week:02d}"
 
 
+def follow_plan(plan: dict | None, comps: Sequence[dict]) -> dict | None:
+    """The saved plan with its comps as the tier list knows them now: a comp renamed or put together
+    with another one since Monday stays in the plan, once. One gone from the tier list keeps its line."""
+    if not plan or not comps:
+        return plan
+    kept: dict[str, dict] = {}
+    for pick in plan.get("comps") or []:
+        comp = find_comp(comps, pick.get("id"))
+        pick = {**pick, "id": comp["id"], "name": comp["name"], "tier": comp["tier"]} if comp else pick
+        kept.setdefault(pick["id"], pick)
+    return {**plan, "comps": list(kept.values())}
+
+
 def make_week_plan(by_comp_rows: Sequence[dict], stats: dict, summary: dict, now: datetime) -> dict:
     """Two or three comps to master this week: strong in the meta (S, A, B) and working for you
     first, then the meta's best comps you have not learned yet. Plus a number to reach."""
-    comps = {c["id"]: c for c in stats.get("comps", []) if not c.get("variant_of")}
+    comps = {c["id"]: c for c in stats.get("comps", [])}
     picks: list[dict] = []
     for row in sorted(by_comp_rows, key=lambda r: (r["diff"], -r["games"])):
         comp = comps.get(row["id"])

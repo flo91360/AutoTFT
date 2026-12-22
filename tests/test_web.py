@@ -59,26 +59,43 @@ def test_tier_list(client):
     assert 'title="Rabadon\'s Deathcap"' in page
     # Margins of error, the meaning of each tier, and the comps to learn first.
     assert "Learn these first" in page and "± 0." in page
-    assert "surely better than" in page or "probably" in page
+    assert "proven better than average" in page
     assert 'href="/augments"' in page  # the synthetic games carry augments
 
 
-def test_variants_and_hidden_augments(settings, gamedata):
+def test_final_carries_and_hidden_augments(settings, gamedata):
     stats = build_stats(synthetic_boards(60), gamedata, patches=["16.24"])
     lead, other, *_ = stats["comps"]
-    # Pretend the second comp shares the first one's carry, and that Riot sends no augments.
-    lead["variants"] = [{k: other[k] for k in ("id", "name", "tier", "avg_placement", "margin", "games")}]
-    other["variant_of"] = {"id": lead["id"], "name": lead["name"]}
+    # Pretend some of the lead comp's games end on the other's carry, and that Riot sends no augments.
+    late = {**lead["final_carries"][0], **{k: other["carry"][k] for k in ("id", "name", "cost", "icon")}, "share": 0.25}
+    lead["final_carries"].append(late)
     stats["augments"] = []
     save_stats(stats, settings.stats_path)
     client = TestClient(create_app(settings))
 
     page = text(client.get("/"))
-    assert "Variants:" in page
-    assert page.count('class="comp-name"') == len(stats["comps"]) - 1  # the variant has no card of its own
+    assert page.count("Ends on:") == 1 and page.count('class="comp-name"') == len(stats["comps"])
     assert 'href="/augments"' not in page
-    sheet = text(client.get(f"/comp/{other['id']}"))
-    assert "A variant of" in sheet and f'<a href="/comp/{lead["id"]}">{lead["name"]}</a>' in sheet
+    sheet = text(client.get(f"/comp/{lead['id']}"))
+    assert "How its games end" in sheet and "25%" in sheet
+    assert "How its games end" not in text(client.get(f"/comp/{other['id']}"))  # one carry: nothing to split
+
+
+def test_an_old_comp_id_leads_to_the_comp_that_took_it_over(settings, gamedata):
+    stats = build_stats(synthetic_boards(60), gamedata, patches=["16.24"])
+    comp = stats["comps"][0]
+    comp["also_known_as"] = ["old-name"]
+    save_stats(stats, settings.stats_path)
+    settings.favorites_path.write_text('["old-name"]', encoding="utf-8")
+    client = TestClient(create_app(settings))
+
+    moved = client.get("/comp/old-name", follow_redirects=False)
+    assert moved.status_code == 303 and moved.headers["location"] == f"/comp/{comp['id']}"
+    assert "Your favourites" in text(client.get("/"))
+    assert comp["name"] in text(client.get("/focus?comp=old-name"))
+    # Taking the star off the comp removes the star given under its old name.
+    client.post(f"/favorites/{comp['id']}", headers={"origin": "http://testserver"})
+    assert settings.favorites_path.read_text(encoding="utf-8") == "[]"
 
 
 def test_comp_sheet(client):
