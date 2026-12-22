@@ -155,7 +155,7 @@ def _leads_to(board: Sequence[str], reached: dict[str, int], comps: Sequence[dic
     """Good meta comps that keep the most of this board: its units and its synergies."""
     scored = []
     for comp in comps:
-        if comp.get("variant_of") or comp.get("tier") not in TIER_BONUS:
+        if comp.get("tier") not in TIER_BONUS:
             continue
         units = {u["id"] for u in comp.get("units", []) if u.get("frequency", 0) >= 0.3}
         traits = {t["id"] for t in comp.get("traits", []) if t.get("frequency", 0) >= 0.5}

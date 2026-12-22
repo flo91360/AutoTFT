@@ -56,7 +56,7 @@ with each comp's tier. It reads the same tier list, so prepare your openers befo
     <article class="pick-row tier-{{ comp.tier }}">
       <div class="cr-name">
         <a class="comp-name" href="/comp/{{ comp.id }}">{{ comp.name | game_text }}</a>
-        <div class="cr-meta">{{ tier(comp.tier) }} {{ plan(comp.plan) }}{% if comp.variant_of %} <span class="muted">variant</span>{% endif %}</div>
+        <div class="cr-meta">{{ tier(comp.tier) }} {{ plan(comp.plan) }}</div>
       </div>
       <div>{{ place(comp.avg_placement, comp.margin) }}</div>
       <div class="roles">

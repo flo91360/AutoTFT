@@ -3,9 +3,6 @@
 {% block title %}AutoTFT · {{ comp.name | game_text }}{% endblock %}
 {% block content %}
 <a class="back" href="/">&larr; All comps</a>
-{% if comp.variant_of %}
-<p class="variant-note">A variant of <a href="/comp/{{ comp.variant_of.id }}">{{ comp.variant_of.name }}</a>, which does better with the same carry.</p>
-{% endif %}
 
 <header class="page-head">
   <div>
@@ -120,6 +117,18 @@
         {% if comp.units | selectattr('unlock') | list %}<span class="lock-legend">{{ lock_icon() }} Starts the game locked: a quest unlocks it</span>{% endif %}
       </div>
     </section>
+
+    {% if comp.final_carries and comp.final_carries | length > 1 %}
+    <section class="panel" id="endings">
+      <h2>How its games end <span class="muted">who holds the most items on the final board</span></h2>
+      <table class="tier-split small">
+        <thead><tr><th>Final carry</th><th>Games</th><th>Top 4s</th><th title="Average level at the end of the game">Level</th><th>Avg place</th></tr></thead>
+        <tbody>{% for c in comp.final_carries %}<tr><td>{{ champ(c) }}</td><td>{{ c.share | percent }}</td><td>{{ c.top4_share | percent }}</td><td>{{ '%.1f' | format(c.level) if c.level }}</td><td>{{ c.avg_placement | placement }} {{ gap(c) }}</td></tr>{% endfor %}</tbody>
+      </table>
+      <p class="muted small">Same team, same plan: the average place of the comp counts all of these games. A carry that comes late
+      finishes higher mostly because the game lasted long enough to find it.</p>
+    </section>
+    {% endif %}
 
     {% if comp.key_units %}
     <section class="panel">
@@ -287,15 +296,6 @@
       {% endif %}
       <p class="muted small">{% if heroes %}Its hero augments are at the top of the sheet. {% endif %}<a href="/augments">Augment tier list</a> ·
       <a href="{{ metatft_url }}" target="_blank" rel="noopener">augment win rates on MetaTFT &nearr;</a></p>
-    </section>
-    {% endif %}
-
-    {% if comp.variants %}
-    <section class="panel">
-      <h2>Variants <span class="muted">other comps with the same carry</span></h2>
-      <div class="variants" style="display: grid; gap: 6px">
-        {% for v in comp.variants %}<a href="/comp/{{ v.id }}">{{ tier(v.tier) }}{{ v.name }} <small>{{ v.avg_placement | placement }} {{ v.margin | margin }} · {{ v.games | number }} games</small></a>{% endfor %}
-      </div>
     </section>
     {% endif %}
 

@@ -26,8 +26,10 @@ your team's place next to Riot's place, with the team's average place, top 2 and
 The tier list opens with the **10 comps to learn first**, then shows each comp's average
 placement with its **95% margin of error**, its units with their usual star level and its
 **key units** (the carry and the main item holders, at least three) with their star level
-and the three items built most often on them. Comps sharing a carry are grouped as
-**variants** under the best one. The **Hide comps with a 5-cost carry** button
+and the three items built most often on them. **A comp is a team**: the same champions make
+one line whoever ends the game with the most items, and **Ends on** lists those final carries
+with their share of the games (the comp sheet adds each one's place, level and share of the
+top 4s). The **Hide comps with a 5-cost carry** button
 hides the comps that depend on hitting a 5-cost unit, on the tier list, the Items page and the Early
 game page; AutoTFT remembers the choice. Each comp sheet adds the core and flex units, the
 carry's full item table, the components to hold early, a leveling plan, the trait augments
@@ -93,7 +95,7 @@ before the game, which Riot's TFT policy allows: nothing reads a game in progres
 Every page reads the same way, so the useful part shows at a glance: each champion is a portrait
 framed in its cost color with its usual stars, the main carry has a gold frame, item icons sit
 under the units that hold them, and each average placement comes with its margin of error on a
-1-to-8 bar (green under 4.0). The tier list has one line per comp and a search box (press `/`)
+3-to-6 bar (green up to 4.4, the cut of an A). The tier list has one line per comp and a search box (press `/`)
 for a champion, a trait or a comp. The badge at the top right tells how fresh the data is and
 leads to the Settings.
 
@@ -319,14 +321,19 @@ your finished games in the background, then reloads the page.
    last run (`--force` recomputes anyway); champion traits read from games are kept for the
    patch until the boards grow by a quarter. The newest patch is used alone once it has 300 games;
    before that the previous patch fills in, and the page says so. Each final board is
-   tagged with its main carry (most items) and main trait, frequent pairs become comps,
-   and the rest join the closest comp. 7-cost units never count as a carry or in the
-   matching: they land on the boards of whoever survives, so they show the win rather
-   than cause it. Averages are shrunk toward 4.5 and come with a 95% margin of error;
-   comps are ranked on the pessimistic end of that margin, and the tiers read it too:
-   S is surely better than 4.0, A surely better than average, B and C the unsure middle,
-   D surely worse. The leveling plan compares each comp's final level with the other
-   boards at the same placement, since winners end higher just by living longer.
+   tagged with its main carry (most items) and main trait, frequent pairs become groups,
+   groups with half their champions or more in common become one comp, whatever their carry,
+   and the other boards join the closest comp. Splitting a team by its final carry would make
+   the line of its late 5-cost carry look strong and the line of its early carry look weak,
+   when both are the same plan: only the long games find the 5-cost. 7-cost units never count
+   as a carry or in the matching: they land on the boards of whoever survives, so they show
+   the win rather than cause it. Averages are shrunk toward 4.5, the more so with few games,
+   and come with a 95% margin of error. The letters are cut on the real spread of a set's
+   comps, most of them between 4.0 and 5.0: S is 4.25 or better, A 4.4 or better, both proven
+   better than average (9 chances in 10); C is worse than 4.6, D worse than 4.8 and proven worse
+   than average; B is close to 4.5, or not proven yet. The leveling plan compares each comp's
+   final level with the other boards at the same placement, since winners end higher just by
+   living longer.
    This runs once for each rank of the Games menu that has enough games: the default
    (Diamond+) goes to `data/stats.json`, the others to `data/stats-<rank>.json`
    (`stats-master.json` holds the Master+ games). My games and its coach always compare
@@ -336,8 +343,10 @@ your finished games in the background, then reloads the page.
    their champions (an augment such as a Heart; traits that always do so by set rule are left
    out). The gaps of these subsets are measured against the comp's average with margins from
    resampling the games (200 draws), which also count the comp's own uncertainty. A comp
-   whose name changed since the last stats (its main trait moved, say) keeps its old id when
-   it has the same carry and much the same units, so favourites and links keep working.
+   whose name changed since the last stats (its main trait or its usual carry moved, say) keeps
+   its old id when it has much the same units, and the links, stars and weekly plans of comps
+   put together lead to the one that took them over. After an update of AutoTFT, the first
+   start computes the stats and My games again from the games already on your computer.
 5. **Augment tiers** (`autotft update`, and at start when the copy is over 12 hours old):
    MetaTFT's augment tier list, saved to `data/augment_stats.json` (see Augments above).
 6. **Web app** (`autotft serve`): reads the stats of the rank picked in the Games menu

@@ -392,12 +392,11 @@ td .bar-cell { display: flex; align-items: center; gap: 8px; }
   margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; color: var(--text-2);
 }
 .comp-row .cr-foot .spacer { flex: 1; }
-.variants { display: inline-flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
-.variants .label { color: var(--muted); }
-.variants a { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
-.variants a:hover { color: var(--accent-2); text-decoration: none; }
-.variants .tier-badge { width: 18px; height: 18px; font-size: 11px; border-radius: 5px; }
-.variants small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.endings { display: inline-flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.endings .label { color: var(--muted); }
+.endings a { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
+.endings a:hover { color: var(--accent-2); text-decoration: none; }
+.endings small { color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .early-holder { display: block; margin: 0; line-height: 1.9; }
 .early-holder .champ { margin: 0 2px; }
@@ -411,7 +410,6 @@ td .bar-cell { display: flex; align-items: center; gap: 8px; }
 .sheet-title { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .sheet-title h1 { font-size: 28px; }
 .sheet-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 14px; margin-top: 8px; }
-.variant-note { margin: 0 0 14px; padding: 8px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); color: var(--text-2); font-size: 14px; }
 .kpis { display: flex; align-items: stretch; flex-wrap: wrap; gap: 0; margin: 0 0 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .kpis > .stat { padding: 12px 20px; border-right: 1px solid var(--line); justify-content: center; }
 .kpis > .stat:last-child { border-right: 0; }
@@ -866,7 +864,7 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
 .star-split { display: flex; gap: 14px; margin-top: 6px; }
 .tier-split { margin-top: 12px; border-collapse: collapse; width: 100%; }
 .tier-split th, .tier-split td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
-.tier-split th { color: var(--muted); font-weight: 500; }
+.tier-split th { color: var(--muted); font-weight: 500; white-space: normal; }
 .tier-cell { margin-right: 14px; white-space: nowrap; }
 
 /* Trends: rising, falling, Korea ahead */

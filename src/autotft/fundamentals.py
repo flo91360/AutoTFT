@@ -47,7 +47,7 @@ def level_plans(comps: list[dict]) -> list[dict]:
     """Each leveling style with what it means and the comps that play it, best first."""
     plans = []
     for key, label in STYLES.items():
-        members = [c for c in comps if not c.get("variant_of") and comp_style(c) == key]
+        members = [c for c in comps if comp_style(c) == key]
         detail = next((c["plan"]["detail"] for c in members if (c.get("plan") or {}).get("detail")), None)
         plans.append({"key": key, "label": label, "comps": members[:6], "count": len(members), "detail": detail})
     return plans

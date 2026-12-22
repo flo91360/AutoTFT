@@ -60,11 +60,10 @@ def test_plan_labels():
 
 
 def test_placement_bars():
-    assert fmt.place_position(1.0) == 0.0 and fmt.place_position(8.0) == 100.0
+    assert fmt.place_position(3.0) == 0.0 and fmt.place_position(6.0) == 100.0
     assert fmt.place_position(4.5) == 50.0 and fmt.place_position(None) == 50.0
-    assert fmt.place_position(0.2) == 0.0 and fmt.place_position(9) == 100.0  # kept on the bar
-    assert fmt.place_span(0.35) == 10.0 and fmt.place_span(None) == 0.0 and fmt.place_span(5) == 100.0
-    assert [fmt.place_class(v) for v in (3.2, 4.0, 4.3, 4.9, None)] == ["good", "good", "fine", "weak", ""]
+    assert fmt.place_position(1.2) == 0.0 and fmt.place_position(7.5) == 100.0  # kept on the bar
+    assert [fmt.place_class(v) for v in (3.2, 4.4, 4.5, 4.9, None)] == ["good", "good", "fine", "weak", ""]
 
 
 def test_icons_by_name_for_my_games(gamedata):

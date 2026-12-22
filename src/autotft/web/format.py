@@ -5,8 +5,10 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
-# Average placements run from 1 (always first) to 8 (always last).
-PLACE_MIN, PLACE_MAX = 1.0, 8.0
+from autotft.meta.stats import TIER_CUTS
+
+# The range bars run from 3 to 6: nearly every comp averages between 4 and 5.
+PLACE_MIN, PLACE_MAX = 3.0, 6.0
 PLAN_LABELS = {"fast9": "Fast 9", "standard": "Lvl 8 roll"}
 FRESH_HOURS = 6.0  # data older than this is shown as stale
 
@@ -115,29 +117,22 @@ def plan_label(plan: dict | None) -> str:
 
 
 def place_position(value: float | None) -> float:
-    """Where an average placement sits on a 1-to-8 scale, in percent (for the range bars)."""
+    """Where an average placement sits on the 3-to-6 scale of the range bars, in percent: comps
+    are too close together to tell apart on the whole 1-to-8 range."""
     if value is None:
         return 50.0
     clamped = min(max(value, PLACE_MIN), PLACE_MAX)
     return round((clamped - PLACE_MIN) / (PLACE_MAX - PLACE_MIN) * 100, 1)
 
 
-def place_span(margin_value: float | None) -> float:
-    """Width of a margin of error (both sides) on the same scale, in percent."""
-    if not margin_value:
-        return 0.0
-    return round(min(2 * margin_value, PLACE_MAX - PLACE_MIN) / (PLACE_MAX - PLACE_MIN) * 100, 1)
-
-
 def place_class(value: float | None) -> str:
-    """Color of an average placement: good under 4.0, fine up to 4.5, weak above."""
+    """Color of an average placement, on the cuts of the tier list: good up to an A, fine up to a B,
+    weak below."""
     if value is None:
         return ""
-    if value <= 4.0:
+    if value <= TIER_CUTS["A"]:
         return "good"
-    if value <= 4.5:
-        return "fine"
-    return "weak"
+    return "fine" if value <= TIER_CUTS["B"] else "weak"
 
 
 def ms_date(value: int | None) -> str:
@@ -160,6 +155,5 @@ FILTERS = {
     "initials": initials,
     "plan_label": plan_label,
     "place_position": place_position,
-    "place_span": place_span,
     "place_class": place_class,
 }

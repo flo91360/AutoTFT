@@ -9,6 +9,7 @@ from autotft.meta.comps import (
     cluster_boards,
     find_carry,
     find_main_trait,
+    match_comp,
     profile_similarity,
     weighted_jaccard,
 )
@@ -17,7 +18,6 @@ from autotft.meta.stats import (
     _Names,
     build_stats,
     game_plan,
-    group_variants,
     level_baseline,
     load_stats,
     margin95,
@@ -173,12 +173,12 @@ def test_save_and_load_stats(tmp_path, gamedata, boards):
 
 def test_helpers():
     # S and A need the whole margin of error on the good side; B and C are the unsure middle.
-    assert tier_for(3.7, 0.2) == "S"
-    assert tier_for(3.7, 0.4) == "A"  # could be 4.1: not surely under 4.0
-    assert tier_for(4.3, 0.4) == "B"
-    assert tier_for(4.7, 0.3) == "C"
+    assert tier_for(4.2, 0.3) == "S" and tier_for(4.35, 0.2) == "A"
+    assert tier_for(4.2, 0.6) == "B"  # better than 4.5 most likely, but not proven
+    assert tier_for(4.55, 0.1) == "B" and tier_for(4.7, 0.1) == "C"
     assert tier_for(5.0, 0.3) == "D"
-    assert [tier_for(x) for x in (3.9, 4.4, 4.6)] == ["S", "A", "D"]  # no margin: plain thresholds
+    assert tier_for(5.0, 0.9) == "C"  # it could still be average
+    assert [tier_for(x) for x in (4.25, 4.4, 4.6, 4.8, 4.81)] == ["S", "A", "B", "C", "D"]  # the cuts
     assert margin95([1, 8] * 50) == pytest.approx(1.96 * 3.5 / 10)
     assert margin95([3]) == 3.5
     assert shrunk_mean(10.0, 5, 4.5, 20) == pytest.approx((10 + 90) / 25)
@@ -257,11 +257,11 @@ def test_plan_compares_levels_at_the_same_place(gamedata):
 
 
 def test_margin_drives_the_tier_and_the_order(gamedata):
-    # Same average place (2.5), but 10 games are not 200: the small sample cannot reach S.
+    # Same average place (2.5), but 10 games are not 200: the small sample stays near 4.5 and unproven.
     small = [pentakill_board(i, placement=1 + 3 * (i % 2), level=8) for i in range(10)]
     stats = build_stats(small, gamedata, options=StatsOptions(cluster=ClusterOptions(min_comp_boards=5)))
     (comp,) = stats["comps"]
-    assert comp["margin"] > 0.9 and comp["tier"] != "S" and comp["low_sample"]
+    assert comp["avg_placement"] > 4.2 and comp["margin"] > 0.4 and comp["tier"] == "B" and comp["low_sample"]
 
     big = [pentakill_board(i, placement=1 + 3 * (i % 2), level=8) for i in range(200)]
     stats = build_stats(big, gamedata, options=StatsOptions(cluster=ClusterOptions(min_comp_boards=5)))
@@ -270,18 +270,38 @@ def test_margin_drives_the_tier_and_the_order(gamedata):
     assert stats["learn_first"] == [comp["id"]]
 
 
-def test_variants_list_under_the_best_comp():
-    comps = [
-        {"id": "a", "name": "Renegade Pyke", "tier": "S", "avg_placement": 3.4, "margin": 0.3, "games": 100, "carry": {"id": "pyke"}},
-        {"id": "b", "name": "Solo", "tier": "A", "avg_placement": 3.9, "margin": 0.2, "games": 300, "carry": {"id": "jinx"}},
-        {"id": "c", "name": "Juggernaut Pyke", "tier": "A", "avg_placement": 4.0, "margin": 0.2, "games": 500, "carry": {"id": "pyke"}},
-        {"id": "d", "name": "No carry", "tier": "D", "avg_placement": 5.5, "margin": 0.2, "games": 300, "carry": None},
+def one_team(i: int, carry: str, placement: int, level: int) -> Board:
+    """The same eight champions each time; only the one holding the items changes."""
+    team = ("TFT19_Karthus", "TFT19_Mordekaiser", "TFT19_Yorick", "TFT19_Olaf", "TFT19_Kayle", "TFT19_Ahri")
+    items = ("TFT_Item_RabadonsDeathcap", "TFT_Item_BlueBuff", "TFT_Item_JeweledGauntlet")
+    units = tuple(Unit(u, 2, items if u == carry else ()) for u in team)
+    return Board(f"M{i}", f"P{i}", placement, level, "16.24", (), units, (TraitState("TFT19_Pentakill", 5, 1, 1, 3),))
+
+
+def test_one_team_is_one_comp_whoever_ends_with_the_items(gamedata):
+    # The games that go long end on Kayle and finish high, the others end on Karthus and finish low.
+    long = [one_team(i, "TFT19_Kayle", 1 + i % 3, 9) for i in range(40)]
+    short = [one_team(100 + i, "TFT19_Karthus", 5 + i % 4, 7) for i in range(60)]
+    (comp,) = build_stats(long + short, gamedata)["comps"]
+    assert comp["name"] == "Pentakill Karthus" and comp["games"] == 100
+    assert comp["avg_placement_raw"] == pytest.approx(4.68, abs=0.02)  # every game counts, not the good half
+    late, usual = comp["final_carries"][1], comp["final_carries"][0]
+    assert (usual["name"], usual["share"], usual["level"], usual["top4_share"]) == ("Karthus", 0.6, 7.0, 0.0)
+    assert (late["name"], late["share"], late["level"], late["top4_share"]) == ("Kayle", 0.4, 9.0, 1.0)
+    assert late["avg_placement"] < comp["avg_placement_raw"] < usual["avg_placement"]
+    # A board of that team belongs to the comp with either carry.
+    assert match_comp(one_team(1, "TFT19_Kayle", 1, 9), [comp], gamedata) is comp
+
+
+def test_two_teams_sharing_a_carry_stay_apart(gamedata, boards):
+    items = ("TFT_Item_RabadonsDeathcap", "TFT_Item_BlueBuff", "TFT_Item_JeweledGauntlet")
+    other = tuple(Unit(u, 2, items if u == "TFT19_Karthus" else ()) for u in ("TFT19_Karthus", "TFT19_Kaisa", "TFT19_Evelynn"))
+    solo = [
+        Board(f"S{i}", f"Q{i}", 1 + i % 8, 8, "16.24", (), other, (TraitState("TFT19_Sniper", 2, 1, 1, 3),)) for i in range(40)
     ]
-    group_variants(comps)
-    assert [v["id"] for v in comps[0]["variants"]] == ["c"]
-    assert comps[2]["variant_of"] == {"id": "a", "name": "Renegade Pyke"}
-    assert comps[1]["variants"] == [] and "variant_of" not in comps[1]
-    assert "variants" not in comps[3] and "variant_of" not in comps[3]
+    comps, _ = cluster_boards([*boards, *solo], gamedata)
+    with_karthus = [c for c in comps if c.carry == "TFT19_Karthus"]
+    assert sorted(len(c.boards) for c in with_karthus) == [40, 160]
 
 
 def test_champions_sharing_a_name_get_their_trait(gamedata):

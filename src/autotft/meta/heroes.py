@@ -32,7 +32,7 @@ class HeroOptions:
     min_items: int = 2  # completed items on the hero
     min_damage: float = 1.5  # one per damage item, a half per item with one tank component
     min_games: int = 10  # fewer boards: listed, without a verdict
-    prior_boards: float = 20.0  # same pull toward 4.5 as the comps
+    prior_boards: float = 80.0  # same pull toward 4.5 as the comps
     items: int = 4
     unit_share: float = 0.4  # units shown around the hero: on this share of its boards
     units: int = 7

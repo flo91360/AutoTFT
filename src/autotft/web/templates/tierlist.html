@@ -11,13 +11,16 @@
 </header>
 
 {% call explain("How to read the tier list") %}
-<p>Lower is better. Each average comes with its 95% margin of error, and the ranking trusts the pessimistic end:
-a comp only reaches S or A once its games prove it. 7-cost units never define a comp, since they mostly show who survived.</p>
+<p>Lower is better. One line is one team of champions, whoever ends up with the items: its average counts all its games,
+the ones that went wrong too. "Ends on" shows which carry holds the items on the final boards.</p>
+<p>Each average comes with its 95% margin of error, and the ranking trusts the pessimistic end: a comp only reaches S or A
+once its games prove it. Real comps sit close together, so a small gap between two lines means little: pick the one you play best.
+7-cost units never define a comp, since they mostly show who survived.</p>
 <ul>
   {% for t, meaning in tier_meaning.items() %}<li>{{ tier(t) }} {{ meaning }}</li>{% endfor %}
 </ul>
 <p>On each board, the gold frame is the main carry, stars give the usual star level at the end of the game and the small
-icons under a unit are the three items built most often on it. The bar under the average shows it on the 1 to 8 scale,
+icons under a unit are the three items built most often on it. The bar under the average shows it on a 3 to 6 scale,
 with its margin of error; the thin line is the average place, 4.5.</p>
 <p>A padlock marks a champion that starts the game locked: a quest in the game adds it to the shop. The comp's sheet
 opens on a reminder of what to do to unlock it.</p>
@@ -54,7 +57,7 @@ opens on a reminder of what to do to unlock it.</p>
   <h2>Learn these first</h2>
   <ol>
   {% for comp in learn_first %}
-    <li><a href="#{{ comp.id }}" title="{{ comp.name | game_text }}: {{ comp.avg_placement | placement }} {{ comp.margin | margin }} · {{ comp.plan.summary }}{% if comp.variants %} · {{ comp.variants | length }} variant{{ 's' if comp.variants | length > 1 }}{% endif %}">
+    <li><a href="#{{ comp.id }}" title="{{ comp.name | game_text }}: {{ comp.avg_placement | placement }} {{ comp.margin | margin }} · {{ comp.plan.summary }}">
       <span class="rank">{{ loop.index }}</span>
       {{ tier(comp.tier) }}
       {% if comp.carry %}<span class="champ c{{ comp.carry.cost or 0 }}"><span class="face" data-initials="{{ comp.carry.name | initials }}">{% if comp.carry.icon %}<img src="{{ comp.carry.icon }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span></span>{% else %}<span></span>{% endif %}
@@ -83,7 +86,6 @@ opens on a reminder of what to do to unlock it.</p>
     {%- set board = board + (comp.units | selectattr('id', 'in', held.keys() | list) | rejectattr('id', 'in', comp.final_board) | list) %}
     {%- set search = [comp.name] + (comp.units | map(attribute='name') | list) + (comp.traits | map(attribute='name') | list) %}
     {%- if comp.early_holder and comp.early_holder.name %}{% set search = search + [comp.early_holder.name] %}{% endif %}
-    {%- if comp.variants %}{% set search = search + (comp.variants | map(attribute='name') | list) %}{% endif %}
     <article class="comp-row tier-{{ comp.tier }}" id="{{ comp.id }}" data-filter-item="comps" data-search="{{ search | join(' ') | both_names | lower }}">
       <div class="cr-name">
         <div class="cr-title"><a class="comp-name" href="/comp/{{ comp.id }}">{{ comp.name | game_text }}</a>{{ star_button(comp.id, comp.id in favorites, request.url.path ~ ('?' ~ request.url.query if request.url.query else '') ~ '#' ~ comp.id) }}</div>
@@ -108,9 +110,9 @@ opens on a reminder of what to do to unlock it.</p>
       </div>
       <div class="cr-foot">
         {{ early_holder(comp.early_holder) }}
-        {%- if comp.variants %}
-        <span class="variants"><span class="label">Variants:</span>
-          {%- for v in comp.variants %} <a href="/comp/{{ v.id }}" title="{{ v.name }}: {{ v.avg_placement | placement }} {{ v.margin | margin }}, {{ v.games }} games">{{ tier(v.tier) }}{{ v.name }} <small>{{ v.avg_placement | placement }}</small></a>{% endfor %}
+        {%- if comp.final_carries and comp.final_carries | length > 1 %}
+        <span class="endings" title="Who holds the most items on its final boards, in what share of its games"><span class="label">Ends on:</span>
+          {%- for c in comp.final_carries %} <a href="/comp/{{ comp.id }}#endings">{{ c.name | game_name }} <small>{{ c.share | percent }}</small></a>{% endfor %}
         </span>
         {%- endif %}
         {{ unlock_warning(comp.unlocks, compact=True, href='/comp/' ~ comp.id ~ '#unlocks') }}

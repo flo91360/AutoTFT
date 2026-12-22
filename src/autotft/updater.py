@@ -73,11 +73,13 @@ class AutoUpdater:
         *,
         interval: timedelta,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        at_start: Callable[[], None] | None = None,
     ):
         self.run_update = run_update
         self.status_path = status_path
         self.interval = interval
         self.clock = clock
+        self.at_start = at_start  # run once in the background before the first update is considered
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._lock = threading.Lock()
@@ -154,6 +156,11 @@ class AutoUpdater:
         self._wake.set()
 
     def _loop(self) -> None:
+        if self.at_start is not None:
+            try:
+                self.at_start()
+            except Exception:  # the updates run whatever happens here
+                log.exception("Start-up job failed")
         retry_at: datetime | None = None  # after a failure, wait a bit before trying again
         while not self._stop.is_set():
             waiting = retry_at is not None and self.clock() < retry_at

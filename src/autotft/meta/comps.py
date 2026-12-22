@@ -1,10 +1,14 @@
-"""Group final boards into comps.
+"""Group final boards into comps: one comp per team of champions.
 
-A comp is anchored on a *signature*: its main carry (the unit holding the most
-items) and its main trait (the highest active non-unique trait). Frequent
-signatures become comps; every other board joins the comp whose unit profile it
-matches best, or stays unclassified. Comps with the same carry and nearly the same
-units are merged, so small item or trait variations do not split a comp.
+Boards are first grouped by *signature*: the carry (the unit holding the most items) and
+the main trait (the highest active non-unique trait). Frequent signatures become groups;
+every other board joins the group whose unit profile it matches best, or stays
+unclassified.
+
+Then the groups that field the same team are put together, whoever ends with the items.
+The longer a game goes, the more a late champion takes them over, so a comp per carry
+would split one plan into its good games (a strong comp) and its bad ones (a weak comp).
+A comp's average has to count every game of the plan.
 
 7-cost units are left out of the carry and of the matching: they land on the final
 boards of whoever survives long enough, so they reflect the win rather than cause it.
@@ -33,7 +37,9 @@ class ClusterOptions:
     assign_threshold: float = 0.35
     carry_bonus: float = 0.2
     trait_bonus: float = 0.1
-    merge_similarity: float = 0.75
+    # Groups at least this alike are one team. Checked against public averages of millions of
+    # boards: higher leaves teams split by how long the game lasted, lower mixes real comps.
+    team_similarity: float = 0.5
     iterations: int = 2
 
 
@@ -114,18 +120,27 @@ def weighted_jaccard(units: Iterable[str], freq: dict[str, float]) -> float:
     return inside / denominator if denominator else 0.0
 
 
+def carry_ids(comp: dict) -> set[str]:
+    """The champions a described comp's games end on: its carry and its other final carries."""
+    ids = {c["id"] for c in comp.get("final_carries") or []}
+    if comp.get("carry"):
+        ids.add(comp["carry"]["id"])
+    return ids
+
+
 def match_comp(
     board: Board, comps: Sequence[dict], gamedata: GameData | None, options: ClusterOptions = ClusterOptions()
 ) -> dict | None:
     """The described comp (a stats ``comps`` entry) this board belongs to, the way the clustering
-    assigns boards: the closest unit profile, with a bonus for the same carry; ``None`` when off-meta."""
+    assigns boards: the closest unit profile, with a bonus when the board ends on one of the comp's
+    carries; ``None`` when off-meta."""
     units = [u.character_id for u in core_units(board, gamedata)]
     carry = find_carry(board, gamedata)
     best, best_score = None, options.assign_threshold
     for comp in comps:
         profile = {u["id"]: u["frequency"] for u in comp.get("units", [])}
         score = weighted_jaccard(units, profile)
-        if carry and comp.get("carry") and comp["carry"]["id"] == carry:
+        if carry and carry in carry_ids(comp):
             score += options.carry_bonus
         if score >= best_score:
             best, best_score = comp, score
@@ -136,6 +151,35 @@ def profile_similarity(a: dict[str, float], b: dict[str, float]) -> float:
     keys = set(a) | set(b)
     upper = sum(max(a.get(k, 0.0), b.get(k, 0.0)) for k in keys)
     return sum(min(a.get(k, 0.0), b.get(k, 0.0)) for k in keys) / upper if upper else 0.0
+
+
+def merge_teams(
+    groups: Sequence[list[Board]], gamedata: GameData | None, similarity: float
+) -> list[list[Board]]:
+    """Put together the groups of boards that field the same team, the closest two first, until
+    no two groups are at least ``similarity`` alike."""
+    teams = [list(group) for group in groups]
+    profiles = [unit_frequencies(team, gamedata, core_only=True) for team in teams]
+    alive = list(range(len(teams)))
+    alike = {(i, j): profile_similarity(profiles[i], profiles[j]) for i in alive for j in alive if i < j}
+    while alike:
+        i, j = max(alike, key=lambda pair: (alike[pair], -pair[0], -pair[1]))
+        if alike[i, j] < similarity:
+            break
+        teams[i].extend(teams[j])
+        alive.remove(j)
+        alike = {pair: score for pair, score in alike.items() if j not in pair}
+        profiles[i] = unit_frequencies(teams[i], gamedata, core_only=True)
+        for k in alive:
+            if k != i:
+                alike[min(i, k), max(i, k)] = profile_similarity(profiles[i], profiles[k])
+    return [teams[i] for i in alive]
+
+
+def most_common(values: Iterable[str]) -> str | None:
+    """The most frequent value besides ``NO_KEY`` (the first in alphabetical order on a tie)."""
+    counts = Counter(v for v in values if v != NO_KEY)
+    return min(counts, key=lambda v: (-counts[v], v)) if counts else None
 
 
 def slugify(text: str) -> str:
@@ -199,26 +243,14 @@ def cluster_boards(
     for index, anchor in assignment.items():
         (groups[anchor] if anchor is not None else unclassified).append(boards[index])
 
-    # Merge comps that share a carry and field nearly the same units.
-    ordered = sorted(groups, key=lambda a: len(groups[a]), reverse=True)
-    merged_into: dict[tuple[str, str], tuple[str, str]] = {}
-    for i, big in enumerate(ordered):
-        if big in merged_into:
-            continue
-        for small in ordered[i + 1 :]:
-            if small in merged_into or small[0] != big[0] or big[0] == NO_KEY:
-                continue
-            if profile_similarity(profiles[big], profiles[small]) >= options.merge_similarity:
-                merged_into[small] = big
-                groups[big].extend(groups[small])
-
     comps: list[Comp] = []
     used_ids: set[str] = set()
-    for anchor in ordered:
-        if anchor in merged_into:
-            continue
-        carry = anchor[0] if anchor[0] != NO_KEY else None
-        trait = anchor[1] if anchor[1] != NO_KEY else None
+    signature_of = {id(board): sig for board, sig in zip(boards, signatures)}
+    ordered = sorted(groups.values(), key=len, reverse=True)
+    for members_list in sorted(merge_teams(ordered, gamedata, options.team_similarity), key=len, reverse=True):
+        # The team is named after its usual carry and trait: what most of its games end with.
+        ends = [signature_of[id(board)] for board in members_list]
+        carry, trait = most_common(e[0] for e in ends), most_common(e[1] for e in ends)
         name = comp_name(carry, trait, gamedata)
         comp_id = slugify(name)
         suffix = 2
@@ -226,7 +258,5 @@ def cluster_boards(
             comp_id = f"{slugify(name)}-{suffix}"
             suffix += 1
         used_ids.add(comp_id)
-        members_list = groups[anchor]
         comps.append(Comp(comp_id, name, carry, trait, members_list, unit_frequencies(members_list, gamedata)))
-    comps.sort(key=lambda c: len(c.boards), reverse=True)
     return comps, unclassified
