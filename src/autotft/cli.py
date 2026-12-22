@@ -50,7 +50,7 @@ from autotft.me import (
 )
 from autotft.meta.early import early_guide, relink
 from autotft.meta.elo import at_or_above, band_index, band_label, default_band, elo_bands, in_band, lobby_tiers
-from autotft.meta.heroes import hero_augments
+from autotft.meta.heroes import HeroOptions, hero_augments
 from autotft.meta.metatft import REFRESH_AFTER, fetch_planner_codes, refresh_augment_tiers
 from autotft.meta.hotfix import detect_hotfix
 from autotft.meta.livepatch import is_live, load_live_patch, read_live_patches
@@ -58,6 +58,7 @@ from autotft.meta.trends import attach_trends
 from autotft.meta.stats import StatsOptions, build_stats, load_stats, save_stats, select_patches
 from autotft.notify import game_message, notify
 from autotft.peers import peer_profile, regular_players
+from autotft.places import places_of
 from autotft.planner import decode_team, encode_team
 from autotft.references import fetch_references, load_references
 from autotft.riot.client import RiotApiError, RiotClient
@@ -364,7 +365,7 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
 
 def mode_stats(settings: Settings, args: argparse.Namespace) -> int:
     gamedata = _load_or_fetch_gamedata(settings, refresh=False)
-    options = StatsOptions()
+    options = StatsOptions(places=places_of(settings.mode))
     queue_id = settings.queue_id
     label = MODE_LABELS[settings.mode]
     with Store(settings.db_path) as store:
@@ -420,7 +421,7 @@ def mode_stats(settings: Settings, args: argparse.Namespace) -> int:
                     peers[raw["puuid"]].append((match_id, raw))
                 yield participant_metrics(raw, gamedata)
 
-        coach_baseline = baselines(reference_boards())
+        coach_baseline = baselines(reference_boards(), places_of(settings.mode))
         # The same players, by the round they went out at: comparisons at equal round.
         round_baseline = round_baselines_from_store(
             store.conn, gamedata.set_number, queue_id, gamedata, patches, coach_ids
@@ -525,6 +526,7 @@ def mode_stats(settings: Settings, args: argparse.Namespace) -> int:
                 [[game_row(raw, m, comps, gamedata, levels, settings.mode) for m, raw in games] for games in peers.values()],
                 coach_baseline,
                 comps,
+                places_of(settings.mode),
             )
         stats["round_baseline"] = round_baseline
         stats["coach_ref"] = coach_ref
@@ -533,7 +535,7 @@ def mode_stats(settings: Settings, args: argparse.Namespace) -> int:
         if early is None:
             early = early_guide(gamedata, stats["comps"])
         stats["early"] = early if tier == default else relink(early, stats["comps"])
-        stats["heroes"] = hero_augments(band_boards, gamedata, stats["comps"])
+        stats["heroes"] = hero_augments(band_boards, gamedata, stats["comps"], HeroOptions(places=places_of(settings.mode)))
         if teams:
             stats["duo"] = duo_stats(band_boards, stats["comps"], gamedata, teams)
         attach_trends(stats["comps"], gamedata, previous=previous_boards, korea=korea_boards if region_scope != "asia" else ())

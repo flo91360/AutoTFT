@@ -21,7 +21,7 @@ def recorded():
 
     def row(values):
         place, comp, *numbers = values
-        return {"placement": place, "comp": data["comps"][comp] if comp >= 0 else None, "metrics": dict(zip(names, numbers))}
+        return {"placement": place, "place": place, "comp": data["comps"][comp] if comp >= 0 else None, "metrics": dict(zip(names, numbers))}
 
     return [[row(values) for values in games] for games in data["players"]], data["base"], data["comps"]
 

@@ -881,6 +881,17 @@ a.unlock-chip:hover { color: var(--lock); border-color: var(--lock); background:
 .lobby { display: flex; flex-direction: column; gap: 6px; }
 .lobby-row { display: grid; grid-template-columns: 36px 260px 1fr; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; }
 .lobby-row.me { background: var(--good-bg); }
+/* Double Up: two rows a team, then a gap. */
+.lobby.teams .lobby-row:nth-child(even):not(:last-child) { margin-bottom: 10px; }
+.lobby-row.mate { background: var(--panel-2); }
+.two-boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 10px 28px; align-items: start; }
+.together { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 18px 28px; align-items: start; margin-top: 14px; }
+.together .tier-split { margin-top: 4px; }
+.together table + p { margin-top: 8px; }
+.together table + h3 { margin-top: 16px; }
+.together .tier-split td { padding-top: 5px; padding-bottom: 5px; }
+.panel + .me-kpis { margin-top: 14px; }
+.section + .journal { margin-top: 24px; }
 .board-row.small-units { margin: 0; gap: 4px; }
 .loss-bars { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
 .loss-row { display: grid; grid-template-columns: 330px 1fr; align-items: center; }

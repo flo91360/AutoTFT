@@ -1,6 +1,7 @@
 """Coach: metrics of a final board, Diamond+ baselines and the tips (fake data only)."""
 
 from autotft.coach import baselines, coach_strengths, coach_tips, participant_metrics
+from autotft.places import PLAYERS, TEAMS
 
 
 def raw_board(placement, *, gold=5, last_round=30, units=8, level=8, items=2, components=0, stars=2):
@@ -19,9 +20,10 @@ def diamond_lobby():
     return [raw_board(p, last_round=40 - 2 * p, items=4) for p in range(1, 9)] * 3
 
 
-def my_game(placement, **kwargs):
+def my_game(placement, places=PLAYERS, **kwargs):
     raw = raw_board(placement, **kwargs)
-    return {"placement": placement, "metrics": participant_metrics(raw, None), "comp": {"tier": "S"}, "level_delta": 0.0}
+    return {"placement": placement, "place": places.of(placement), "metrics": participant_metrics(raw, None),
+            "comp": {"tier": "S"}, "level_delta": 0.0}
 
 
 def test_metrics_of_a_board():
@@ -95,9 +97,9 @@ def test_next_game_focus_tracks_one_number():
         },
     ]
     games = [  # newest first
-        {"match_id": "c", "placement": 6, "metrics": {"gold_left": 30}},
-        {"match_id": "b", "placement": 2, "metrics": {"gold_left": 50}},
-        {"match_id": "a", "placement": 8, "metrics": {"gold_left": 4}},
+        {"match_id": "c", "placement": 6, "place": 6, "metrics": {"gold_left": 30}},
+        {"match_id": "b", "placement": 2, "place": 2, "metrics": {"gold_left": 50}},
+        {"match_id": "a", "placement": 8, "place": 8, "metrics": {"gold_left": 4}},
     ]
     focus = next_game_focus(tips, games)
     assert focus["title"] == "You die with gold in the bank"
@@ -127,3 +129,29 @@ def test_tips_need_enough_games_and_a_sure_gap():
     steady = [my_game(p, gold=40, last_round=40 - 2 * p, items=4) for p in (5, 6, 7, 8, 8)]
     tip = next(t for t in coach_tips(steady + [my_game(1, items=4)], base) if t["title"] == "You die with gold in the bank")
     assert tip["games"] == 5 and tip["margin"] == 0.0
+
+
+def test_double_up_tips_speak_of_the_team():
+    from autotft.coach import next_game_focus
+
+    rows = [participant_metrics(r, None) for r in diamond_lobby()]
+    base = baselines(rows, TEAMS)
+    # Riot's places 5 and 6 are one team: its two boards make one average.
+    assert base["5"] == base["6"] and base["5"]["boards"] == 6 and base["5"]["last_round"] == 29
+    assert baselines(rows)["5"]["last_round"] == 30 and base["top4"]["boards"] == 12
+
+    games = [my_game(p, TEAMS, last_round=40 - 2 * p, items=4) for p in (1, 7, 8, 7, 8, 3)]
+    tips = coach_tips(games, base, places=TEAMS)
+    last = next(t for t in tips if t["key"] == "last_places")
+    assert last["title"] == "Your team ends last too often"
+    assert "4 of your 6 games ended 4th (expected: 25%)" in last["evidence"] and "play for 2nd instead of 1st" in last["advice"]
+    focus = next_game_focus([last], games, TEAMS)
+    assert focus["goal"] == "Your team's place: at most 3" and [r["place"] for r in focus["games"]] == [2, 4, 4, 4, 4, 1]
+
+    solo = [my_game(p, last_round=40 - 2 * p, items=4) for p in (1, 7, 8, 7, 8, 3)]
+    last = next(t for t in coach_tips(solo, base_from(diamond_lobby())) if t["key"] == "last_places")
+    assert last["title"] == "Too many 7th and 8th places" and "play for 4th instead of 1st" in last["advice"]
+
+    held = [my_game(p, TEAMS, gold=40, last_round=40 - 2 * p, items=4) for p in (5, 6, 7, 8, 8)]
+    gold = next(t for t in coach_tips(held + [my_game(1, TEAMS, items=4)], base, places=TEAMS) if t["key"] == "gold_left")
+    assert gold["evidence"].startswith("In your 5 games outside the top 2 ")

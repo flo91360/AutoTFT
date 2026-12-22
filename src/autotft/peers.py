@@ -19,6 +19,7 @@ from collections.abc import Collection, Iterable, Sequence
 
 from autotft.coach import HABITS, coach_tips, off_meta_share, read_habit
 from autotft.me import by_comp
+from autotft.places import PLAYERS, Places
 
 PEER_GAMES = 10  # games of a player before their habits say something
 MIN_PEERS = 30  # players before their distribution does; the coach's own cuts stand in until then
@@ -37,7 +38,7 @@ def _cut(values: Sequence[float], worse: int) -> float:
     return ordered[math.ceil(RARE * len(ordered)) - 1]
 
 
-def peer_profile(players: Sequence[Sequence[dict]], base: dict, comps: Sequence[dict]) -> dict:
+def peer_profile(players: Sequence[Sequence[dict]], base: dict, comps: Sequence[dict], places: Places = PLAYERS) -> dict:
     """The coach's cuts from the My games rows of each reference player; {} with too few players."""
     players = [games for games in players if len(games) >= PEER_GAMES]
     if len(players) < MIN_PEERS:
@@ -51,15 +52,17 @@ def peer_profile(players: Sequence[Sequence[dict]], base: dict, comps: Sequence[
     off_meta = [off_meta_share(games) for games in players]
     cuts["off_meta"], usual["off_meta"] = round(_cut(off_meta, 1), 6), round(statistics.median(off_meta), 6)
     profile = {"players": len(players), "cuts": cuts, "usual": usual}
-    shares = tip_shares(players, {**base, "players": profile}, comps)
+    shares = tip_shares(players, {**base, "players": profile}, comps, places)
     profile["too_common"] = sorted(key for key, share in shares.items() if share >= RARE)
     return profile
 
 
-def tip_shares(players: Sequence[Sequence[dict]], base: dict, comps: Sequence[dict]) -> dict[str, float]:
+def tip_shares(
+    players: Sequence[Sequence[dict]], base: dict, comps: Sequence[dict], places: Places = PLAYERS
+) -> dict[str, float]:
     """The share of these players who would get each of the coach's tips."""
     by_id = {c["id"]: c for c in comps}
     seen: Counter[str] = Counter()
     for games in players:
-        seen.update({tip["key"] for tip in coach_tips(games, base, by_comp(games, by_id))})
+        seen.update({tip["key"] for tip in coach_tips(games, base, by_comp(games, by_id, places), places)})
     return {key: n / len(players) for key, n in seen.items()}

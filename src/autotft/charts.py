@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from autotft.config import APEX_TIERS, DIVISION_TIERS
+from autotft.places import PLAYERS, Places
 
 WIDTH = 640
 HEIGHT = 180
@@ -38,30 +39,35 @@ def _frame() -> dict:
     return {"width": WIDTH, "height": HEIGHT, "left": PAD_LEFT, "right": WIDTH - PAD_RIGHT, "bottom": HEIGHT - PAD_BOTTOM, "top": PAD_TOP}
 
 
-def placement_chart(games: Sequence[dict]) -> dict | None:
+def placement_chart(games: Sequence[dict], places: Places = PLAYERS) -> dict | None:
     """Each game's place (1 at the top) and the average of the last ROLLING_GAMES games, oldest first."""
     ordered = sorted(games, key=lambda g: g["played_at"])
     if len(ordered) < MIN_CHART_GAMES:
         return None
     n = len(ordered)
-    # Place 1 at the top: the y scale runs from 8 (bottom) to 1 (top).
+
+    def y(place: float) -> float:
+        """Place 1 at the top, the last one at the bottom."""
+        return _y(places.last + 1 - place, 1, places.last)
+
     points, line, table = [], [], []
     for i, game in enumerate(ordered):
         window = ordered[max(0, i - ROLLING_GAMES + 1) : i + 1]
-        avg = sum(g["placement"] for g in window) / len(window)
-        x = _x(i, n)
-        tip = f"{game['played_at'][:10]} · place {game['placement']} · average of the last {len(window)}: {avg:.2f}"
-        points.append({"x": x, "y": _y(9 - game["placement"], 1, 8), "placement": game["placement"], "tip": tip, "match_id": game.get("match_id")})
-        line.append(f"{x},{_y(9 - avg, 1, 8)}")
-        table.append({"date": game["played_at"][:10], "placement": game["placement"], "average": round(avg, 2)})
+        avg = sum(g["place"] for g in window) / len(window)
+        x, place = _x(i, n), game["place"]
+        tip = f"{game['played_at'][:10]} · place {place} · average of the last {len(window)}: {avg:.2f}"
+        points.append({"x": x, "y": y(place), "place": place, "tip": tip, "match_id": game.get("match_id")})
+        line.append(f"{x},{y(avg)}")
+        table.append({"date": game["played_at"][:10], "place": place, "average": round(avg, 2)})
     last = ordered[-ROLLING_GAMES:]
     return {
         **_frame(),
         "points": points,
         "line": " ".join(line),
-        "line_end": {"x": points[-1]["x"], "y": float(line[-1].split(",")[1]), "value": round(sum(g["placement"] for g in last) / len(last), 2)},
-        "grid": [{"y": _y(9 - p, 1, 8), "label": str(p)} for p in (1, 4, 8)],
-        "top4_band": {"top": _y(8, 1, 8), "bottom": _y(4.5, 1, 8)},
+        "line_end": {"x": points[-1]["x"], "y": float(line[-1].split(",")[1]), "value": round(sum(g["place"] for g in last) / len(last), 2)},
+        "grid": [{"y": y(p), "label": str(p)} for p in (1, places.top, places.last)],
+        "top_band": {"top": y(1), "bottom": y(places.average)},
+        "top": places.top,
         "first": ordered[0]["played_at"][:10],
         "last": ordered[-1]["played_at"][:10],
         "table": table,
@@ -110,16 +116,22 @@ def lp_chart(history: Sequence[dict]) -> dict | None:
     }
 
 
-def weekly_chart(games: Sequence[dict]) -> dict | None:
-    """Top 4 rate per week (Monday to Sunday), for the weeks with at least MIN_WEEK_GAMES games."""
+def weekly_chart(games: Sequence[dict], places: Places = PLAYERS) -> dict | None:
+    """Top 4 rate (top 2 of a Double Up team) per week, Monday to Sunday, for the weeks with at least
+    MIN_WEEK_GAMES games."""
     weeks: dict[str, list[int]] = {}
     for game in games:
         year, week, _ = datetime.fromisoformat(game["played_at"]).isocalendar()
-        weeks.setdefault(f"{year}-W{week:02d}", []).append(game["placement"])
+        weeks.setdefault(f"{year}-W{week:02d}", []).append(game["place"])
     rows = [
-        {"week": week, "games": len(places), "top4": sum(p <= 4 for p in places) / len(places), "avg": round(sum(places) / len(places), 2)}
-        for week, places in sorted(weeks.items())
-        if len(places) >= MIN_WEEK_GAMES
+        {
+            "week": week,
+            "games": len(ended),
+            "top4": sum(p <= places.top for p in ended) / len(ended),
+            "avg": round(sum(ended) / len(ended), 2),
+        }
+        for week, ended in sorted(weeks.items())
+        if len(ended) >= MIN_WEEK_GAMES
     ][-12:]
     if not rows:
         return None
@@ -136,7 +148,7 @@ def weekly_chart(games: Sequence[dict]) -> dict | None:
                 "w": round(width, 1),
                 "h": round(HEIGHT - PAD_BOTTOM - y, 1),
                 "label": row["week"][5:],
-                "tip": f"{row['week']} · {row['games']} games · top 4 in {round(row['top4'] * 100)}% · average {row['avg']:.2f}",
+                "tip": f"{row['week']} · {row['games']} games · top {places.top} in {round(row['top4'] * 100)}% · average {row['avg']:.2f}",
                 **row,
             }
         )
@@ -149,7 +161,7 @@ def weekly_chart(games: Sequence[dict]) -> dict | None:
     }
 
 
-def progress(games: Sequence[dict], history: Sequence[dict]) -> dict | None:
+def progress(games: Sequence[dict], history: Sequence[dict], places: Places = PLAYERS) -> dict | None:
     """The three charts; None when there is nothing to draw yet."""
-    charts = {"placement": placement_chart(games), "lp": lp_chart(history), "weekly": weekly_chart(games)}
+    charts = {"placement": placement_chart(games, places), "lp": lp_chart(history), "weekly": weekly_chart(games, places)}
     return charts if any(charts.values()) else None

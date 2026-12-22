@@ -22,15 +22,23 @@ their own tier list, comp sheets, items, early game, stats and **My games** repo
 `doubleup/` folder of the data folder; ranked games (queue 1100) make the ranked ones. Each
 update collects both: the ranked ladder's players as before, plus players of the Double Up
 ladder (Diamond and up, their Double Up rank is not stored: elo bands always read ranked tiers).
-In Double Up a place is Riot's place for the player, 1 to 8: places 1 and 2 are the first team.
+On the Double Up tier list and comp sheets an average uses Riot's place for the player, 1 to 8:
+places 1 and 2 are the first team, and both count as a win.
 The Double Up pages fill in after the first update that finds Double Up games. Each Double Up
 comp sheet adds **With your partner**: the team's place (1 to 4) when the comp is played, and
 the partner comps that surely beat the average team with it, from the teams of finished Double
 Up games (`partner_group_id`). A pair needs 10 teams, and its likely place starts from the
 strength of its two comps: with hundreds of pairs and a dozen teams on each, the best plain
-averages are luck (2.0 on the games that picked them, 2.5 on the others). My games and the game
-sheets show your team's place next to Riot's place, with the team's average place, top 2 and
-win rates.
+averages are luck (2.0 on the games that picked them, 2.5 on the others).
+
+In Double Up, **My games** and the coach count your **team's place**, 1 to 4: both partners go out
+at the same round, and nothing in their boards tells the first of the two from the second. Each game sheet
+puts your final board and your partner's side by side, with what the boards out at the same round
+are worth, and the lobby reads team by team. **With your partner**, on My games, sums up the games
+you played with your usual partner (3 or more): whose board is usually the smaller, whose was short
+in the games that went wrong, what they end on, and the pairs of comps you played twice. Measured on
+3,664 teams: both boards count the same for the team's place, and fielding the same champions as your
+partner costs nothing (2.50 on average with none in common, 2.51 with three).
 
 The tier list opens with the **10 comps to learn first**, then shows each comp's average
 placement with its **95% margin of error**, its units with their usual star level and its

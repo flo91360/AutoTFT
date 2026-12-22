@@ -21,6 +21,7 @@ from autotft.meta.boards import Board, Unit
 from autotft.meta.comps import core_units, match_comp
 from autotft.meta.holders import _group
 from autotft.meta.stats import placement_summary, tier_for
+from autotft.places import PLAYERS, Places
 
 HERO_SUFFIX = "_HeroAugment"  # Set 19: DA_Sett19_HeroAugment is Sett's (DA_Sett19)
 ROLE = re.compile(r"becomes an? ((?:ranged |melee )?(?:Magic|Attack) [A-Za-z]+)")
@@ -38,6 +39,7 @@ class HeroOptions:
     units: int = 7
     trait_share: float = 0.5
     comps: int = 2
+    places: Places = PLAYERS
 
 
 def hero_champion(augment: Augment, gamedata: GameData) -> str | None:
@@ -85,7 +87,7 @@ def _describe(
     champion = gamedata.champions[champion_id]
     boards = [board for board, _ in chosen]
     n = len(chosen)
-    summary = placement_summary(boards, total_boards, options.prior_boards)
+    summary = placement_summary(boards, total_boards, options.prior_boards, places=options.places)
     enough = n >= options.min_games
 
     stars = Counter(unit.stars for _, unit in chosen)

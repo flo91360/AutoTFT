@@ -89,7 +89,8 @@
 {% endif %}
 {% if mode_of(request) == 'doubleup' and stats %}
 <div class="banner info mode-doubleup"><strong>Double Up</strong>: only Double Up games behind every page.
-  A place is Riot's place for the player, 1 to 8: places 1 and 2 are the first team, 3 and 4 the second, and so on.</div>
+  {% if page == 'me' %}Here a place is your team's, 1 to 4: both partners go out together, so it is the only one that counts.
+  {%- else %}The averages use Riot's place for the player, 1 to 8: places 1 and 2 are the first team, 3 and 4 the second, and so on. A win is the team's.{% endif %}</div>
 {% endif %}
 {% if upd.state == 'error' and upd.error %}
 <div class="banner error" role="alert">Last update failed: {{ upd.error }} <a href="/settings">Open Settings</a></div>

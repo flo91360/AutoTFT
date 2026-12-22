@@ -54,6 +54,10 @@
 {%- endmacro %}
 
 {#- Tier badge and comp name, as one link. -#}
+{% macro place_chip(place, places) -%}
+<span class="placement p{{ places.shade(place) }}">{{ place }}</span>
+{%- endmacro %}
+
 {% macro comp_link(c, extra="") -%}
 <a class="comp-link" href="/comp/{{ c.id }}">{{ tier(c.tier) }}<span>{{ c.name | game_text }}</span>{% if extra %}<small>{{ extra }}</small>{% endif %}</a>
 {%- endmacro %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import champ, comp_link, fold %}
+{% from "_macros.html" import champ, comp_link, fold, place_chip %}
 {% block title %}AutoTFT · My games{% endblock %}
 
 {% macro item_chip(name) -%}
@@ -40,7 +40,7 @@
   (and <code>AUTOTFT_MY_PLATFORM=euw1</code> if needed), then press <strong>Refresh my games</strong> (or run <code>autotft me</code>). The auto-update refreshes it after that.</p>
 </section>
 {% else %}
-{% set s = me.summary %}
+{% set s = me.summary %}{% set teams = places.last == 4 %}
 {# On top: how it goes, and the one thing to change. Everything else is one line, opened on demand. #}
 <div class="me-top">
 <section class="me-summary">
@@ -51,36 +51,24 @@
     <span class="ref">{% if r.recent_lp is not none %}{{ '%+d' | format(r.recent_lp) }} LP over {{ r.recent_lp_games }} recent games{% elif r.since_lp is not none and r.since != r.at %}{{ '%+d' | format(r.since_lp) }} LP since {{ r.since[:10] }}{% else %}LP per game from the next games on{% endif %}</span>
   </div>
   {% endif %}
-  {% if s.team_avg is defined and s.team_avg is not none %}
-  <div class="kpi {{ 'good' if s.team_avg < 2.5 else ('bad' if s.team_avg > 2.5) }}">
-    <span class="label">Team place</span><span class="value">{{ s.team_avg | placement }}</span><span class="ref">1 to 4, 2.50 is the average team</span>
-  </div>
-  <div class="kpi {{ 'good' if s.team_top2_rate >= 0.5 else 'bad' }}">
-    <span class="label">Team top 2</span><span class="value">{{ s.team_top2_rate | percent }}</span><span class="ref">50% keeps you even</span>
-  </div>
-  <div class="kpi">
-    <span class="label">Team win</span><span class="value">{{ s.team_win_rate | percent }}</span><span class="ref">25% is one game in four</span>
-  </div>
-  {% else %}
-  <div class="kpi {{ 'good' if s.avg_placement is not none and s.avg_placement < 4.5 else ('bad' if s.avg_placement is not none and s.avg_placement > 4.5) }}">
-    <span class="label">Avg place</span><span class="value">{{ s.avg_placement | placement }}</span><span class="ref">4.50 is the lobby average</span>
+  <div class="kpi {{ 'good' if s.avg_placement is not none and s.avg_placement < places.average else ('bad' if s.avg_placement is not none and s.avg_placement > places.average) }}">
+    <span class="label">{{ 'Team place' if teams else 'Avg place' }}</span><span class="value">{{ s.avg_placement | placement }}</span><span class="ref">{{ '1 to 4, 2.50 is the average team' if teams else '4.50 is the lobby average' }}</span>
   </div>
   <div class="kpi {{ 'good' if s.top4_rate is not none and s.top4_rate >= 0.5 else ('bad' if s.top4_rate is not none) }}">
-    <span class="label">Top 4</span><span class="value">{{ s.top4_rate | percent }}</span><span class="ref">50% keeps you even</span>
+    <span class="label">{{ 'Team top 2' if teams else 'Top 4' }}</span><span class="value">{{ s.top4_rate | percent }}</span><span class="ref">50% keeps you even</span>
   </div>
   <div class="kpi">
-    <span class="label">Win</span><span class="value">{{ s.win_rate | percent }}</span><span class="ref">13% is one game in eight</span>
+    <span class="label">{{ 'Team win' if teams else 'Win' }}</span><span class="value">{{ s.win_rate | percent }}</span><span class="ref">{{ '25% is one game in four' if teams else '13% is one game in eight' }}</span>
   </div>
-  {% endif %}
 </div>
 {% if me.games %}{% set last = me.games[0] %}
 <div class="strip-wrap">
   <span class="label">Last {{ me.games[:me.summary.games] | length }} games, newest first</span>
   <div class="strip">
-    {% for g in me.games[:me.summary.games] %}<a class="placement p{{ g.placement }}" href="/me/games/{{ g.match_id }}" title="{{ g.played_at[:16] | replace('T', ' ') }} UTC · {{ g.comp.name | game_text if g.comp else 'off-meta' }} · place {{ g.placement }}: open its sheet">{{ g.placement }}</a>{% endfor %}
+    {% for g in me.games[:me.summary.games] %}<a class="placement p{{ places.shade(g.place) }}" href="/me/games/{{ g.match_id }}" title="{{ g.played_at[:16] | replace('T', ' ') }} UTC · {{ g.comp.name | game_text if g.comp else 'off-meta' }}{% if g.partner and g.partner.comp %} + {{ g.partner.comp.name | game_text }}{% endif %} · place {{ g.place }}: open its sheet">{{ g.place }}</a>{% endfor %}
   </div>
 </div>
-<p class="last-game"><span class="muted">Last game</span> <span class="placement p{{ last.placement }}">{{ last.placement }}</span>
+<p class="last-game"><span class="muted">Last game</span> {{ place_chip(last.place, places) }}
   {% if last.comp %}{{ comp_link(last.comp) }}{% else %}<span>off-meta</span>{% endif %}
   <span class="muted"><time datetime="{{ last.played_at }}" data-ago>{{ last.played_at | ago }}</time></span>
   <a class="btn ghost small" href="/me/games/{{ last.match_id }}">{{ 'Open its sheet' if last.match_id in noted else 'Open its sheet, add your notes' }}</a></p>
@@ -94,7 +82,7 @@
   <p class="advice">{{ f.advice | game_text }}</p>
   <p><b>Goal:</b> {{ f.goal | game_text }}.{% if f.checked %} <span class="{{ 'good' if f.hits * 2 >= f.checked else 'bad' }}">Reached in {{ f.hits }} of your last {{ f.checked }} games.</span>{% endif %}</p>
   <div class="strip" aria-label="Last games, oldest first">
-    {% for r in f.games %}<span class="placement {{ 'focus-hit' if r.hit else ('focus-miss' if r.hit is sameas false else 'focus-na') }}" title="Place {{ r.placement }}{% if r.value is not none %} · {{ f.label }}: {{ r.value }}{% endif %}{% if r.hit is none %} · not counted{% endif %}">{% if r.hit is none or r.value is none %}·{% elif f.metric in ('meta_comp', 'carry_full') %}{{ '✓' if r.hit else '✗' }}{% else %}{{ r.value }}{% endif %}</span>{% endfor %}
+    {% for r in f.games %}<span class="placement {{ 'focus-hit' if r.hit else ('focus-miss' if r.hit is sameas false else 'focus-na') }}" title="Place {{ r.place }}{% if r.value is not none %} · {{ f.label }}: {{ r.value }}{% endif %}{% if r.hit is none %} · not counted{% endif %}">{% if r.hit is none or r.value is none %}·{% elif f.metric in ('meta_comp', 'carry_full') %}{{ '✓' if r.hit else '✗' }}{% else %}{{ r.value }}{% endif %}</span>{% endfor %}
   </div>
 {% elif me.coach_ready %}
   <h2 class="good">Nothing to change</h2>
@@ -148,12 +136,12 @@
 {% endif %}
 
 {% if me.week_plan and me.week_plan.comps %}{% set wp = me.week_plan %}{% set wk = me.week %}
-{% call fold("week-plan", "This week's plan", (wp.comps | map(attribute="name") | map("game_text") | join(", ")) ~ " · goal: top 4 in " ~ (wp.goal_top4 | percent)) %}
+{% call fold("week-plan", "This week's plan", (wp.comps | map(attribute="name") | map("game_text") | join(", ")) ~ " · goal: top " ~ places.top ~ " in " ~ (wp.goal_top4 | percent)) %}
   <ol class="plan-comps">
     {% for c in wp.comps %}<li><a href="/comp/{{ c.id }}"><b>{{ c.name | game_text }}</b></a> <span class="muted">({{ c.tier }}{% if c.was %}, was {{ c.was }} on Monday{% endif %})</span>: {{ c.why | game_text }}.</li>{% endfor %}
   </ol>
-  <p><b>Goal:</b> top 4 in {{ wp.goal_top4 | percent }} of your games this week.
-  {% if wk and wk.games %}So far: {{ wk.games }} game{{ 's' if wk.games > 1 }}, top 4 in <span class="{{ 'good' if wk.goal_met else 'bad' }}">{{ wk.top4_rate | percent }}</span>,
+  <p><b>Goal:</b> top {{ places.top }} in {{ wp.goal_top4 | percent }} of your games this week.
+  {% if wk and wk.games %}So far: {{ wk.games }} game{{ 's' if wk.games > 1 }}, top {{ places.top }} in <span class="{{ 'good' if wk.goal_met else 'bad' }}">{{ wk.top4_rate | percent }}</span>,
   {{ wk.on_plan }} on the plan's comps{% if wk.on_plan_avg is not none %} (average {{ wk.on_plan_avg | placement }}){% endif %}{% if wk.lp is not none %}, {{ '%+d' | format(wk.lp) }} LP{% endif %}.{% else %}No game this week yet.{% endif %}</p>
   <p class="muted small">{{ wp.week }}: a new plan each Monday.</p>
 {% endcall %}
@@ -163,15 +151,16 @@
 {% call fold("games", "Every game", (me.games | length) ~ " game" ~ ("s" if me.games | length != 1) ~ ", newest first: open one for its sheet") %}
   <div class="table-wrap">
   <table class="sortable games-table">
-    <thead><tr><th>Place</th><th title="LP won or lost; blank when several games ended between two rank reads">LP</th><th title="Average rank of the 7 other players, read after the game (their rank today)">Lobby</th><th>Date</th><th>Comp</th><th>Level</th><th>Carry and its items</th><th title="Completed items on your final board">Items</th><th title="Gold left when the game ended for you">Gold</th><th title="4- and 5-cost units at 2 stars or better">4-5★★</th></tr></thead>
+    <thead><tr><th>Place</th><th title="LP won or lost; blank when several games ended between two rank reads">LP</th><th title="Average rank of the 7 other players, read after the game (their rank today)">Lobby</th><th>Date</th><th>Comp</th>{% if teams %}<th title="The comp your partner ended on">Partner's comp</th>{% endif %}<th>Level</th><th>Carry and its items</th><th title="Completed items on your final board">Items</th><th title="Gold left when the game ended for you">Gold</th><th title="4- and 5-cost units at 2 stars or better">4-5★★</th></tr></thead>
     <tbody>
     {% for g in me.games %}
       <tr>
-        <td data-sort="{{ g.placement }}"><span class="placement p{{ g.placement }}">{{ g.placement }}</span>{% if g.team_place %} <span class="muted small" title="Your team's place, 1 to 4">team {{ g.team_place }}</span>{% endif %}</td>
+        <td data-sort="{{ g.place }}">{{ place_chip(g.place, places) }}</td>
         <td data-sort="{{ g.lp_delta if g.lp_delta is not none else 0 }}">{% if g.lp_delta is not none %}<span class="{{ 'good' if g.lp_delta > 0 else ('bad' if g.lp_delta < 0) }}">{{ '%+d' | format(g.lp_delta) }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td data-sort="{{ g.lobby_rank.points if g.lobby_rank else 0 }}">{% if g.lobby_rank %}<span class="small" title="{{ g.lobby_rank.known }} of {{ g.lobby_rank.players }} players ranked">{{ g.lobby_rank.label }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td data-sort="{{ g.played_at }}"><a href="/me/games/{{ g.match_id }}" title="Open the game's sheet"><time datetime="{{ g.played_at }}" data-local>{{ g.played_at[:16] | replace('T', ' ') }}</time></a>{% if g.match_id in noted %} <span class="muted small" title="You noted this game">✎</span>{% endif %}</td>
         <td>{% if g.comp %}{{ comp_link(g.comp) }}{% else %}<span class="muted">off-meta</span>{% endif %}</td>
+        {% if teams %}<td>{% if g.partner %}{% if g.partner.comp %}{{ comp_link(g.partner.comp) }}{% else %}<span class="muted">off-meta</span>{% endif %}{% else %}<span class="muted">–</span>{% endif %}</td>{% endif %}
         <td data-sort="{{ g.level }}">{{ g.level }}{% if g.level_delta is not none %} <small class="{{ 'good' if g.level_delta >= 0.25 else ('bad' if g.level_delta <= -0.25 else 'muted') }}">{{ g.level_delta | delta }}</small>{% endif %}</td>
         <td class="wrap">
           {%- if g.carry %}<div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
@@ -191,15 +180,52 @@
 {% endcall %}
 {% endif %}
 
+{% if me.together %}{% set D = me.together %}
+{% call fold("together", "With " ~ (D.name or "your partner"), D.games ~ " games together, average " ~ ("%.2f" | format(D.avg_placement)) ~ ", top " ~ places.top ~ " in " ~ (D.top4_rate | percent)) %}
+  <p>{% if D.sure %}{{ "Your partner's board" if D.gap > 0 else 'Your board' }} is usually the smaller of the two, by {{ D.gap | abs | round | int }} gold: that side has the most to gain.
+    {%- else %}Your two boards are worth the same on average: neither side carries the other.{% endif %}
+    <span class="muted">Yours was the smaller one in {{ D.smaller.mine }} game{{ 's' if D.smaller.mine != 1 }}, your partner's in {{ D.smaller.theirs }}. Both count the same for your team's place.</span></p>
+  {% if D.bad.games %}<p>In the {{ D.bad.games }} game{{ 's' if D.bad.games != 1 }} your team ended 3rd or 4th, your board was clearly below the usual one in <b>{{ D.bad.mine }}</b>, your partner's in <b>{{ D.bad.theirs }}</b>.</p>{% endif %}
+  <div class="together">
+    <div>
+      <h3 class="small">Your final boards, on average</h3>
+      <table class="tier-split small">
+        <thead><tr><th></th><th>You</th><th>Partner</th><th title="The {{ me.coach_ref }} boards out at the same rounds as you">Usual</th></tr></thead>
+        <tbody>{% for r in D.lines %}{% set f = '%.' ~ r.digits ~ 'f' %}<tr><td>{{ r.label }}</td><td><b>{{ f | format(r.mine) if r.mine is not none else '–' }}</b></td><td><b>{{ f | format(r.theirs) if r.theirs is not none else '–' }}</b></td><td class="muted">{{ f | format(r.usual) if r.usual is not none else '–' }}</td></tr>{% endfor %}</tbody>
+      </table>
+      <p class="muted small">Usual: the boards out at the same rounds as yours, in the games collected.</p>
+    </div>
+    {% if D.comps %}<div>
+      <h3 class="small">What your partner ends on</h3>
+      <table class="tier-split small">
+        <thead><tr><th>Comp</th><th>Games</th><th>Team place</th></tr></thead>
+        <tbody>{% for c in D.comps %}<tr><td>{{ comp_link(c) }}{% if c.with %}<br><span class="muted">goes well with</span> {% for w in c.with %}{{ comp_link(w) }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</td><td>{{ c.games }}</td><td>{{ c.avg_placement | placement }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>{% endif %}
+    {% if D.pairs or D.shared %}<div>
+      {% if D.pairs %}<h3 class="small">Pairs you played twice or more</h3>
+      <table class="tier-split small">
+        <thead><tr><th>You + partner</th><th>Games</th><th>Team place</th></tr></thead>
+        <tbody>{% for p in D.pairs %}<tr><td>{{ comp_link(p.mine) }} + {{ comp_link(p.theirs) }}</td><td>{{ p.games }}</td><td>{{ p.avg_placement | placement }}</td></tr>{% endfor %}</tbody>
+      </table>{% endif %}
+      {% if D.shared %}<h3 class="small">Champions you both ended with</h3>
+      <p class="small">{% for name, n in D.shared %}{{ name | game_name }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}. <span class="muted">In {{ D.shared_games }} of your {{ D.games }} games. It costs nothing you can measure: in {{ teams_measured | number }} teams, sharing champions did not change the place.</span></p>{% endif %}
+    </div>{% endif %}
+  </div>
+  {% if D.others %}<p class="small"><span class="muted">Your other partners:</span> {% for o in D.others %}{{ o.name or 'unnamed' }} ({{ o.games }} games, {{ o.avg_placement | placement }}){{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
+{% endcall %}
+{% endif %}
+
 {% if me.by_comp %}
 {% call fold("by-comp", "By comp", (me.by_comp | length) ~ " comp" ~ ("s" if me.by_comp | length != 1) ~ ": your average against the meta's") %}
   <p class="muted small">All your games of the set on each comp. Green: you do better than the meta.</p>
+  {% set clear = places.gap(0.5) %}
   <div class="table-wrap">
   <table class="sortable">
     <thead><tr><th>Comp</th><th>Games</th><th>Your avg</th><th>Meta avg</th><th>Gap</th><th title="LP won or lost on this comp, over the games AutoTFT could tell">LP</th><th title="Learning, solid (as good as the meta over 5 games) or mastered (10 games, beyond luck)">Mastery</th></tr></thead>
     <tbody>
     {% for c in me.by_comp %}
-      {%- set w = [[c.diff | abs, 3] | min * 15, 2] | max %}
+      {%- set w = [[c.diff | abs, places.gap(3)] | min * 45 / places.gap(3), 2] | max %}
       <tr>
         <td>{{ comp_link(c) }}</td>
         <td>{{ c.games }}</td>
@@ -207,13 +233,13 @@
         <td class="muted">{{ c.meta_avg | placement }}</td>
         <td data-sort="{{ c.diff }}">
           <span class="gap-cell">
-            <span class="gap-bar" aria-hidden="true"><span style="{{ 'right: 50%' if c.diff < 0 else 'left: 50%' }}; width: {{ w | round(0) }}px; background: {{ 'var(--good)' if c.diff <= -0.5 else ('var(--bad)' if c.diff >= 0.5 else 'var(--muted)') }}"></span></span>
-            <span class="{{ 'good' if c.diff <= -0.5 else ('bad' if c.diff >= 0.5 else '') }}">{{ c.diff | delta }}</span>
+            <span class="gap-bar" aria-hidden="true"><span style="{{ 'right: 50%' if c.diff < 0 else 'left: 50%' }}; width: {{ w | round(0) }}px; background: {{ 'var(--good)' if c.diff <= -clear else ('var(--bad)' if c.diff >= clear else 'var(--muted)') }}"></span></span>
+            <span class="{{ 'good' if c.diff <= -clear else ('bad' if c.diff >= clear else '') }}">{{ c.diff | delta }}</span>
           </span>
         </td>
         <td data-sort="{{ c.lp if c.lp is not none else 0 }}">{% if c.lp is not none %}<span class="{{ 'good' if c.lp > 0 else ('bad' if c.lp < 0) }}" title="over {{ c.lp_games }} games">{{ '%+d' | format(c.lp) }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td data-sort="{{ {'mastered': 0, 'solid': 1, 'learning': 2}[c.mastery or 'learning'] }}" title="Your average {{ c.my_avg | placement }} ± {{ c.margin }}{% if c.trend is not none %}; recent games {{ c.trend | delta }} against older ones{% endif %}">
-          <span class="mastery {{ c.mastery }}">{{ c.mastery or 'learning' }}</span>{% if c.trend is not none and c.trend <= -0.5 %} <small class="good">improving</small>{% endif %}</td>
+          <span class="mastery {{ c.mastery }}">{{ c.mastery or 'learning' }}</span>{% if c.trend is not none and c.trend <= -clear %} <small class="good">improving</small>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
@@ -223,17 +249,17 @@
 {% endif %}
 
 {% if me.progress %}{% set P = me.progress %}
-{% call fold("progress", "Your progress", "place, rank and top 4 over time" ~ (", now " ~ ("%.2f" | format(P.placement.line_end.value)) ~ " over 10 games" if P.placement else "")) %}
+{% call fold("progress", "Your progress", "place, rank and top " ~ places.top ~ " over time" ~ (", now " ~ ("%.2f" | format(P.placement.line_end.value)) ~ " over 10 games" if P.placement else "")) %}
 <div class="progress-panel">
   <div class="charts">
   {% if P.placement %}{% set c = P.placement %}
   <figure class="chart">
     <figcaption><b>Place, game after game</b> <span class="muted">· dots: each game · line: average of your last 10 · now {{ '%.2f' | format(c.line_end.value) }}</span></figcaption>
     <svg viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="Your place in each game and your rolling average, {{ c.first }} to {{ c.last }}">
-      <rect class="band" x="{{ c.left }}" y="{{ c.top4_band.top }}" width="{{ c.right - c.left }}" height="{{ c.top4_band.bottom - c.top4_band.top }}"></rect>
+      <rect class="band" x="{{ c.left }}" y="{{ c.top_band.top }}" width="{{ c.right - c.left }}" height="{{ c.top_band.bottom - c.top_band.top }}"></rect>
       {% for g in c.grid %}<line class="grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ g.y }}" y2="{{ g.y }}"></line><text class="axis" x="{{ c.left - 8 }}" y="{{ g.y + 4 }}" text-anchor="end">{{ g.label }}</text>{% endfor %}
       <text class="axis" x="{{ c.left }}" y="{{ c.height - 6 }}">{{ c.first }}</text><text class="axis" x="{{ c.right }}" y="{{ c.height - 6 }}" text-anchor="end">{{ c.last }}</text>
-      {% for p in c.points %}<a href="/me/games/{{ p.match_id }}"><circle class="dot{{ ' top4' if p.placement <= 4 }}" cx="{{ p.x }}" cy="{{ p.y }}" r="4"><title>{{ p.tip | game_text }}</title></circle></a>{% endfor %}
+      {% for p in c.points %}<a href="/me/games/{{ p.match_id }}"><circle class="dot{{ ' top4' if p.place <= places.top }}" cx="{{ p.x }}" cy="{{ p.y }}" r="4"><title>{{ p.tip | game_text }}</title></circle></a>{% endfor %}
       <polyline class="trend" points="{{ c.line }}"></polyline>
     </svg>
   </figure>
@@ -251,8 +277,8 @@
   {% endif %}
   {% if P.weekly %}{% set c = P.weekly %}
   <figure class="chart">
-    <figcaption><b>Top 4 per week</b> <span class="muted">· weeks with 3 games or more · the dashed line is 50%, where LP stay even</span></figcaption>
-    <svg viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="Your top 4 rate per week">
+    <figcaption><b>Top {{ places.top }} per week</b> <span class="muted">· weeks with 3 games or more · the dashed line is 50%, where LP stay even</span></figcaption>
+    <svg viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="Your top {{ places.top }} rate per week">
       {% for g in c.grid %}<line class="grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ g.y }}" y2="{{ g.y }}"></line><text class="axis" x="{{ c.left - 8 }}" y="{{ g.y + 4 }}" text-anchor="end">{{ g.label }}</text>{% endfor %}
       {% for b in c.bars %}<g><rect class="wbar{{ ' good' if b.top4 >= 0.5 }}" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="4"><title>{{ b.tip }}</title></rect>
         <text class="axis" x="{{ b.x + b.w / 2 }}" y="{{ c.height - 6 }}" text-anchor="middle">{{ b.label }}</text></g>{% endfor %}
@@ -262,7 +288,7 @@
   {% endif %}
   </div>
   <details class="chart-table"><summary class="muted small">Show as a table</summary>
-    {% if P.weekly %}<table class="data"><thead><tr><th>Week</th><th>Games</th><th>Top 4</th><th>Avg place</th></tr></thead><tbody>
+    {% if P.weekly %}<table class="data"><thead><tr><th>Week</th><th>Games</th><th>Top {{ places.top }}</th><th>Avg place</th></tr></thead><tbody>
     {% for r in P.weekly.table %}<tr><td>{{ r.week }}</td><td>{{ r.games }}</td><td>{{ r.top4 | percent }}</td><td>{{ '%.2f' | format(r.avg) }}</td></tr>{% endfor %}</tbody></table>{% endif %}
     {% if P.lp %}<table class="data"><thead><tr><th>Date</th><th>Rank</th></tr></thead><tbody>
     {% for r in P.lp.table %}<tr><td>{{ r.date }}</td><td>{{ r.rank }}</td></tr>{% endfor %}</tbody></table>{% endif %}
@@ -272,8 +298,8 @@
 {% endif %}
 
 {% if me.losses %}{% set L = me.losses %}
-{% call fold("losses", "Where your bottom 4s go wrong", "mostly " ~ L.labels[L.worst] ~ ": " ~ L.counts[L.worst] ~ " of " ~ L.games) %}
-  <p class="muted small">{{ L.games }} of your games outside the top 4{% if L.unread %}; {{ L.unread }} more ended at a round with too few reference boards to compare{% endif %}.</p>
+{% call fold("losses", "Where your bad games go wrong", "mostly " ~ L.labels[L.worst] ~ ": " ~ L.counts[L.worst] ~ " of " ~ L.games) %}
+  <p class="muted small">{{ L.games }} of your games outside the top {{ places.top }}{% if L.unread %}; {{ L.unread }} more ended at a round with too few reference boards to compare{% endif %}.</p>
   <div class="loss-bars">
     {% for kind, label in L.labels.items() %}{% set n = L.counts[kind] %}
     <div class="loss-row{{ ' worst' if kind == L.worst }}"><span class="loss-label">{{ label | capitalize }}</span>
@@ -285,12 +311,12 @@
 {% endif %}
 
 {% if me.best_games %}{% set B = me.best_games %}
-{% call fold("best-games", "What works in your best games", "your " ~ B.top_games ~ " top 2s against your " ~ B.bottom_games ~ " bottom 4s") %}
+{% call fold("best-games", "What works in your best games", ("the " ~ B.top_games ~ " games your team won against the " ~ B.bottom_games ~ " it ended 3rd or 4th") if teams else ("your " ~ B.top_games ~ " top 2s against your " ~ B.bottom_games ~ " bottom 4s")) %}
   <table class="tier-split small">
-    <thead><tr><th></th><th>Top 2</th><th>Bottom 4</th></tr></thead>
+    <thead><tr><th></th><th>{{ '1st' if teams else 'Top 2' }}</th><th>{{ '3rd and 4th' if teams else 'Bottom 4' }}</th></tr></thead>
     <tbody>{% for r in B.rows %}<tr><td>{{ r.label }}</td><td><b>{{ r.top }}</b></td><td>{{ r.bottom }}{% if r.sure is false %} <span class="muted" title="Within the margin: not sure yet">?</span>{% endif %}</td></tr>{% endfor %}</tbody>
   </table>
-  {% if B.comps %}<p class="small"><span class="muted">Your top 2s came on</span> {% for name, n in B.comps %}{{ name | game_text }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}{% if B.carries %}<span class="muted">, carried by</span> {% for name, n in B.carries %}{{ name | game_name }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}{% endif %}.</p>{% endif %}
+  {% if B.comps %}<p class="small"><span class="muted">{{ 'Your wins' if teams else 'Your top 2s' }} came on</span> {% for name, n in B.comps %}{{ name | game_text }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}{% if B.carries %}<span class="muted">, carried by</span> {% for name, n in B.carries %}{{ name | game_name }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}{% endif %}.</p>{% endif %}
 {% endcall %}
 {% endif %}
 
@@ -298,14 +324,14 @@
 {% call fold("sessions", "Sessions and tilt", S.sessions ~ " sessions, " ~ S.games_per_session ~ " games each on average", alert=S.advice) %}
   {% if S.advice %}<p class="notice bad" style="margin: 0 0 10px">{{ S.advice }}</p>{% endif %}
   <table class="tier-split small">
-    <thead><tr><th></th><th>Games</th><th>Avg place</th><th>Top 4</th><th>Gap ± margin</th></tr></thead>
+    <thead><tr><th></th><th>Games</th><th>Avg place</th><th>Top {{ places.top }}</th><th>Gap ± margin</th></tr></thead>
     <tbody>
       {{ habit_rows(S.by_rank) }}
       {% if S.tilt %}{{ habit_rows([S.tilt]) }}{% endif %}
       {{ habit_rows(S.by_hour) }}
     </tbody>
   </table>
-  <p class="muted small">Games less than 75 minutes apart form a session. Times are this computer's. A ? means the gap is within its margin: not sure yet.{% if not S.tilt %} After two bottom 4s in a row: {{ S.tilt_games }} game{{ 's' if S.tilt_games != 1 }} so far, shown from 5.{% endif %}</p>
+  <p class="muted small">Games less than 75 minutes apart form a session. Times are this computer's. A ? means the gap is within its margin: not sure yet.{% if not S.tilt %} After two games in a row outside the top {{ places.top }}: {{ S.tilt_games }} game{{ 's' if S.tilt_games != 1 }} so far, shown from 5.{% endif %}</p>
 {% endcall %}
 {% endif %}
 
@@ -335,11 +361,6 @@
 
 {% call fold("more", "More numbers", "meta comps, level and carry items, against " ~ (me.coach_ref or "Diamond+") ~ " players") %}
 <div class="me-kpis">
-  {% if s.team_avg is defined and s.team_avg is not none %}
-  <div class="kpi" title="Riot gives each player a place from 1 to 8, partners side by side: other sites show that one">
-    <span class="label">Your place, 1 to 8</span><span class="value">{{ s.avg_placement | placement }}</span><span class="ref">1st in {{ s.win_rate | percent }} of your games</span>
-  </div>
-  {% endif %}
   <div class="kpi">
     <span class="label">On meta comps</span><span class="value">{{ s.meta_games }} <small class="muted" style="font-size: 14px">games</small></span>
     <span class="ref">avg {{ s.meta_avg | placement }} · off-meta: {{ s.off_meta_games }}{% if s.off_meta_games %}, avg {{ s.off_meta_avg | placement }}{% endif %}</span>

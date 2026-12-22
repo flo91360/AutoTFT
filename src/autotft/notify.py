@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
+from autotft.config import DOUBLE_UP
+
 log = logging.getLogger(__name__)
 _sink: Callable[[str, str], None] | None = None
 
@@ -38,4 +40,5 @@ def game_message(report: dict | None) -> str | None:
     lp = f", {game['lp_delta']:+d} LP" if game.get("lp_delta") is not None else ""
     focus = (report.get("focus") or {}).get("title")
     tail = f" Next focus: {focus}." if focus else ""
-    return f"Place {game['placement']} on {comp}{lp}. The game sheet is ready.{tail}"
+    place = "Your team's place:" if report.get("mode") == DOUBLE_UP else "Place"
+    return f"{place} {game['place']} on {comp}{lp}. The game sheet is ready.{tail}"

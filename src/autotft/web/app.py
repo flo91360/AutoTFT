@@ -64,6 +64,8 @@ from autotft.riot.usage import usage_report
 from autotft.sources import load_sources
 from autotft.sources import problems as source_problems
 from autotft.store import Store
+from autotft.partner import TEAMS_MEASURED
+from autotft.places import places_of
 from autotft.updater import AutoUpdater, read_status
 from autotft.web.format import FILTERS, fresh
 from autotft.web.locks import mark, mark_unlocks
@@ -606,6 +608,8 @@ def create_app(
             {
                 "stats": stats,
                 "me": me,
+                "places": places_of(mode_choice(request)),
+                "teams_measured": TEAMS_MEASURED,
                 "journal": journal_stats(journal, (me or {}).get("games") or [], gamedata),
                 "noted": set(journal),
                 "riot_id": settings.riot_id,
@@ -654,6 +658,7 @@ def create_app(
             {
                 "stats": stats,
                 "g": sheet,
+                "teams_measured": TEAMS_MEASURED,
                 "lobby": lobby_rank((cache.get("lobby_ranks") or {}).get(match_id)),
                 "match_id": match_id,
                 "note": note,

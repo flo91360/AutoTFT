@@ -26,6 +26,8 @@ from autotft.meta.comps import find_carry, match_comp
 from autotft.meta.stats import margin95
 from autotft.gamesheet import board_value
 from autotft.habits import best_games, session_report
+from autotft.partner import SHORT, partner_of, shared_champions, together
+from autotft.places import PLAYERS, Places, places_of
 from autotft.riot.client import RiotApiError, RiotClient
 from autotft.riot.routing import region_for
 
@@ -39,7 +41,7 @@ RANKED_QUEUE = LEAGUE_QUEUES[SOLO]
 HISTORY_KEYS = {SOLO: "lp_history", DOUBLE_UP: "lp_history_doubleup"}
 # Bump when the saved report changes shape: an older report is rebuilt from the local games, the page
 # never renders a report its template does not know.
-REPORT_VERSION = 4
+REPORT_VERSION = 5
 MY_GAMES_LOCK = threading.Lock()  # the update, the game watcher and the page all write the My games files
 MIN_COMP_GAMES = 3  # games on one comp before saying anything about it
 
@@ -199,7 +201,7 @@ def lobby_split(games: Sequence[dict]) -> dict | None:
         return None
     half = len(rated) // 2
     weak, strong = rated[:half], rated[-half:]
-    avg = lambda rows: round(sum(g["placement"] for g in rows) / len(rows), 2)  # noqa: E731
+    avg = lambda rows: round(sum(g["place"] for g in rows) / len(rows), 2)  # noqa: E731
     return {
         "games": len(rated),
         "weaker": {"avg_placement": avg(weak), "label": points_label(sum(g["lobby_rank"]["points"] for g in weak) / half)},
@@ -327,7 +329,8 @@ def game_row(
     raw: dict, match_id: str, comps: Sequence[dict], gamedata: GameData | None, levels: dict[int, float], mode: str = SOLO
 ) -> dict:
     """What one player's final board says, as the coach and the My games page read it: ``raw`` is
-    the participant Riot sent, ``levels`` the reference level at each place."""
+    the participant Riot sent, ``levels`` the reference level at each of Riot's places. ``placement``
+    is Riot's place, 1 to 8; ``place`` the one the mode counts, the team's in Double Up."""
     board = parse_participant(raw, match_id=match_id, patch="")
     comp = match_comp(board, comps, gamedata)
     holder, items = _carry_items(board, comp, gamedata)
@@ -335,7 +338,7 @@ def game_row(
     return {
         "match_id": match_id,
         "placement": board.placement,
-        "team_place": (board.placement + 1) // 2 if mode == DOUBLE_UP else None,
+        "place": places_of(mode).of(board.placement),
         "level": board.level,
         "level_delta": round(level_delta, 2) if level_delta is not None else None,
         "last_round": raw.get("last_round"),
@@ -347,6 +350,29 @@ def game_row(
     }
 
 
+def partner_row(
+    participants: Sequence[dict],
+    raw: dict,
+    match_id: str,
+    comps: Sequence[dict],
+    gamedata: GameData | None,
+    levels: dict[int, float],
+) -> dict | None:
+    """Your partner's final board in a Double Up game, read like yours (``raw``), and the champions
+    you both had."""
+    mate = partner_of(participants, raw)
+    if mate is None:
+        return None
+    row = game_row(mate, match_id, comps, gamedata, levels, DOUBLE_UP)
+    boards = (parse_participant(p, match_id=match_id, patch="") for p in (raw, mate))
+    return {
+        "id": mate.get("puuid"),
+        "name": mate.get("riotIdGameName") or None,
+        **{k: row[k] for k in ("comp", "level", "carry", "value", "metrics")},
+        "shared": [c["name"] for c in shared_champions(*boards, gamedata)],
+    }
+
+
 def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None, mode: str = SOLO) -> dict:
     """The report of one mode's games (ranked or Double Up), against that mode's stats only."""
     puuid = my_games.get("puuid")
@@ -354,6 +380,8 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None, mod
     comps = stats.get("comps", [])
     by_id = {c["id"]: c for c in comps}
     ref = stats.get("coach_ref") or "Diamond+"
+    places = places_of(mode)
+    averages = comp_averages(stats, places)
     baseline = level_reference(stats)
 
     games = []
@@ -366,12 +394,14 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None, mod
         ended.append((match_id, started + int(float(info.get("game_length") or 0) * 1000)))
         if stats.get("set_number") and info.get("tft_set_number") != stats["set_number"]:
             continue
-        raw = next((p for p in info.get("participants", []) if p.get("puuid") == puuid), None)
+        participants = info.get("participants", [])
+        raw = next((p for p in participants if p.get("puuid") == puuid), None)
         if raw is None:
             continue
         games.append(
             {
                 **game_row(raw, match_id, comps, gamedata, baseline, mode),
+                "partner": partner_row(participants, raw, match_id, comps, gamedata, baseline),
                 "played_at": datetime.fromtimestamp(started / 1000, timezone.utc).isoformat(timespec="minutes"),
                 "lp_delta": None,
                 "lobby_rank": lobby_rank((my_games.get("lobby_ranks") or {}).get(match_id)),
@@ -385,17 +415,18 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None, mod
         game["loss_kind"] = loss_kind(game, rounds)
     games.sort(key=lambda g: g["played_at"], reverse=True)
     recent = games[:RECENT_GAMES]
-    summary = summarize(recent)
-    recent_comps = by_comp(recent, by_id)
+    summary = summarize(recent, places)
+    recent_comps = by_comp(recent, by_id, places, averages)
     held_back: list[str] = []
-    tips = coach_tips(recent, stats.get("coach_baseline"), recent_comps, ref=ref, held_back=held_back)
-    comps_report = by_comp(games, by_id)
+    tips = coach_tips(recent, stats.get("coach_baseline"), recent_comps, places, ref=ref, held_back=held_back)
+    comps_report = by_comp(games, by_id, places, averages)
     now = datetime.now(timezone.utc)
     plan = my_games.get("week_plan")
-    # A new plan each Monday, kept all week; an empty one (the meta was not known yet) is redone.
+    # A new plan each Monday, kept all week; an empty one (the meta was not known yet) is redone, and
+    # so is a Double Up one made before AutoTFT counted by the team's place.
     plan = follow_plan(plan, comps)
-    if not plan or plan.get("week") != week_of(now) or not plan.get("comps"):
-        plan = make_week_plan(comps_report, stats, summary, now)
+    if not plan or plan.get("week") != week_of(now) or not plan.get("comps") or plan.get("places", 8) != places.last:
+        plan = make_week_plan(comps_report, stats, summary, now, places)
     return {
         "version": REPORT_VERSION,
         "mode": mode,
@@ -404,22 +435,23 @@ def analyze_my_games(my_games: dict, stats: dict, gamedata: GameData | None, mod
         "set_number": stats.get("set_number"),
         "games": games,
         "summary": summary,
-        "history": summarize(games),
+        "history": summarize(games, places),
         "by_comp": comps_report,
         "week_plan": plan,
         "losses": loss_profile(recent),
         "lobby_split": lobby_split(games),
-        "sessions": session_report(games),
+        "sessions": session_report(games, places),
         "best_games": best_games(games),
-        "progress": progress(games, history),
-        "week": week_review(plan, games),
+        "together": together(games, stats, places),
+        "progress": progress(games, history, places),
+        "week": week_review(plan, games, places),
         "rank": rank_card(history, recent),
         "coach_ref": ref,
         "insights": insights(recent_comps),
         "coach_ready": len(recent) >= MIN_GAMES and bool(stats.get("coach_baseline")),
         "coach": tips,
         "coach_held_back": held_back,
-        "focus": next_game_focus(tips, games),
+        "focus": next_game_focus(tips, games, places),
         "strengths": coach_strengths(recent, stats.get("coach_baseline")),
     }
 
@@ -449,38 +481,38 @@ def _avg(values: Sequence[float]) -> float | None:
     return round(statistics.fmean(values), 2) if values else None
 
 
-def summarize(games: Sequence[dict]) -> dict:
-    placements = [g["placement"] for g in games]
-    meta = [g["placement"] for g in games if g["comp"]]
-    off = [g["placement"] for g in games if not g["comp"]]
+def comp_averages(stats: dict, places: Places) -> dict[str, float]:
+    """The average place of each comp of the tier list, as the mode counts places."""
+    teams = (stats.get("duo") or {}).get("comps") or {}
+    return {
+        c["id"]: teams[c["id"]]["team_avg"] if c["id"] in teams else places.average_of(c["avg_placement"])
+        for c in stats.get("comps", [])
+    }
+
+
+def summarize(games: Sequence[dict], places: Places = PLAYERS) -> dict:
+    """``top4_rate`` is the share of games in the top half: a team's top 2 in Double Up."""
+    ended = [g["place"] for g in games]
+    meta = [g["place"] for g in games if g["comp"]]
+    off = [g["place"] for g in games if not g["comp"]]
     return {
         "games": len(games),
-        "avg_placement": _avg(placements),
-        "top4_rate": round(sum(p <= 4 for p in placements) / len(placements), 3) if placements else None,
-        "win_rate": round(sum(p == 1 for p in placements) / len(placements), 3) if placements else None,
+        "avg_placement": _avg(ended),
+        "top4_rate": round(sum(p <= places.top for p in ended) / len(ended), 3) if ended else None,
+        "win_rate": round(sum(p == 1 for p in ended) / len(ended), 3) if ended else None,
         "meta_games": len(meta),
         "meta_avg": _avg(meta),
         "off_meta_games": len(off),
         "off_meta_avg": _avg(off),
         "level_delta": _avg([g["level_delta"] for g in games if g["level_delta"] is not None]),
         "carry_full": round(sum(g["metrics"]["carry_full"] for g in games) / len(games), 3) if games else None,
-        **_team_summary(games),
     }
 
 
-def _team_summary(games: Sequence[dict]) -> dict:
-    """Double Up: the team's place (1 to 4), how often the team made top 2 and won."""
-    teams = [g["team_place"] for g in games if g.get("team_place")]
-    if not teams:
-        return {}
-    return {
-        "team_avg": _avg(teams),
-        "team_top2_rate": round(sum(t <= 2 for t in teams) / len(teams), 3),
-        "team_win_rate": round(sum(t == 1 for t in teams) / len(teams), 3),
-    }
-
-
-def by_comp(games: Sequence[dict], comps: dict[str, dict]) -> list[dict]:
+def by_comp(
+    games: Sequence[dict], comps: dict[str, dict], places: Places = PLAYERS, averages: dict[str, float] | None = None
+) -> list[dict]:
+    """Your results on each comp against the meta's: ``averages``, or the comp's own average."""
     groups: dict[str, list[dict]] = defaultdict(list)
     for game in games:
         if game["comp"]:
@@ -488,11 +520,12 @@ def by_comp(games: Sequence[dict], comps: dict[str, dict]) -> list[dict]:
     rows = []
     for comp_id, members in groups.items():
         comp = comps.get(comp_id, members[0]["comp"])
-        mine = _avg([g["placement"] for g in members])
+        meta = (averages or {}).get(comp_id) or places.average_of(comp["avg_placement"])
         lp = [g["lp_delta"] for g in members if g.get("lp_delta") is not None]
-        places = [g["placement"] for g in members]
-        margin = round(margin95(places), 2)
-        oldest_first = places[::-1]
+        ended = [g["place"] for g in members]
+        mine = _avg(ended)
+        margin = round(min(margin95(ended), (places.last - 1) / 2), 2)
+        oldest_first = ended[::-1]
         half = len(oldest_first) // 2
         # Getting better on it: the recent half's average against the older half's (negative is better).
         trend = round(_avg(oldest_first[half:]) - _avg(oldest_first[:half]), 2) if half >= 3 else None
@@ -503,13 +536,13 @@ def by_comp(games: Sequence[dict], comps: dict[str, dict]) -> list[dict]:
                 "tier": comp["tier"],
                 "games": len(members),
                 "my_avg": mine,
-                "meta_avg": round(comp["avg_placement"], 2),
-                "diff": round(mine - comp["avg_placement"], 2),
+                "meta_avg": round(meta, 2),
+                "diff": round(mine - meta, 2),
                 "lp": sum(lp) if lp else None,
                 "lp_games": len(lp),
                 "margin": margin,
                 "trend": trend,
-                "mastery": mastery(len(members), mine, comp["avg_placement"], margin),
+                "mastery": mastery(len(members), mine, meta, margin, places),
             }
         )
     rows.sort(key=lambda r: (-r["games"], r["my_avg"]))
@@ -525,8 +558,9 @@ LOSS_KINDS = {
 
 
 def loss_kind(game: dict, round_baseline: dict) -> str | None:
-    """Why a game outside the top 4 went wrong: out early, a weaker board than the players out at
-    the same round, or a fair board beaten late. None for a top 4 or without the end round."""
+    """Why a game outside the top 4 (Riot's place: a Double Up team's top 2) went wrong: out early, a
+    weaker board than the players out at the same round, or a fair board beaten late. None for a
+    top 4 or without the end round."""
     if game["placement"] <= 4:
         return None
     last_round = int(game.get("last_round") or 0)
@@ -535,7 +569,7 @@ def loss_kind(game: dict, round_baseline: dict) -> str | None:
     if last_round < STAGE_4_ROUND:
         return "early"
     same = round_baseline.get(str(last_round))
-    if same and same.get("value") and game.get("value") is not None and game["value"] < same["value"] * 0.85:
+    if same and same.get("value") and game.get("value") is not None and game["value"] < same["value"] * SHORT:
         return "weaker"
     if same and same.get("level") and game.get("level") and game["level"] < same["level"] - 0.75:
         return "weaker"
@@ -563,10 +597,10 @@ MASTERY_GAMES = 10  # on fewer, a lucky run looks like mastery
 SOLID_GAMES = 5
 
 
-def mastery(games: int, mine: float, meta: float, margin: float) -> str:
+def mastery(games: int, mine: float, meta: float, margin: float, places: Places = PLAYERS) -> str:
     """"mastered": at least as good as the meta on it over 10 games, with a margin that rules out
     luck; "solid": as good as the meta; "learning": below it or too few games to say."""
-    if games >= MASTERY_GAMES and mine + margin <= meta + 0.5:
+    if games >= MASTERY_GAMES and mine + margin <= meta + places.gap(0.5):
         return "mastered"
     return "solid" if games >= SOLID_GAMES and mine <= meta else "learning"
 
@@ -596,14 +630,17 @@ def follow_plan(plan: dict | None, comps: Sequence[dict]) -> dict | None:
     return {**plan, "comps": list(kept.values())}
 
 
-def make_week_plan(by_comp_rows: Sequence[dict], stats: dict, summary: dict, now: datetime) -> dict:
+def make_week_plan(
+    by_comp_rows: Sequence[dict], stats: dict, summary: dict, now: datetime, places: Places = PLAYERS
+) -> dict:
     """Two or three comps to master this week: strong in the meta (S, A, B) and working for you
     first, then the meta's best comps you have not learned yet. Plus a number to reach."""
     comps = {c["id"]: c for c in stats.get("comps", [])}
+    averages = comp_averages(stats, places)
     picks: list[dict] = []
     for row in sorted(by_comp_rows, key=lambda r: (r["diff"], -r["games"])):
         comp = comps.get(row["id"])
-        if comp and comp["tier"] in ("S", "A", "B") and row["games"] >= 2 and row["diff"] <= 0.25:
+        if comp and comp["tier"] in ("S", "A", "B") and row["games"] >= 2 and row["diff"] <= places.gap(0.25):
             picks.append({"id": comp["id"], "name": comp["name"], "tier": comp["tier"],
                           "why": f"strong in the meta and it works for you ({row['my_avg']:.2f} over {row['games']} games)"})
         if len(picks) >= 2:
@@ -614,25 +651,26 @@ def make_week_plan(by_comp_rows: Sequence[dict], stats: dict, summary: dict, now
         comp = comps.get(comp_id)
         if comp and comp["tier"] in ("S", "A") and all(p["id"] != comp_id for p in picks):
             picks.append({"id": comp["id"], "name": comp["name"], "tier": comp["tier"],
-                          "why": f"{comp['tier']} tier in the meta ({comp['avg_placement']:.2f}): worth learning"})
+                          "why": f"{comp['tier']} tier in the meta ({averages[comp_id]:.2f}): worth learning"})
     top4 = summary.get("top4_rate")
     goal = max(0.5, round((top4 or 0.45) + 0.05, 2))
-    return {"week": week_of(now), "created_at": now.isoformat(timespec="seconds"), "comps": picks, "goal_top4": goal}
+    return {"week": week_of(now), "created_at": now.isoformat(timespec="seconds"), "comps": picks, "goal_top4": goal,
+            "places": places.last}
 
 
-def week_review(plan: dict, games: Sequence[dict]) -> dict:
+def week_review(plan: dict, games: Sequence[dict], places: Places = PLAYERS) -> dict:
     """How this week's games went against the plan."""
     ids = {c["id"] for c in plan.get("comps", [])}
     week = [g for g in games if week_of(datetime.fromisoformat(g["played_at"])) == plan["week"]]
     on_plan = [g for g in week if g.get("comp") and g["comp"]["id"] in ids]
-    places = [g["placement"] for g in week]
+    ended = [g["place"] for g in week]
     lp = [g["lp_delta"] for g in week if g.get("lp_delta") is not None]
-    top4 = round(sum(p <= 4 for p in places) / len(places), 3) if places else None
+    top4 = round(sum(p <= places.top for p in ended) / len(ended), 3) if ended else None
     return {
         "games": len(week),
         "on_plan": len(on_plan),
-        "on_plan_avg": _avg([g["placement"] for g in on_plan]),
-        "avg_placement": _avg(places),
+        "on_plan_avg": _avg([g["place"] for g in on_plan]),
+        "avg_placement": _avg(ended),
         "top4_rate": top4,
         "goal_met": top4 is not None and top4 >= plan["goal_top4"],
         "lp": sum(lp) if lp else None,

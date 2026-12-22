@@ -1,14 +1,27 @@
 {% extends "base.html" %}
-{% from "_macros.html" import comp_link, item, opening_fit, unit %}
+{% from "_macros.html" import comp_link, item, opening_fit, place_chip, unit %}
+{% set mate = g.partner %}{% set mate_name = (mate.name if mate else None) or "Your partner" %}
+
+{#- A final board: its units, the ones outside the comp's usual board faded when ``fade``. -#}
+{% macro final_board(units, carry, fade) %}
+  <div class="board-row">
+    {% for u in units %}
+      {%- set c = champion_icons.get(u.name) or {"name": u.name} %}
+      {%- set its = [] %}{% for name in u['items'] %}{% set _ = its.append({"name": name, "icon": item_icons.get(name)}) %}{% endfor %}
+      {{ unit(c, size="md", stars_n=u.stars, items=its, carry=(u.name == carry), extra_class=('faded' if fade and not u.in_comp else '')) }}
+    {% endfor %}
+  </div>
+{% endmacro %}
 {% block title %}AutoTFT · Game sheet{% endblock %}
 
 {% block content %}
 <header class="page-head">
   <div>
     <p class="muted small"><a href="/me">← My games</a></p>
-    <h1><span class="placement p{{ g.placement }}">{{ g.placement }}</span>{% if g.team_place %} <span class="muted">team {{ g.team_place }}</span>{% endif %} Game sheet
-      {% if g.comp %}<span class="muted">· {{ g.comp.name | game_text }}</span>{% else %}<span class="muted">· off-meta</span>{% endif %}</h1>
-    <p class="sub">Your final board against the comp's usual board and against the players who went out at the same time.
+    <h1>{{ place_chip(g.place, g.places) }} Game sheet
+      {% if g.comp %}<span class="muted">· {{ g.comp.name | game_text }}</span>{% else %}<span class="muted">· off-meta</span>{% endif %}
+      {%- if mate %} <span class="muted">with {{ mate.name or 'your partner' }}{% if mate.comp %} on {{ mate.comp.name | game_text }}{% endif %}</span>{% endif %}</h1>
+    <p class="sub">Your final board against the comp's usual board{{ ", next to your partner's," if mate }} and against the players who went out at the same time.
     After the game, from Riot's match data.{% if lobby %} Lobby: <b>{{ lobby.label }}</b> on average
     <span class="muted">({{ lobby.known }} of {{ lobby.players }} other players ranked, rank read after the game)</span>.{% endif %}</p>
   </div>
@@ -25,7 +38,7 @@
 
 <div class="me-kpis">
   <div class="kpi"><span class="label">Level</span><span class="value">{{ g.level }}</span>
-    <span class="ref">{% if g.level_gap is not none %}{{ g.level_gap | delta }} against {{ me.coach_ref if me and me.coach_ref else 'the reference' }} at place {{ g.placement }}{% else %}–{% endif %}</span></div>
+    <span class="ref">{% if g.level_gap is not none %}{{ g.level_gap | delta }} against {{ me.coach_ref if me and me.coach_ref else 'the reference' }} at place {{ g.place }}{% else %}–{% endif %}</span></div>
   <div class="kpi {{ 'bad' if g.peers and g.value < g.peers.value * 0.85 }}"><span class="label">Board value</span><span class="value">{{ g.value }}</span>
     <span class="ref">{% if g.peers %}{{ g.peers.value }} for the {{ g.peers.players }} player{{ 's' if g.peers.players > 1 }} out at the same time (level {{ g.peers.level }}){% else %}gold in units on the board{% endif %}</span></div>
   <div class="kpi {{ 'bad' if g.placement > 4 and g.metrics.gold_left >= 20 }}"><span class="label">Gold left</span><span class="value">{{ g.metrics.gold_left }}</span>
@@ -40,41 +53,48 @@
 <section class="panel">
   <h2>Against the players out at the same round <span class="muted small">{{ r.boards | number }} reference boards out at round {{ g.last_round }}</span></h2>
   <table class="carry-table">
-    <thead><tr><th></th><th>You</th><th>Them</th></tr></thead>
+    <thead><tr><th></th><th>You</th>{% if mate %}<th>Partner</th>{% endif %}<th>Them</th></tr></thead>
     <tbody>
-      <tr><td>Level</td><td>{{ g.level }}</td><td class="{{ 'bad' if g.level < r.level - 0.5 }}">{{ '%.1f' | format(r.level) }}</td></tr>
-      <tr><td>Board value</td><td>{{ g.value }}</td><td class="{{ 'bad' if g.value < r.value * 0.85 }}">{{ '%.0f' | format(r.value) }}</td></tr>
-      <tr><td>Completed items</td><td>{{ g.items_count }}</td><td class="{{ 'bad' if g.items_count < r['items'] - 1 }}">{{ '%.1f' | format(r['items']) }}</td></tr>
+      <tr><td>Level</td><td class="{{ 'bad' if g.level < r.level - 0.5 }}">{{ g.level }}</td>{% if mate %}<td class="{{ 'bad' if mate.level < r.level - 0.5 }}">{{ mate.level }}</td>{% endif %}<td>{{ '%.1f' | format(r.level) }}</td></tr>
+      <tr><td>Board value</td><td class="{{ 'bad' if g.value < r.value * 0.85 }}">{{ g.value }}</td>{% if mate %}<td class="{{ 'bad' if mate.value < r.value * 0.85 }}">{{ mate.value }}</td>{% endif %}<td>{{ '%.0f' | format(r.value) }}</td></tr>
+      <tr><td>Completed items</td><td class="{{ 'bad' if g.items_count < r['items'] - 1 }}">{{ g.items_count }}</td>{% if mate %}<td class="{{ 'bad' if mate.items_count < r['items'] - 1 }}">{{ mate.items_count }}</td>{% endif %}<td>{{ '%.1f' | format(r['items']) }}</td></tr>
+      {% if mate %}<tr><td>4- and 5-cost at 2 stars</td><td>{{ g.metrics.big_twostars }}</td><td>{{ mate.metrics.big_twostars }}</td><td class="muted">–</td></tr>
+      <tr><td>Gold left</td><td>{{ g.metrics.gold_left }}</td><td>{{ mate.metrics.gold_left }}</td><td class="muted">–</td></tr>{% endif %}
     </tbody>
   </table>
+  {% if mate %}<p class="muted small">Both boards count the same for your team's place. In colour: clearly below theirs.</p>{% endif %}
 </section>
 {% endif %}
 
 <section class="section">
+  {% if mate %}<div class="two-boards"><div>{% endif %}
   <div class="section-title"><h2>Your final board</h2>{% if g.comp or g.closest %}<span class="muted">faded: not part of {{ "the comp's" if g.comp else (g.closest.name | game_text) ~ "'s" }} usual board</span>{% endif %}</div>
-  <div class="board-row">
-    {% for u in g.units %}
-      {%- set c = champion_icons.get(u.name) or {"name": u.name} %}
-      {%- set its = [] %}{% for name in u['items'] %}{% set _ = its.append({"name": name, "icon": item_icons.get(name)}) %}{% endfor %}
-      {{ unit(c, size="md", stars_n=u.stars, items=its, carry=(u.name == g.carry), extra_class=('' if u.in_comp or not (g.comp or g.closest) else 'faded')) }}
-    {% endfor %}
-  </div>
+  {{ final_board(g.units, g.carry, g.comp or g.closest) }}
   {% if g.missing %}<p><b>Usually there, missing:</b> {{ g.missing | map('game_name') | join(', ') }}</p>{% endif %}
   {% if g.low_stars %}<p><b>Less upgraded than usual:</b> {{ g.low_stars | map('game_text') | join(', ') }}</p>{% endif %}
   {% if g.carry %}<p><b>Carry, {{ g.carry | game_name }}:</b> {% if g.carry_items %}{{ g.carry_items | map('item_name') | join(', ') }}{% else %}no completed items{% endif %}
   </p>{% endif %}
   {% if g.comp %}<p>{{ comp_link(g.comp) }}: open its sheet for the usual board, items and level plan.</p>
   {% elif g.closest %}<p>Closest comp: {{ comp_link(g.closest) }}. Open its sheet for the usual board, items and level plan.</p>{% endif %}
+  {% if mate %}</div>
+  <div>
+    <div class="section-title"><h2>{{ mate.name ~ "'s board" if mate.name else "Your partner's board" }}</h2></div>
+    {{ final_board(mate.units, mate.carry, mate.comp) }}
+    <p>{% if mate.comp %}{{ comp_link(mate.comp) }}{% else %}<span class="muted">off-meta</span>{% endif %}{% if mate.carry %} <span class="muted">carried by</span> {{ mate.carry | game_name }}{% endif %}</p>
+    {% if mate.shared %}<p><b>You both ended with:</b> {% for c in mate.shared %}{{ c.name | game_name }} <span class="muted">(you {{ c.mine }}★, partner {{ c.theirs }}★)</span>{{ ', ' if not loop.last }}{% endfor %}</p>
+    <p class="muted small">Sharing champions costs nothing you can measure: in {{ teams_measured | number }} teams, those with some in common ended at the same places as the others.</p>
+    {% else %}<p class="muted">No champion in common.</p>{% endif %}
+  </div></div>{% endif %}
 </section>
 
 {% if g.lobby %}
 <section class="section">
-  <div class="section-title"><h2>The lobby</h2><span class="muted">the 8 final boards, best place first; no player is named{% if g.contested is not none %} · {{ g.contested }} other player{{ 's' if g.contested != 1 }} ended with your carry{% endif %}{% if g.same_comp %} · {{ g.same_comp }} on your comp{% endif %}</span></div>
-  <div class="lobby">
+  <div class="section-title"><h2>The lobby</h2><span class="muted">the 8 final boards, best {{ 'team' if mate else 'place' }} first; {{ 'the other teams are not' if mate else 'no player is' }} named{% if g.contested is not none %} · {{ g.contested }} {{ ('opponent' if mate else 'other player') ~ ('s' if g.contested != 1) }} ended with your carry{% endif %}{% if g.same_comp %} · {{ g.same_comp }} on your comp{% endif %}</span></div>
+  <div class="lobby{{ ' teams' if g.places.last == 4 }}">
   {% for row in g.lobby %}
-    <div class="lobby-row{{ ' me' if row.me }}">
-      <span class="placement p{{ row.placement }}">{{ row.placement }}</span>
-      <span class="lobby-comp">{% if row.me %}<b>You</b> · {% endif %}{% if row.comp %}{{ comp_link(row.comp) }}{% else %}<span class="muted">off-meta</span>{% endif %} <span class="muted small">level {{ row.level }}</span></span>
+    <div class="lobby-row{{ ' me' if row.me }}{{ ' mate' if row.partner }}">
+      {{ place_chip(row.place, g.places) }}
+      <span class="lobby-comp">{% if row.me %}<b>You</b> · {% elif row.partner %}<b>{{ mate_name }}</b> · {% endif %}{% if row.comp %}{{ comp_link(row.comp) }}{% else %}<span class="muted">off-meta</span>{% endif %} <span class="muted small">level {{ row.level }}</span></span>
       <span class="board-row small-units">
         {% for u in row.units %}{% set c = champion_icons.get(u.name) or {"name": u.name} %}{{ unit(c, size="sm", stars_n=u.stars, name=False) }}{% endfor %}
       </span>
