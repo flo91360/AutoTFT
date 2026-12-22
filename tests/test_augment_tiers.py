@@ -1,6 +1,5 @@
 """The augment tier list: tiers from average places, matched to the game data's augments, and its page."""
 
-import html
 import re
 
 import pytest
@@ -17,7 +16,7 @@ from autotft.meta.augment_tiers import (
 from autotft.meta.augments import augment_guide, guide_entries
 from autotft.meta.stats import build_stats, save_stats
 from autotft.web.app import create_app
-from conftest import synthetic_boards
+from conftest import synthetic_boards, text
 from test_augments_guide import AUGMENTS, with_augments
 
 # Shaped like the saved file; the names are matched to the game data's augments.
@@ -129,11 +128,6 @@ def test_measured_source():
 
 
 # -- the page ---------------------------------------------------------------------
-def text(response) -> str:
-    assert response.status_code == 200, response.text
-    return html.unescape(response.text)
-
-
 def section(page: str, anchor: str) -> str:
     start = page.index(f'id="{anchor}"')
     return page[start: page.index("</section>", start)]

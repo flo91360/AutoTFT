@@ -8,7 +8,7 @@ from autotft.meta.elo import band_index, elo_bands
 from autotft.meta.stats import build_stats, save_stats
 from autotft.web.app import create_app
 
-from conftest import synthetic_boards
+from conftest import synthetic_boards, text
 
 
 @pytest.fixture
@@ -28,11 +28,6 @@ def client(settings, gamedata):
     return TestClient(create_app(settings))
 
 
-def text(response) -> str:
-    assert response.status_code == 200, response.text
-    return html.unescape(response.text)
-
-
 def test_empty_state(settings):
     client = TestClient(create_app(settings))
     assert "paste your Riot API key" in text(client.get("/"))  # first run: no key yet
@@ -48,7 +43,7 @@ def test_tier_list(client):
     assert "Pentakill Karthus" in page and "K/DA Ahri" in page and "Sniper Kai'Sa" in page
     assert page.index("Pentakill Karthus") < page.index("Sniper Kai'Sa")
     assert 'data-code="02' in page and "TFTSet19" in page
-    assert "Prismatic Tour (Set 19)" in page and "patch 16.24" in page
+    assert "Prismatic Tour (Set 19)" in page and "Patch 16.24" in page
     assert "Diamond and above, EUW1, KR" in page
     # Stars on every unit, and the key units with their items.
     assert 'class="stars s2"' in page and 'class="stars s3"' in page  # Kai'Sa ends 3-star

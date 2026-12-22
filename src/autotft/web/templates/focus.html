@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-mode="{{ mode_of(request) }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,6 +12,7 @@
 <header class="focus-bar">
   <a class="brand" href="{{ '/comp/' ~ comp.id if comp else '/' }}" title="Back to the full sheet">AutoTFT</a>
   <form method="get" action="/focus" data-autosubmit>
+    <input type="hidden" name="mode" value="{{ mode_of(request) }}">
     <label class="sr-only" for="focus-pick">Comp</label>
     <select id="focus-pick" name="comp">
       {% if not comp %}<option value="">Pick your comp</option>{% endif %}

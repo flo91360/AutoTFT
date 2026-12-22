@@ -4,13 +4,19 @@ A personal Teamfight Tactics coach. AutoTFT builds its own meta statistics from 
 official Riot API, groups the final boards of ranked games into comps, and
 shows a tier list and comp sheets on a local web page you keep open on a second screen.
 
-The **Games** menu at the top of every page picks the rank of the games behind the stats:
+The menu has four entries, on a phone too: **Comps** (tier list, second screen, compare),
+**Guides** (early game, early picks, items, augments, basics), **Train** (opening trainer, quiz,
+revision) and **My games**. The pages of the current entry are on the line below it.
+
+The **Games** list at the top of every page picks the rank of the games behind the stats:
 Challenger, Grandmaster+, Master+, Diamond+ (the default), Emerald+, Platinum+ or Gold+.
 "Master+" keeps the games played at Master, Grandmaster and Challenger. AutoTFT remembers
 the choice. A rank with fewer than 100 games, or with no games of its own yet, is listed
 but greyed out.
 
-The **Ranked / Double Up** switch next to it picks the game mode, and AutoTFT remembers it too.
+The **Ranked / Double Up** switch next to it picks the game mode. Each browser tab keeps its own
+(every link carries it: `?mode=doubleup`), so you can read both side by side; AutoTFT opens on
+the last one you used.
 The two modes never mix: Double Up games (queue 1160) are stored with their queue, and make
 their own tier list, comp sheets, items, early game, stats and **My games** report, in the
 `doubleup/` folder of the data folder; ranked games (queue 1100) make the ranked ones. Each
@@ -50,10 +56,10 @@ The **Augments** page is a **tier list of the augments**, whatever the comp, fro
 augments) to D (avoid them). Each tile gives the augment's icon, framed by its rarity (silver,
 gold, prismatic), and its name as the game shows it (French by default, see
 `AUTOTFT_GAME_LOCALE`) with the English one under it; hovering it shows its text in either
-language, the picks it is offered at and its kind (economy, items, combat...). Offered three
-augments? Type them in the search, commas between them, in French or in English, accents
-optional: only those three stay, in their tiers. Tabs (2-1, 3-2, 4-2) keep the augments the
-game offers at that pick.
+language, the picks it is offered at and its kind (economy, items, combat...). It is a table to
+learn before your games: the search takes several names, commas between them, in French or in
+English, accents optional, to compare them. Tabs (2-1, 3-2, 4-2) keep the augments the game
+offers at that pick.
 
 The tiers are [MetaTFT](https://www.metatft.com/augments)'s augment tier list, kept by its
 esports team. Riot's match data stopped saying which augments players take in Set 13, and
@@ -186,7 +192,7 @@ Useful options for `update` and `crawl`:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--platforms` | `euw1,eun1,kr,na1` | Servers to collect from; each region has its own rate limit, and EUW and EUNE share Europe's (EUNE gets a third) |
-| `--min-tier` | `GOLD` | Lowest ranked tier whose games are collected (and the last entry of the Games menu) |
+| `--min-tier` | `GOLD` | Lowest ranked tier whose games are collected (and the last entry of the Games list) |
 | `--players` | `200` | Players per server, shared equally between Master+ and each tier below |
 | `--per-player` | `10` | Recent games per player |
 | `--max-matches` | `1000` | New matches per server and per run |
@@ -368,7 +374,7 @@ your finished games in the background, then reloads the page.
    than average; B is close to 4.5, or not proven yet. The leveling plan compares each comp's
    final level with the other boards at the same placement, since winners end higher just by
    living longer.
-   This runs once for each rank of the Games menu that has enough games: the default
+   This runs once for each rank of the Games list that has enough games: the default
    (Diamond+) goes to `data/stats.json`, the others to `data/stats-<rank>.json`
    (`stats-master.json` holds the Master+ games). My games and its coach always compare
    your games with the Diamond+ games.
@@ -383,7 +389,7 @@ your finished games in the background, then reloads the page.
    start computes the stats and My games again from the games already on your computer.
 5. **Augment tiers** (`autotft update`, and at start when the copy is over 12 hours old):
    MetaTFT's augment tier list, saved to `data/augment_stats.json` (see Augments above).
-6. **Web app** (`autotft serve`): reads the stats of the rank picked in the Games menu
+6. **Web app** (`autotft serve`): reads the stats of the rank picked in the Games list
    on every page load.
 
 ### Set 19 (Prismatic Tour) notes

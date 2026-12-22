@@ -21,6 +21,7 @@ with each comp's tier. It reads the same tier list, so prepare your openers befo
 {%- set known = {} %}
 {%- for group in choices.values() %}{% for c in group %}{% set _ = known.update({c.id: c}) %}{% endfor %}{% endfor %}
 <form class="picker" method="get" action="/picks" data-autosubmit>
+  <input type="hidden" name="mode" value="{{ mode_of(request) }}">
   {% for cost, label in [(1, '1-cost (2★)'), (2, '2-cost (2★)'), (3, '3-cost (box, orb)')] %}
   {% if choices[cost] %}
   <fieldset class="panel pick-group">

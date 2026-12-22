@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tier %}
+{% block title %}AutoTFT · Not found{% endblock %}
+{% block content %}
+<section class="empty-state">
+  {% if elsewhere is defined %}
+  <h1>This comp is not in this tier list</h1>
+  <p>Not enough of its games here: {{ modes[mode_of(request)] }}{% if stats and stats.elo %}, {{ stats.elo.label }} games{% endif %}.
+  {%- if elsewhere %} It has a sheet elsewhere:{% endif %}</p>
+  {% for e in elsewhere %}
+  <p><a class="btn primary" href="{{ e.url }}">{{ tier(e.comp.tier) }} {{ e.comp.name | game_text }} <span>({{ e.where }})</span></a></p>
+  {% endfor %}
+  {% else %}
+  <h1>Nothing here</h1>
+  <p>{{ problem }}.</p>
+  {% endif %}
+  <p><a class="btn ghost" href="/">Back to the tier list</a></p>
+</section>
+{% endblock %}

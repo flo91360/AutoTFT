@@ -1,6 +1,17 @@
 // AutoTFT pages: small helpers. Every page works without this file; it only adds comfort.
 document.documentElement.classList.add("js");
 
+// The address always names the mode (ranked or Double Up), as every link does: reloading a tab
+// keeps its own mode, whatever another tab shows.
+{
+  const url = new URL(location.href);
+  const mode = document.documentElement.dataset.mode;
+  if (mode && !url.searchParams.has("mode")) {
+    url.searchParams.set("mode", mode);
+    history.replaceState(history.state, "", url);
+  }
+}
+
 // Copy Team Planner codes.
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button.copy");

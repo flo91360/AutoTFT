@@ -21,6 +21,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from autotft import __version__, winstart
 from autotft.config import MODE_LABELS, MODES, SOLO, Settings, parse_reference_players, save_api_key, save_dotenv
@@ -65,6 +66,7 @@ from autotft.store import Store
 from autotft.updater import AutoUpdater, read_status
 from autotft.web.format import FILTERS, fresh
 from autotft.web.locks import mark, mark_unlocks
+from autotft.web.pages import keep_mode, menu, with_mode
 
 if TYPE_CHECKING:
     from autotft.cli import MyGamesRefresh
@@ -78,13 +80,14 @@ HIDE_FIVE_COOKIE = "hide_5cost"
 # The elo menu: ``?elo=master`` shows the stats of Master+ games, and a cookie remembers it.
 ELO_COOKIE = "elo"
 COOKIE_AGE = 10 * 365 * 24 * 3600
-# The mode switch: ``?mode=doubleup`` shows the Double Up stats and games on every page, a cookie
-# remembers it. Each mode reads its own files only (see ``Settings.for_mode``).
+# The mode switch: ``?mode=doubleup`` shows the Double Up stats and games. Every link of a page
+# keeps its mode (see ``autotft.web.pages``), so each tab has its own; a cookie remembers the last
+# one for an address without a mode. Each mode reads its own files only (see ``Settings.for_mode``).
 MODE_COOKIE = "mode"
 
 
 def mode_choice(request: Request) -> str:
-    """The mode picked with the switch (``?mode=`` first, then the cookie): ranked by default."""
+    """The mode of the page asked for (``?mode=`` first, then the cookie): ranked by default."""
     for choice in (request.query_params.get("mode"), request.cookies.get(MODE_COOKIE)):
         if (choice or "").strip().lower() in MODES:
             return choice.strip().lower()
@@ -324,6 +327,20 @@ def create_app(
     templates.env.globals["patch_by_hand"] = patch_by_hand
     templates.env.globals["mode_of"] = mode_choice
     templates.env.globals["modes"] = MODE_LABELS
+    templates.env.globals["menu"] = menu
+
+    def page(request: Request, name: str, context: dict, status_code: int = 200) -> HTMLResponse:
+        """A page of AutoTFT, with the mode of its tab in every link."""
+        html = templates.get_template(name).render({"request": request, **context})
+        return HTMLResponse(keep_mode(html, mode_choice(request)), status_code=status_code)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def explain(request: Request, exc: StarletteHTTPException):
+        """A page that does not exist: a plain page with a way back in a browser, JSON for the scripts."""
+        if request.url.path.startswith("/api/") or "text/html" not in request.headers.get("accept", ""):
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+        context = {"stats": stats_or_none(request), "problem": exc.detail, "page": "problem"}
+        return page(request, "problem.html", context, status_code=exc.status_code)
 
     @app.middleware("http")
     async def phone_access(request: Request, call_next):
@@ -351,6 +368,8 @@ def create_app(
         mode = (request.query_params.get("mode") or "").strip().lower()
         if mode in MODES:
             response.set_cookie(MODE_COOKIE, mode, max_age=COOKIE_AGE, samesite="lax")
+            if response.headers.get("location", "").startswith("/"):  # sent to another page: the same mode there
+                response.headers["location"] = with_mode(response.headers["location"], mode)
         choice = (request.query_params.get("elo") or "").strip().upper()
         if choice in RANKED_TIERS:
             response.set_cookie(ELO_COOKIE, choice.lower(), max_age=COOKIE_AGE, samesite="lax")
@@ -394,7 +413,7 @@ def create_app(
             learn_first = [by_id[i] for i in wanted if i in by_id]
         if style:
             learn_first = [c for c in learn_first if comp_style(c) == style]
-        response = templates.TemplateResponse(
+        response = page(
             request,
             "tierlist.html",
             {
@@ -413,6 +432,23 @@ def create_app(
         )
         return remember(response, hide_five)
 
+    def comp_elsewhere(request: Request, comp_id: str) -> list[dict]:
+        """Where a comp missing from the page's tier list has a sheet: another rank, or the other mode."""
+        found = []
+        here = mode_choice(request)
+        for mode in sorted(MODES, key=lambda m: m != here):
+            stats = load_stats(settings.for_mode(mode).stats_path) or {}
+            comp = find_comp(stats.get("comps", []), comp_id)
+            band = (stats.get("elo") or {}).get("tier")
+            if comp and (mode != here or band):
+                elo = f"&elo={band.lower()}" if band else ""
+                found.append({
+                    "comp": comp,
+                    "url": f"/comp/{comp['id']}?mode={mode}{elo}",
+                    "where": MODE_LABELS[mode] + (f", {band_label(band)} games" if band else ""),
+                })
+        return found
+
     @app.get("/comp/{comp_id}", response_class=HTMLResponse)
     def comp_sheet(request: Request, comp_id: str) -> HTMLResponse:
         stats = stats_or_none(request)
@@ -423,7 +459,8 @@ def create_app(
         if comp is None:
             if request.query_params.get("elo"):  # not played in the elo just picked: show that elo's comps
                 return RedirectResponse("/", status_code=303)
-            raise HTTPException(status_code=404, detail="Unknown comp")
+            context = {"stats": stats, "elsewhere": comp_elsewhere(request, comp_id), "page": "comps"}
+            return page(request, "problem.html", context, status_code=404)
         gamedata = gamedata_or_none()
         fits, fits_rated = None, False
         if gamedata and gamedata.augments:
@@ -436,7 +473,7 @@ def create_app(
                 for group in fits["traits"]:
                     group["augments"] = [{**a, "tier": tiers.get(a["id"])} for a in group["augments"]]
                 fits_rated = any(a["tier"] for group in fits["traits"] for a in group["augments"])
-        return templates.TemplateResponse(
+        return page(
             request,
             "comp.html",
             {
@@ -464,7 +501,7 @@ def create_app(
             listed = {h["id"]: h for h in guide["heroes"]}
             keys = ("local_name", "local_description", "search")
             heroes = [{**h, **{k: listed[h["id"]][k] for k in keys}} if h["id"] in listed else h for h in heroes]
-        return templates.TemplateResponse(
+        return page(
             request,
             "augments.html",
             {
@@ -487,7 +524,7 @@ def create_app(
         gamedata = gamedata_or_none()
         shown = {**stats, "comps": visible_comps(stats, hide_five)} if stats else None
         guide = item_guide(shown, gamedata) if shown else {"items": [], "components": []}
-        response = templates.TemplateResponse(
+        response = page(
             request,
             "items.html",
             {"stats": stats, "guide": guide, "page": "items", **filter_context(stats, hide_five, "/items")},
@@ -508,7 +545,7 @@ def create_app(
             for c in visible_comps(stats, hide_five)
             if c.get("tier") in ("S", "A", "B") and (c.get("early_boards") or {}).get("levels")
         ][:OPENERS_SHOWN]
-        response = templates.TemplateResponse(
+        response = page(
             request,
             "early.html",
             {
@@ -532,7 +569,7 @@ def create_app(
             mark((stats or {}).get("set_number") or (gamedata.set_number if gamedata else None), group)
         known = {c["id"] for group in choices.values() for c in group}
         picks = [p for p in (u or []) if p in known]
-        response = templates.TemplateResponse(
+        response = page(
             request,
             "picks.html",
             {
@@ -553,7 +590,7 @@ def create_app(
         item_icons, champion_icons = icon_index(stats, gamedata)
         me = my_report(request, stats, gamedata)
         journal = load_journal(settings.journal_path)
-        return templates.TemplateResponse(
+        return page(
             request,
             "me.html",
             {
@@ -601,7 +638,7 @@ def create_app(
             {a.local_name or a.name for a in gamedata.augments.values()} if gamedata else set()
         )
         note = load_journal(settings.journal_path).get(match_id) or {}
-        return templates.TemplateResponse(
+        return page(
             request,
             "game.html",
             {
@@ -627,18 +664,16 @@ def create_app(
     @app.get("/sheet", response_class=HTMLResponse)
     def revision_sheet(request: Request) -> HTMLResponse:
         stats = stats_or_none(request)
-        if stats is None:
-            raise HTTPException(status_code=404, detail="No stats yet: run an update first")
         gamedata = gamedata_or_none()
         item_icons, champion_icons = icon_index(stats, gamedata)
         me = my_report(request, stats, gamedata)
-        return templates.TemplateResponse(
+        return page(
             request,
             "sheet.html",
             {
                 "stats": stats,
-                "comps": trusted_comps(stats, me),
-                "review": patch_review(stats, me),
+                "comps": trusted_comps(stats or {}, me),
+                "review": patch_review(stats or {}, me),
                 "item_icons": item_icons,
                 "champion_icons": champion_icons,
                 "page": "sheet",
@@ -667,7 +702,7 @@ def create_app(
             with Store(settings.db_path) as store:
                 daily = store.daily_matches(14)
                 summary = store.summary()
-        return templates.TemplateResponse(
+        return page(
             request,
             "data.html",
             {
@@ -692,7 +727,7 @@ def create_app(
         answered = next((x for x in all_questions if x["id"] == q), None) if q else None
         todo = quiz.due(all_questions, progress)
         current = None if answered else (todo[0] if todo else None)
-        return templates.TemplateResponse(
+        return page(
             request,
             "quiz.html",
             {
@@ -770,7 +805,7 @@ def create_app(
                 opening=coach.describe(trainer.opening_of(question["opening"])),
                 choices=[by_id[c] for c in question["choices"]],
             )
-        return templates.TemplateResponse(request, "openings.html", context)
+        return page(request, "openings.html", context)
 
     @app.post("/openings")
     async def openings_answer(request: Request):
@@ -786,7 +821,7 @@ def create_app(
     def basics(request: Request) -> HTMLResponse:
         """Economy and levels: interest, the level the field reaches by stage, the level plans."""
         stats = stats_or_none(request)
-        return templates.TemplateResponse(
+        return page(
             request,
             "basics.html",
             {
@@ -808,10 +843,10 @@ def create_app(
         if left and right:
             right_units = {u["id"] for u in right.get("units", []) if u["id"] in right.get("final_board", [])}
             shared = [u for u in left.get("units", []) if u["id"] in left.get("final_board", []) and u["id"] in right_units]
-        return templates.TemplateResponse(
+        return page(
             request,
             "compare.html",
-            {"stats": stats, "comps": comps, "left": left, "right": right, "shared": shared, "page": "comps"},
+            {"stats": stats, "comps": comps, "left": left, "right": right, "shared": shared, "page": "compare"},
         )
 
     @app.get("/focus", response_class=HTMLResponse)
@@ -822,7 +857,7 @@ def create_app(
         comps = (stats or {}).get("comps", [])
         wanted = comp or request.cookies.get("focus_comp", "")
         chosen = find_comp(comps, wanted)
-        response = templates.TemplateResponse(
+        response = page(
             request, "focus.html", {"stats": stats, "comps": comps, "comp": chosen, "page": "focus"}
         )
         if chosen and comp:
@@ -855,7 +890,7 @@ def create_app(
                 **entry, "games": games,
                 "avg": round(sum(placements) / len(placements), 2) if placements else None,
             })
-        return templates.TemplateResponse(
+        return page(
             request,
             "refs.html",
             {
@@ -882,7 +917,7 @@ def create_app(
 
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request, saved: str | None = None, key: str | None = None) -> HTMLResponse:
-        return templates.TemplateResponse(
+        return page(
             request,
             "settings.html",
             {
@@ -919,7 +954,7 @@ def create_app(
         if platform not in PLATFORM_TO_REGION:
             errors.append(f"Unknown server {platform!r}")
         if errors:
-            return templates.TemplateResponse(
+            return page(
                 request,
                 "settings.html",
                 {

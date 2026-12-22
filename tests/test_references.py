@@ -10,7 +10,7 @@ from autotft.meta.stats import build_stats, save_stats
 from autotft.references import fetch_references, load_references
 from autotft.web.app import create_app
 
-from conftest import fake_riot_client, make_match, make_participant, synthetic_boards
+from conftest import fake_riot_client, make_match, make_participant, synthetic_boards, text
 
 PRO = "puuid-pro"
 
@@ -58,9 +58,9 @@ def test_fetch_references_and_page(tmp_path, gamedata):
     write_json(settings.references_path, refs)
     assert load_references(settings.references_path)["players"]["Pro#EUW"]
     client = TestClient(create_app(settings))
-    page = client.get("/refs").text
+    page = text(client.get("/refs"))
     assert "Pro#EUW" in page and "2 games, average 1.50" in page and 'href="/refs"' in page
-    assert 'href="/refs"' not in TestClient(create_app(Settings(data_dir=tmp_path))).get("/").text
+    assert 'href="/refs"' not in text(TestClient(create_app(Settings(data_dir=tmp_path))).get("/"))
 
 
 def test_revision_sheet_and_patch_review(tmp_path, gamedata):

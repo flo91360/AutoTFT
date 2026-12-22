@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-mode="{{ mode_of(request) }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -15,36 +15,34 @@
     <img src="{{ url_for('static', path='icon.png') }}" alt="" width="24" height="24">
     <span>AutoTFT</span>
   </a>
-  <nav class="nav" aria-label="Pages">
-    <a href="/" {% if page == 'comps' %}aria-current="page"{% endif %}>Comps</a>
-    <a href="/early" {% if page == 'early' %}aria-current="page"{% endif %}>Early game</a>
-    <a href="/picks" {% if page == 'picks' %}aria-current="page"{% endif %}>Early picks</a>
-    <a href="/items" {% if page == 'items' %}aria-current="page"{% endif %}>Items</a>
-    <a href="/me" {% if page == 'me' %}aria-current="page"{% endif %}>My games</a>
-    {%- if stats %}
-    <a href="/sheet" {% if page == 'sheet' %}aria-current="page"{% endif %} title="Your comps on one page, and what the patch changed">Revision</a>
-    {%- endif %}
-    {%- if stats %}
-    <a href="/basics" {% if page == 'basics' %}aria-current="page"{% endif %} title="Economy and levels: interest, the level by stage, the level plans">Basics</a>
-    {%- endif %}
-    {%- if reference_players() %}
-    <a href="/refs" {% if page == 'refs' %}aria-current="page"{% endif %}>References</a>
-    {%- endif %}
-    {%- if stats and (stats.augments or stats.heroes or has_gamedata()) %}
-    <a href="/augments" {% if page == 'augments' %}aria-current="page"{% endif %}>Augments</a>
-    {%- endif %}
+  {%- set mode = mode_of(request) %}
+  {%- set entries = menu(stats, reference_players(), stats and (stats.augments or stats.heroes or has_gamedata())) %}
+  {%- set entry = namespace(now=none) %}{% for e in entries if e.has(page) %}{% set entry.now = e %}{% endfor %}
+  <nav class="nav" aria-label="Menu">
+    {%- for e in entries %}
+    <div class="nav-entry">
+      <a class="nav-top" href="{{ e.pages[0].path }}"{% if e is sameas entry.now %} aria-current="true"{% endif %}>{{ e.label }}</a>
+      {%- if e.pages | length > 1 %}
+      <div class="nav-more">
+        {%- for p in e.pages %}
+        <a href="{{ p.path }}"><b>{{ p.label }}</b><small>{{ p.about }}</small></a>
+        {%- endfor %}
+      </div>
+      {%- endif %}
+    </div>
+    {%- endfor %}
   </nav>
   <div class="topbar-end">
-    {%- set mode = mode_of(request) %}
     {%- set here = '/' if request.url.path.startswith('/comp/') else ('/me' if request.url.path.startswith('/me/') else request.url.path) %}
-    <nav class="mode-pick" aria-label="Game mode" title="Ranked and Double Up keep their own games, stats and My games">
+    <nav class="mode-pick" aria-label="Game mode" title="Ranked and Double Up keep their own games, stats and My games. Each tab keeps its own mode">
       {%- for key, label in modes.items() %}
       <a href="{{ here }}?mode={{ key }}"{% if key == mode %} aria-current="true"{% endif %}>{{ label }}</a>
       {%- endfor %}
     </nav>
     {% if stats and stats.elo and stats.elo.bands | length > 1 %}
     <form class="elo-pick" method="get" action="{{ request.url.path }}" data-autosubmit title="Rank of the games behind every page: that rank and above">
-      {%- for key, value in request.query_params.multi_items() if key != 'elo' %}
+      <input type="hidden" name="mode" value="{{ mode }}">
+      {%- for key, value in request.query_params.multi_items() if key not in ('elo', 'mode') %}
       <input type="hidden" name="{{ key }}" value="{{ value }}">
       {%- endfor %}
       <label>
@@ -62,15 +60,12 @@
     {% if stats %}
     {% set state = 'running' if upd.state == 'running' else ('error' if upd.state == 'error' else ('fresh' if stats.generated_at is fresh else 'stale')) %}
     <a class="data-status {{ state }}" href="/data"
-       title="{{ stats.boards | number }} final boards · updated {{ stats.generated_at | when }}{% if upd.state == 'running' and upd.progress %} · now: {{ upd.progress }}{% endif %}">
+       title="{{ stats.set_name or 'TFT' }}{% if stats.set_number and stats.set_name != 'Set ' ~ stats.set_number %} (Set {{ stats.set_number }}){% endif %} · {{ stats.matches | number }} games, {{ stats.boards | number }} final boards · updated {{ stats.generated_at | when }}{% if upd.state == 'running' and upd.progress %} · now: {{ upd.progress }}{% endif %}">
       <span class="dot" aria-hidden="true"></span>
-      <span class="ds-set">{{ stats.set_name or 'TFT' }}{% if stats.set_number and stats.set_name != 'Set ' ~ stats.set_number %} (Set {{ stats.set_number }}){% endif %}</span>
-      {%- set patch_label = stats.patches | join(', ') %}
-      {%- if patch_label and patch_label != stats.set_name and patch_label != 'Set ' ~ stats.set_number %}
-      <span class="ds-patch">{{ 'patch ' ~ patch_label if not patch_label.startswith('Set ') else patch_label }}</span>
+      {%- if stats.patches %}
+      <span class="ds-patch">{{ stats.patches[0] if stats.patches[0].startswith('Set ') else 'Patch ' ~ stats.patches[0] }}</span>
       {%- endif %}
-      <span class="ds-games">{{ stats.matches | number }} games</span>
-      <span class="ds-when">{% if upd.state == 'running' %}updating…{% else %}updated <time datetime="{{ stats.generated_at }}" data-ago>{{ stats.generated_at | ago }}</time>{% endif %}</span>
+      <span class="ds-when">{% if upd.state == 'running' %}updating…{% else %}<time datetime="{{ stats.generated_at }}" data-ago>{{ stats.generated_at | ago }}</time>{% endif %}</span>
     </a>
     {%- if upd.auto and upd.state != 'running' %}
     <button class="btn ghost small update-now" type="button" data-update-now title="Fetch the latest ranked games now">
@@ -81,10 +76,17 @@
     {% endif %}
     <a class="settings-link" href="/settings" {% if page == 'settings' %}aria-current="page"{% endif %} title="Settings">
       <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M9.4 1.5l.3 1.7c.4.2.8.4 1.2.7l1.6-.6 1.4 2.4-1.3 1.1a5 5 0 0 1 0 1.4l1.3 1.1-1.4 2.4-1.6-.6c-.4.3-.8.5-1.2.7l-.3 1.7H6.6l-.3-1.7c-.4-.2-.8-.4-1.2-.7l-1.6.6-1.4-2.4 1.3-1.1a5 5 0 0 1 0-1.4L2.1 5.7l1.4-2.4 1.6.6c.4-.3.8-.5 1.2-.7l.3-1.7zM8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z"/></svg>
-      <span>Settings</span>
+      <span class="sr-only">Settings</span>
     </a>
   </div>
 </header>
+{% if entry.now and entry.now.pages | length > 1 %}
+<nav class="subnav" aria-label="{{ entry.now.label }}">
+  {%- for p in entry.now.pages %}
+  <a href="{{ p.path }}"{% if p.key == page %} aria-current="page"{% endif %} title="{{ p.about }}">{{ p.label }}</a>
+  {%- endfor %}
+</nav>
+{% endif %}
 {% if mode_of(request) == 'doubleup' and stats %}
 <div class="banner info mode-doubleup"><strong>Double Up</strong>: only Double Up games behind every page.
   A place is Riot's place for the player, 1 to 8: places 1 and 2 are the first team, 3 and 4 the second, and so on.</div>

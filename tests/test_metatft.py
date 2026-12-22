@@ -1,6 +1,5 @@
 """MetaTFT's augment tier list: read, saved for the Augments page, and shown there."""
 
-import html
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -22,7 +21,7 @@ from autotft.meta.metatft import (
 )
 from autotft.meta.stats import build_stats, save_stats
 from autotft.web.app import create_app
-from conftest import synthetic_boards
+from conftest import synthetic_boards, text
 from test_augments_guide import AUGMENTS, with_augments
 
 CLIENT = httpx.Client  # some tests below replace httpx.Client
@@ -219,11 +218,6 @@ def test_tiers_from_the_tier_list(gamedata):
     kept = [a["name"] for group in at_32["tiers"].values() for a in group]
     assert kept == ["Silver Spoon", "K/DA Circlet", "Rolling For Days", "Not Yet There"]
     assert len(at_32["unseen"]) == len(table["unseen"])  # offered at another stage is not "unrated"
-
-
-def text(response) -> str:
-    assert response.status_code == 200, response.text
-    return html.unescape(response.text)
 
 
 def section(page: str, anchor: str) -> str:
