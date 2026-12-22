@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 
+from autotft.files import write_json
 from autotft.gamedata.cdragon import team_planner_url, tft_data_url
 from autotft.gamedata.ddragon import DDRAGON_BASE, data_url
 from autotft.meta.livepatch import fetch_live_patch
@@ -101,10 +101,7 @@ def load_sources(path: Path) -> dict | None:
 
 
 def save_sources(path: Path, report: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(report, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    write_json(path, report)
 
 
 def check_if_due(path: Path, set_mutator: str | None, *, now: datetime | None = None, client: httpx.Client | None = None) -> dict | None:

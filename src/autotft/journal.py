@@ -3,17 +3,18 @@
 Since Set 19 the match data has no augments, and it never had the opener or the streak. After a
 game (never during one), you note your 3 augments, your opener, your streak and whether you
 pivoted; AutoTFT turns the notes into your own stats: average place by augment, by opener, by
-streak, with and without a pivot. Stored on this computer only, in journal.json.
+streak, with and without a pivot. Stored on this computer only, in journal.json, with the version
+before the last note beside it (see autotft.files).
 """
 
 from __future__ import annotations
 
-import json
 import statistics
 from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 
+from autotft.files import load_own, save_own
 from autotft.gamedata.models import GameData
 
 STREAKS = {"win": "Win streak", "loss": "Loss streak", "none": "No streak"}
@@ -22,11 +23,7 @@ MAX_TEXT = 80
 
 
 def load_journal(path: Path) -> dict[str, dict]:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    return load_own(path) or {}
 
 
 def save_entry(path: Path, match_id: str, form: dict, gamedata: GameData | None) -> dict:
@@ -47,8 +44,7 @@ def save_entry(path: Path, match_id: str, form: dict, gamedata: GameData | None)
     }
     journal = load_journal(path)
     journal[match_id] = entry
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(journal, ensure_ascii=False, indent=1), encoding="utf-8")
+    save_own(path, journal)
     return entry
 
 

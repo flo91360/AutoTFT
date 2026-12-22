@@ -19,6 +19,7 @@ from pathlib import Path
 import httpx
 
 from autotft.config import DOUBLE_UP, MODE_LABELS, MODES, SOLO, TIER_ORDER, Settings
+from autotft.files import write_json
 from autotft.gamedata.cdragon import fetch_gamedata
 from autotft.gamedata.ddragon import (
     add_local_augment_texts,
@@ -45,7 +46,7 @@ from autotft.me import (
     load_cache,
     rebuild_me,
     refresh_rank,
-    save_json,
+    save_cache,
 )
 from autotft.meta.early import early_guide, relink
 from autotft.meta.elo import at_or_above, band_index, band_label, default_band, elo_bands, in_band, lobby_tiers
@@ -458,9 +459,9 @@ def mode_stats(settings: Settings, args: argparse.Namespace) -> int:
                 filled["champions"],
                 filled["traits"],
             )
-            (settings.data_dir / "inferred.json").write_text(
-                json.dumps({"set": gamedata.set_number, "patch": current.label if current else None, "boards": total_boards}),
-                encoding="utf-8",
+            write_json(
+                settings.data_dir / "inferred.json",
+                {"set": gamedata.set_number, "patch": current.label if current else None, "boards": total_boards},
             )
     counts = dict(patch_counts)
     newest = patch_counts[0][0]
@@ -601,7 +602,7 @@ def refresh_references(settings: Settings) -> dict:
             )
 
     refs = asyncio.run(fetch())
-    save_json(refs, settings.references_path)
+    write_json(settings.references_path, refs)
     log.info("Reference players: %d games read", sum(len(p["games"]) for p in refs["players"].values()))
     return refs
 
@@ -635,7 +636,7 @@ def _refresh_my_games(settings: Settings, *, count: int) -> dict | None:
             )
 
     my_games = asyncio.run(fetch())
-    save_json(my_games, settings.my_matches_path)
+    save_cache(settings.my_matches_path, my_games)
     report = rebuild_reports(settings, my_games, gamedata)
     s = report["summary"]
     log.info("My games: %d ranked games of the set, average %s", s["games"], s["avg_placement"])
@@ -796,7 +797,7 @@ class MyGamesWatch:
             if not asyncio.run(read()):
                 return False
             self.rank_reads = 0  # the LP moved: that game is settled
-            save_json(cache, settings.my_matches_path)
+            save_cache(settings.my_matches_path, cache)
             gamedata = GameData.load(settings.gamedata_path) if settings.gamedata_path.is_file() else None
             rebuild_reports(settings, cache, gamedata)
             return True

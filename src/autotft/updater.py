@@ -14,6 +14,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from autotft.files import write_json
 from autotft.riot.client import RiotApiError
 
 log = logging.getLogger(__name__)
@@ -57,10 +58,7 @@ def read_status(path: Path) -> dict:
 
 
 def write_status(path: Path, status: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(status, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    write_json(path, status)
 
 
 class AutoUpdater:

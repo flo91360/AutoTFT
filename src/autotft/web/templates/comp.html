@@ -75,18 +75,18 @@
     <b>{{ '%.2f' | format(D.team_avg) }}</b>, top 2 in {{ D.top2_rate | percent }} of them.</p>
   {% if D.partners %}
   <table class="duo-partners small">
-    <thead><tr><th>Partner plays</th><th>Team place</th><th>Top 2</th><th>Teams</th></tr></thead>
+    <thead><tr><th>Partner plays</th><th>Likely team place</th><th>Teams</th></tr></thead>
     <tbody>
     {% for p in D.partners %}
       <tr><td><span class="tier-badge tier-{{ p.tier }}">{{ p.tier }}</span> <a href="/comp/{{ p.id }}">{{ p.name | game_text }}</a>{% if p.id == comp.id %} <span class="muted">(the same comp)</span>{% endif %}</td>
-        <td class="{{ 'good' if p.team_avg + p.margin < stats.duo.average else ('bad' if p.team_avg - p.margin > stats.duo.average) }}"><b>{{ '%.2f' | format(p.team_avg) }}</b> <span class="muted">± {{ '%.2f' | format(p.margin) }}</span></td>
-        <td>{{ p.top2_rate | percent }}</td><td>{{ p.games }}</td></tr>
+        <td class="good"><b>{{ '%.2f' | format(p.team_avg) }}</b> <span class="muted">± {{ '%.2f' | format(p.margin) }}</span></td>
+        <td>{{ p.games }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
-  <p class="muted small">Pairs seen in at least {{ stats.duo.min_games }} teams, best team place first. Two comps that want different units and items share the shop and the carousels less.</p>
+  <p class="muted small">Only the pairs seen in {{ stats.duo.min_games }} teams or more that surely do better than the average team. The likely place leans on how strong each comp is, the more so the fewer the teams.</p>
   {% else %}
-  <p class="muted small">No pair of comps seen in {{ stats.duo.min_games }} teams yet: it fills in as Double Up games come in.</p>
+  <p class="muted small">No partner comp surely beats the average team with this one yet. In the games collected, what counts is how strong each of the two comps is, not how they go together: your partner can take the best comp their units and items allow.</p>
   {% endif %}
 </section>
 {% endif %}

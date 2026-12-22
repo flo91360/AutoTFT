@@ -8,13 +8,12 @@ All of it is learned before playing: nothing reads a game in progress.
 
 from __future__ import annotations
 
-import json
-import os
 import random
 from datetime import date, timedelta
 from pathlib import Path
 
 from autotft.favorites import STYLES, comp_style
+from autotft.files import load_own, save_own
 
 INTERVALS = (0, 1, 3, 7, 14)  # days before a question comes back, by box
 TIERS = ("S", "A", "B", "C", "D")
@@ -86,18 +85,7 @@ def questions(stats: dict | None, name=lambda text: text) -> list[dict]:
 
 
 def load_progress(path: Path) -> dict:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def _save(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    return load_own(path) or {}
 
 
 def due(all_questions: list[dict], progress: dict, today: date | None = None) -> list[dict]:
@@ -117,7 +105,7 @@ def record_answer(path: Path, question: dict, given: str, today: date | None = N
     entry["right" if right else "wrong"] = entry.get("right" if right else "wrong", 0) + 1
     entry["due"] = (today + timedelta(days=INTERVALS[entry["box"]] if right else 0)).isoformat()
     progress[question["id"]] = entry
-    _save(path, progress)
+    save_own(path, progress)
     return right
 
 

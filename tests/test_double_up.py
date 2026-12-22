@@ -108,13 +108,12 @@ def test_stats_of_each_mode_from_its_own_games(data_dir):
     assert 0 < duo["teams"] <= 40 * 4
     best = next(c for c in pairs["comps"] if c["id"] in duo["comps"])
     entry = duo["comps"][best["id"]]
-    assert 1 <= entry["team_avg"] <= 4 and entry["partners"]
-    assert all(1 <= p["team_avg"] <= 4 and p["games"] >= duo["min_games"] for p in entry["partners"])
+    assert 1 <= entry["team_avg"] <= 4 and entry["games"]
 
     settings = Settings(data_dir=data_dir).for_mode(DOUBLE_UP)
     client = TestClient(create_app(settings))
     page = html.unescape(client.get(f"/comp/{best['id']}?mode=doubleup").text)
-    assert "With your partner" in page and "Partner plays" in page
+    assert "With your partner" in page and "Your team's place" in page
     assert "With your partner" not in html.unescape(client.get(f"/comp/{best['id']}?mode=solo").text)
 
 

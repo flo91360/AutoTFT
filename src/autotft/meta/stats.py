@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+from autotft.files import write_json
 from autotft.gamedata.models import GameData
 from autotft.meta.boards import Board
 from autotft.meta.builds import comp_builds, keep_ids
@@ -935,10 +936,7 @@ def build_stats(
 
 
 def save_stats(stats: dict, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(stats, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    write_json(path, stats)
 
 
 def load_stats(path: Path) -> dict | None:

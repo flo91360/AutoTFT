@@ -2,22 +2,17 @@
 
 from __future__ import annotations
 
-import json
-import os
 from collections.abc import Sequence
 from pathlib import Path
 
+from autotft.files import load_own, save_own
 from autotft.meta.builds import find_comp
 
 MAX_FAVORITES = 12
 
 
 def load_favorites(path: Path) -> list[str]:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    return [c for c in data if isinstance(c, str)][:MAX_FAVORITES] if isinstance(data, list) else []
+    return [c for c in load_own(path, list) or [] if isinstance(c, str)][:MAX_FAVORITES]
 
 
 def current_ids(favorites: Sequence[str], comps: Sequence[dict]) -> list[str]:
@@ -33,10 +28,7 @@ def toggle_favorite(path: Path, comp_id: str, comps: Sequence[dict] = ()) -> boo
     comp_id = current_ids([comp_id], comps)[0]
     starred = comp_id not in favorites
     favorites = ([comp_id] + favorites)[:MAX_FAVORITES] if starred else [c for c in favorites if c != comp_id]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(favorites), encoding="utf-8")
-    tmp.replace(path)
+    save_own(path, favorites)
     return starred
 
 

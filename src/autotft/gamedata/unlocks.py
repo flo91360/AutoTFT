@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+
+from autotft.files import write_json
 
 log = logging.getLogger(__name__)
 
@@ -202,11 +203,7 @@ def use_fetched(set_number: int, unlocks: dict[str, Unlock]) -> None:
 
 
 def save_unlocks(path: Path, set_number: int, unlocks: dict[str, Unlock], changes: list[str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    payload = {"set": set_number, "changes": changes, "unlocks": {k: asdict(v) for k, v in unlocks.items()}}
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    write_json(path, {"set": set_number, "changes": changes, "unlocks": {k: asdict(v) for k, v in unlocks.items()}})
 
 
 def load_unlocks(path: Path) -> dict | None:

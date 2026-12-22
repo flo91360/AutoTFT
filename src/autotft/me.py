@@ -17,6 +17,7 @@ from pathlib import Path
 
 from autotft.charts import progress
 from autotft.config import APEX_TIERS, DIVISION_TIERS, DOUBLE_UP, LEAGUE_QUEUES, MODES, SOLO
+from autotft.files import load_own, save_own, write_json
 from autotft.gamedata.models import GameData
 from autotft.coach import MIN_GAMES, coach_strengths, coach_tips, next_game_focus, participant_metrics
 from autotft.meta.boards import Board, parse_participant
@@ -56,16 +57,12 @@ def split_riot_id(riot_id: str) -> tuple[str, str]:
 
 # -- fetching ------------------------------------------------------------------
 def load_cache(path: Path) -> dict:
-    if path.is_file():
-        return json.loads(path.read_text(encoding="utf-8"))
-    return {}
+    """Your games and LP, as kept on this computer."""
+    return load_own(path) or {}
 
 
-def save_json(data: dict, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+def save_cache(path: Path, data: dict) -> None:
+    save_own(path, data, indent=None)
 
 
 async def fetch_my_games(
@@ -651,7 +648,7 @@ def insights(comps: Sequence[dict]) -> list[str]:
 
 
 def save_me(report: dict, path: Path) -> None:
-    save_json(report, path)
+    write_json(path, report, indent=None)
 
 
 def load_me(path: Path) -> dict | None:
@@ -667,7 +664,7 @@ def rebuild_me(
     report = analyze_my_games(view, stats, gamedata, mode)
     if my_games.get(plan_key) != report["week_plan"]:  # the week's plan stays the same all week
         my_games[plan_key] = report["week_plan"]
-        save_json(my_games, cache_path)
+        save_cache(cache_path, my_games)
     save_me(report, me_path)
     return report
 

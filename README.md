@@ -19,9 +19,12 @@ ladder (Diamond and up, their Double Up rank is not stored: elo bands always rea
 In Double Up a place is Riot's place for the player, 1 to 8: places 1 and 2 are the first team.
 The Double Up pages fill in after the first update that finds Double Up games. Each Double Up
 comp sheet adds **With your partner**: the team's place (1 to 4) when the comp is played, and
-the partner comps that finish best with it, from the teams of finished Double Up games
-(`partner_group_id`), each pair seen in at least 4 teams. My games and the game sheets show
-your team's place next to Riot's place, with the team's average place, top 2 and win rates.
+the partner comps that surely beat the average team with it, from the teams of finished Double
+Up games (`partner_group_id`). A pair needs 10 teams, and its likely place starts from the
+strength of its two comps: with hundreds of pairs and a dozen teams on each, the best plain
+averages are luck (2.0 on the games that picked them, 2.5 on the others). My games and the game
+sheets show your team's place next to Riot's place, with the team's average place, top 2 and
+win rates.
 
 The tier list opens with the **10 comps to learn first**, then shows each comp's average
 placement with its **95% margin of error**, its units with their usual star level and its
@@ -277,7 +280,9 @@ items the carry holds: 1st and 8th places hold as many of the meta's top 3 (1.4 
 The sheet of a game compares your final board with the comp's usual one, or, when the board matches
 no meta comp, names the closest comp and what was missing. It also has a short journal to fill in
 after the game (your 3 augments, opener, streak, pivot): My games turns the notes into your own
-stats by augment and opener. The **Revision** page puts your trusted comps on one printable page,
+stats by augment and opener. Your own files (journal, quiz answers, starred comps, games and LP)
+are written in one piece, and each keeps its previous version beside it (`journal.json.bak`),
+read if the file itself ever breaks. The **Revision** page puts your trusted comps on one printable page,
 with the patch review below. To learn from
 a few players you choose, list their Riot IDs in Settings (or
 `AUTOTFT_REFERENCE_PLAYERS=Name#TAG,Other#TAG`): the **References** page shows the final boards

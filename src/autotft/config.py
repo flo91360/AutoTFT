@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from autotft import keystore
+from autotft.files import write_text
 
 DEFAULT_PLATFORMS = ("euw1", "eun1", "kr", "na1")  # EUW and EUNE share Europe's budget
 APEX_TIERS = ("CHALLENGER", "GRANDMASTER", "MASTER")
@@ -79,8 +80,7 @@ def save_dotenv(path: Path, updates: dict[str, str | None]) -> None:
             continue
         out.append(line)
     out.extend(f"{key}={value}" for key, value in pending.items() if value is not None)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    write_text(path, "\n".join(out) + "\n")
 
 
 @dataclass

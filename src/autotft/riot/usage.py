@@ -5,11 +5,12 @@ key, no player name and no game data."""
 from __future__ import annotations
 
 import json
-import os
 import threading
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from autotft.files import write_json
 
 KEEP_DAYS = 14
 FIELDS = (
@@ -74,10 +75,7 @@ class ApiUsage:
             data["limits"].update(self.limits)
             oldest = (datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d")
             data["days"] = {d: v for d, v in sorted(days.items()) if d >= oldest}
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
-            tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-            tmp.replace(path)
+            write_json(path, data)
         self.counts.clear()
         self.limits.clear()
 

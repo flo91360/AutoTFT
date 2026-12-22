@@ -211,7 +211,7 @@ def test_coach_speaks_of_the_chosen_rank(stats, gamedata):
 
 def test_game_sheet(tmp_path, stats, gamedata):
     from autotft.gamesheet import game_sheet
-    from autotft.me import save_json
+    from autotft.me import save_cache
 
     games = my_matches()
     match = games["matches"]["EUW1_91"]
@@ -230,7 +230,7 @@ def test_game_sheet(tmp_path, stats, gamedata):
     settings = Settings(data_dir=tmp_path)
     save_stats(stats, settings.stats_path)
     gamedata.save(settings.gamedata_path)
-    save_json(games, settings.my_matches_path)
+    save_cache(settings.my_matches_path, games)
     save_me(analyze_my_games(games, stats, gamedata), settings.me_path)
     client = TestClient(create_app(settings))
     assert "/me/games/EUW1_91" in client.get("/me").text
@@ -382,7 +382,7 @@ def test_loss_profile_lobby_and_new_metrics(stats, gamedata):
 
 def test_game_journal(tmp_path, stats, gamedata):
     from autotft.journal import journal_stats, load_journal, save_entry
-    from autotft.me import save_json
+    from autotft.me import save_cache
 
     augment = next(iter(gamedata.augments.values()))
     path = tmp_path / "journal.json"
@@ -402,7 +402,7 @@ def test_game_journal(tmp_path, stats, gamedata):
     settings = Settings(data_dir=tmp_path / "app")
     save_stats(stats, settings.stats_path)
     gamedata.save(settings.gamedata_path)
-    save_json(games_data, settings.my_matches_path)
+    save_cache(settings.my_matches_path, games_data)
     save_me(analyze_my_games(games_data, stats, gamedata), settings.me_path)
     client = TestClient(create_app(settings))
     response = client.post("/me/games/EUW1_91/journal", data={"augment1": augment.name, "streak": "win"}, follow_redirects=False)
@@ -414,7 +414,7 @@ def test_game_journal(tmp_path, stats, gamedata):
 
 def test_my_games_page_rebuilds_a_report_from_an_older_autotft(tmp_path, stats, gamedata):
     """A report saved by an older AutoTFT (no "lp" on its comp rows) crashed the page after an update."""
-    from autotft.me import REPORT_VERSION, save_json
+    from autotft.me import REPORT_VERSION, save_cache
 
     settings = Settings(data_dir=tmp_path)
     save_stats(stats, settings.stats_path)
@@ -429,7 +429,7 @@ def test_my_games_page_rebuilds_a_report_from_an_older_autotft(tmp_path, stats, 
     response = client.get("/me")  # no cached games to rebuild from: the empty page, not an error
     assert response.status_code == 200 and "AUTOTFT_RIOT_ID" in html.unescape(response.text)
 
-    save_json(games, settings.my_matches_path)
+    save_cache(settings.my_matches_path, games)
     response = client.get("/me")
     assert response.status_code == 200
     page = html.unescape(response.text)
